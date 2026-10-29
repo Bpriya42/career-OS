@@ -1,8 +1,45 @@
 # Architecture — career-OS Job Application Tracker
 
-> Status: **v3, decisions confirmed 2026-10-29** (backend: Python + FastAPI) · Written 2026-10-28
-> Companion to `docs/plans/implementation.md` (the build contract, with literal code). This document explains the shape of the system and why it has that shape. The implementation plan is the source for exact schemas, code and file contents. Section references like "plan §10.6" point there.
-> Product scope: `docs/product_brief.md`. Resume process: `docs/reference/resume-build-process.md`.
+> Status: **v4, decisions confirmed 2026-10-29** (Python + FastAPI backend; gates reviewed; OpenAI as an optional provider) · Written 2026-10-28
+> Audience: an engineer joining the project. Read this first, then `docs/plans/implementation.md` (the build contract with literal code). Section references like "plan §10.7" point there.
+> Product scope: `docs/product_brief.md`. Resume process the code must reproduce: `docs/reference/resume-build-process.md`.
+
+---
+
+## Contents
+
+0. How to read this document
+1. Goals that drive the architecture
+2. System context
+3. Deployment view
+4. Containers and components
+5. Module structure and layering
+6. Data architecture
+7. Job lifecycle (state machines)
+8. Pipelines (capture, screening, generation, verdict, edit)
+9. Gate architecture
+10. LLM integration and providers
+11. Trust model for model output
+12. Failure handling and recovery
+13. Configuration layers
+14. Security and privacy
+15. Runtime and operations
+16. Quality attributes
+17. Extension points (how to change things safely)
+18. Decision log
+19. Glossary and FAQ
+
+---
+
+## 0. How to read this document
+
+| If you have… | Read |
+|---|---|
+| 10 minutes | §1, §2, §7.1, §8.2 |
+| An hour (first day) | §1–§11, then plan §0 and §17 (worked example) |
+| A task in one area | §5 to find the module, then the matching plan section |
+
+Notation: diagrams are Mermaid (render in GitHub, VS Code, or any Mermaid viewer). "Code" means deterministic Python in `career_os/domain/`; "model" means an LLM call. Every decision referenced as D-number or ADR-number is listed in §18.
 
 ---
 
@@ -10,14 +47,16 @@
 
 | Driver (brief) | Architectural consequence |
 |---|---|
-| Single user, local-first, private (§3, §10) | Everything runs on the user's machine. One local service bound to `127.0.0.1`. No accounts, no cloud store, no telemetry. |
+| Single user, local-first, private (§3, §10) | Everything runs on the user's machine. One local service bound to `127.0.0.1`. No accounts, cloud store or telemetry. |
 | Capture from the page the user is on (FR-1) | A Chrome extension with per-site content scripts. Capture is always user-initiated. |
-| Automatic triage without asking (§4.2) | A background worker in the service picks up new jobs by status. No human trigger needed. |
-| Truthful resumes, verifiable (§7.4, A.10) | Ground truth is loaded into each run, its hashes are recorded, and every quote and number the model returns is checked against it in code. |
-| Never lose a job silently (§10) | Every step persists status before and after. Failures become visible states with Retry. Restart recovery marks interrupted runs as failed. |
-| Cost-aware (§10, §11) | Two model tiers. Deterministic checks run before any paid call. Per-call cost is recorded and a monthly cap is enforced before every call. |
-| Rules editable without code changes (§8) | Personal prose rules and ground truth live in `profile/`, read per run. Numeric rule structure lives in `rules/*.json`, read at start. Code holds formulas, not values. |
-| Human stays in control (§4.4) | The system never submits anything and never moves a card past To Apply. Manual edits are never overwritten without confirmation. |
+| Automatic triage (§4.2) | A background worker in the service picks up new jobs by status; no human trigger. |
+| Not too strict, not too lax (user, 2026-10-29) | Gates have three outcomes: pass / fail / **unclear**. Unclear and borderline jobs wait for the user with no spend; only verified failures are removed, and those can be overridden. |
+| Truthful resumes, verifiable (§7.4, A.10) | Ground truth is loaded per run, its hashes recorded, and every quote and number the model returns is checked in code. |
+| Never lose a job silently (§10) | Every step persists status before and after. Failures become visible states with Retry. Restart recovery marks interrupted runs failed. |
+| Cost-aware (§10, §11) | Deterministic checks before any paid call; cheap model for screening; generation only after screening passes; per-call cost recorded; monthly cap enforced before every call. |
+| Rules editable without code changes (§8) | Prose rules and ground truth in `profile/` (read per run); numeric rule structure in `rules/*.json`; code holds formulas, not values. |
+| Vendor choice (user, 2026-10-29) | A provider-neutral LLM interface: Anthropic by default, OpenAI selectable per step. |
+| Human stays in control (§4.4) | Nothing is submitted. The system never moves a card past To Apply. Manual edits are never overwritten without confirmation. |
 
 ---
 
@@ -30,7 +69,7 @@ flowchart LR
     ext[career-OS extension]
   end
   subgraph local[User's machine]
-    svc[Local service<br/>127.0.0.1:4317]
+    svc[Local service<br/>Python · 127.0.0.1:4317]
     db[(SQLite<br/>data/career-os.sqlite)]
     files[[data/applications/&#123;stem&#125;/]]
     profile[[profile/ — gitignored<br/>ground truth + prose rules]]
@@ -38,7 +77,8 @@ flowchart LR
     tex[pdflatex<br/>TinyTeX / MiKTeX]
   end
   sites[(Job sites:<br/>Greenhouse, Lever, Ashby,<br/>Workday, career pages)]
-  claude[(Anthropic API<br/>Haiku 5.5 / Opus 5.5<br/>+ web search)]
+  anthropic[(Anthropic API<br/>default provider)]
+  openai[(OpenAI API<br/>optional provider)]
   twin[[Twin folder<br/>read-only archive]]
 
   user --> ext
@@ -49,50 +89,89 @@ flowchart LR
   svc -- reads per run --> profile
   svc -- reads at start --> rules
   svc -- spawns --> tex
-  svc -- prompts + ground truth --> claude
+  svc -- prompts + ground truth --> anthropic
+  svc -. if selected in Settings .-> openai
   twin -. one-time copy by scripts/import_twin.py .-> profile
 ```
 
-External dependencies and what crosses each boundary:
-
 | Boundary | What crosses | What never crosses |
 |---|---|---|
-| Extension → job site | DOM reads of the active tab only | No background crawling, no bulk scraping |
-| Extension → service | Job drafts, board actions, resume edits | API key, files from disk |
-| Service → Anthropic | JD, job fields, ground-truth files, rules prose, resume text | Contacts, notes, other jobs, spend data |
-| Service → Twin | Nothing at run time | — (Twin is read once by the import script) |
+| Extension → job site | DOM reads of the active tab after a user click | Background crawling, bulk scraping, LinkedIn scraping (not in v1) |
+| Extension → service | Job drafts, board actions, resume edits | API keys, files from disk |
+| Service → LLM provider | JD, job fields, ground-truth files, prose rules, resume text | Contacts, notes, other jobs, spend data |
+| Service → Twin | Nothing at run time | — |
 | Repo → GitHub | Code, `rules/`, docs | `profile/`, `data/`, `.env`, generated PDFs |
 
 ---
 
-## 3. Containers
+## 3. Deployment view
 
 ```mermaid
 flowchart TB
-  subgraph ext[extension/ — Chrome MV3]
-    cs[Content scripts<br/>per-site extractors]
+  subgraph win[Windows user session]
+    subgraph chromeproc[chrome.exe]
+      sw[extension service worker<br/>background.js]
+      pages[extension pages<br/>popup · board · options]
+      cs[content.js in the job tab]
+    end
+    subgraph py[python.exe — uvicorn]
+      loop[asyncio event loop<br/>FastAPI routes]
+      pool[thread pool<br/>sync routes + pipeline threads]
+      wk[worker task<br/>dispatch every 2 s]
+    end
+    tl[pdflatex.exe<br/>child process per compile, 60 s timeout]
+    fs[(repo folder<br/>data/ · profile/ · rules/)]
+  end
+  net((Internet))
+  cs -- chrome.runtime messages --> sw
+  pages -- fetch 127.0.0.1:4317 --> loop
+  sw -- fetch 127.0.0.1:4317 --> loop
+  loop --> pool
+  wk --> pool
+  pool --> fs
+  pool --> tl
+  pool -- HTTPS --> net
+```
+
+| Process | Started by | Lifetime | Listens on |
+|---|---|---|---|
+| Chrome + extension | user | while Chrome runs | — |
+| `uvicorn` (`career-os`) | user (`uv run career-os`) or a Task Scheduler "at log on" entry | long-running | `127.0.0.1:4317` only |
+| `pdflatex` | service, per compile | seconds | — |
+
+There is exactly one service instance per machine. Two instances would race on SQLite writes and both run the worker; the service refuses to start if the port is in use.
+
+---
+
+## 4. Containers and components
+
+```mermaid
+flowchart TB
+  subgraph ext[extension/ — TypeScript, Chrome MV3]
+    cs[Content scripts<br/>greenhouse · lever · ashby · jsonld]
     bg[Background service worker<br/>message router]
-    popup[Popup<br/>capture form]
+    popup[Popup<br/>capture form, duplicate warning]
     board[Board app<br/>board · detail · editor · funnel · settings]
     opts[Options<br/>token + port]
   end
 
   subgraph svc[service/ — Python 3.12+, FastAPI]
-    http[API routes<br/>FastAPI + Uvicorn, bearer auth]
-    domain[domain/ — pure rules<br/>lanes · gates · fit · likelihood · routing<br/>board · coverage · page metrics · verify]
-    worker[Worker<br/>asyncio task · screening lane · generation lane<br/>pipeline runs in threads]
-    llm[LLM client<br/>anthropic SDK · spend guard · usage log · cache]
-    latex[LaTeX runner<br/>subprocess pdflatex · metrics · fit loop]
-    prof[Profile loader]
-    repo[Repository<br/>stdlib sqlite3, WAL]
-    render[Renderers<br/>kit.md · scorecard.md]
+    http[api/<br/>routes · auth · OpenAPI]
+    domain[domain/ — pure rules<br/>lanes · gates · fit · likelihood · verdict<br/>routing · board · coverage · page metrics · verify]
+    worker[worker/<br/>loop · screen · generate · steps]
+    llm[llm/<br/>Llm façade · providers · schemas · context]
+    latex[latex/<br/>compile · checks · fit loop]
+    prof[profile.py<br/>loader + check]
+    rulesm[rules.py<br/>rules/*.json models]
+    repo[db/<br/>repo · migrations]
+    render[render/<br/>kit.md · scorecard.md]
+    prompts[prompts/<br/>instruction text only]
   end
 
   cs --> bg
   popup --> bg
   bg --> http
   board --> http
-  board -. GET /meta: columns + allowed moves .-> http
   http --> repo
   http --> domain
   worker --> domain
@@ -101,43 +180,96 @@ flowchart TB
   worker --> latex
   worker --> prof
   worker --> render
+  worker --> prompts
+  llm --> prompts
+  domain --> rulesm
 ```
 
-| Container | Responsibility | Must not |
+| Component | Responsibility | Must not |
 |---|---|---|
-| `service/` | Own all state, all files, all model calls, all compilation, and **every rule** (in `career_os.domain`, pure functions with no I/O). Authoritative for every transition. | Bind to anything except `127.0.0.1`; log personal content; auto-submit |
-| `extension/` | Capture, display, user actions. Validates drag-and-drop with the transition table from `GET /meta` for fast feedback; the service re-checks. | Hold the API key, read the filesystem, call the Anthropic API, implement a rule of its own |
+| `domain/` | Every rule as a pure function: lanes, gates, fit, likelihood, verdict, first move, routing, transitions, rejection outcome, keyword coverage, page metrics, quote/number verification, slug, dedupe. | Do I/O; import anything except stdlib, Pydantic, `career_os.rules` |
+| `api/` | HTTP surface, auth, validation, mapping to repo calls. | Contain rules (call `domain/`), call an LLM |
+| `worker/` | Run screening and generation as resumable, step-by-step runs. | Swallow exceptions (they go to `run_guarded`) |
+| `llm/` | Provider-neutral façade; Anthropic and OpenAI providers; spend guard; usage recording; structured-output schemas; context builder. | Decide outcomes (it returns readings; `domain/` decides) |
+| `latex/` | Static checks, `pdflatex` subprocess, PAGE METRICS, the fit loop. | Change factual content |
+| `db/` | The only module with SQL. Short connections, transactions, migrations. | Be called from `domain/` |
+| `render/` | Kit and scorecard markdown in their fixed formats. | Compute scores |
+| `prompts/` | Instruction text. | Contain personal facts |
+| extension | Capture, display, user actions; drag-and-drop pre-check from `GET /meta`. | Hold keys, read files, implement rules |
 
-Why a local service at all (and not an extension-only app): the pipeline needs `pdflatex`, the filesystem (`profile/`, artifacts), a secret API key, and long-running work that survives a closed browser. Chrome extensions can do none of these safely. (ADR 0001)
+Why a local service and not an extension-only app: the pipeline needs `pdflatex`, the filesystem, a secret API key, and long-running work that survives a closed browser (ADR 0001).
 
-Why Python for the backend: the work is file handling, subprocess control, text processing and LLM calls, all well served by the standard library and the official `anthropic` SDK; Pydantic models give one definition for API bodies, rule files and structured model outputs. (ADR 0001)
+Why Python: file handling, subprocess control, text processing and LLM calls are all well served by the standard library and official SDKs, and Pydantic gives one definition for API bodies, rules files, DB JSON columns and model outputs (ADR 0001).
 
-Why every rule lives in the service only: lane classification, routing thresholds, transitions and rejection derivation must give one answer. With a Python backend and a TypeScript extension, sharing code is not possible, so the extension holds no rules and asks the service (`GET /meta`). This avoids recreating the drift the brief warns about between `Prompts.html` and prose (Appendix C.3 #4). The extension's hand-written `types.ts` is kept honest by an OpenAPI snapshot test in the service.
-
-### 3.1 Concurrency model
-
-FastAPI serves requests on its event loop; plain `def` routes run in its thread pool. The worker is one asyncio task started in the app's lifespan. It dispatches at most one screening and one generation at a time, each via `asyncio.to_thread`, because the pipeline code (Anthropic SDK client, `sqlite3`, `subprocess`) is synchronous. Every unit of work opens its own short SQLite connection (WAL mode, `busy_timeout`), so API threads and worker threads never share a connection.
+Why rules live only in the service: with a Python backend and a TypeScript extension, code cannot be shared, and two copies would drift (the exact problem the brief describes between `Prompts.html` and prose, Appendix C.3 #4). The extension asks `GET /meta`; an OpenAPI snapshot test keeps its `types.ts` honest.
 
 ---
 
-## 4. Data architecture
+## 5. Module structure and layering
 
-### 4.1 Where each kind of data lives
+```mermaid
+flowchart LR
+  api --> worker
+  api --> domain
+  api --> db
+  worker --> domain
+  worker --> db
+  worker --> llm
+  worker --> latex
+  worker --> render
+  worker --> profile
+  llm --> prompts
+  llm --> domain
+  latex --> domain
+  render --> domain
+  domain --> rules
+  profile --> rules
+  db --> rules
+  classDef pure fill:#e8f5e9,stroke:#2e7d32
+  class domain,rules pure
+```
+
+Rules, enforced by `tests/test_layering.py` (parses every module's imports with `ast`):
+1. `domain/` and `rules.py` import nothing from the rest of `career_os`.
+2. Nothing imports `api/`.
+3. Only `db/` contains SQL strings.
+4. Only `llm/providers/*` import a vendor SDK (`anthropic`, `openai`).
+
+Package tree (full list with file purposes: plan §4):
+
+```
+service/src/career_os/
+  app.py  __main__.py  config.py  rules.py  profile.py
+  domain/    types models lanes gates fit likelihood routing board keywords page_metrics slug dedupe verify
+  db/        connection migrate repo migrations/001_init.sql
+  api/       auth health meta jobs contacts artifacts funnel settings
+  worker/    loop steps screen generate
+  llm/       client (façade) context schemas providers/{base, anthropic_provider, openai_provider}
+  latex/     compile checks fit verify_toolchain
+  render/    kit scorecard
+  prompts/   preamble screening kit resume audit fit_edit scoring fix research
+```
+
+---
+
+## 6. Data architecture
+
+### 6.1 Where each kind of data lives
 
 | Data | Store | Committed | Lifetime |
 |---|---|---|---|
-| Jobs, stage history, contacts, runs, model-call log, settings | `data/career-os.sqlite` | No | Permanent; back up by copying the file |
-| Application kit, `.tex`, PDF, scorecard (+ prior versions) | `data/applications/{stem}/` (+ `.versions/`) | No | Permanent |
+| Jobs, stage history, contacts, runs, model-call log, settings | `data/career-os.sqlite` | No | Permanent; back up by copying `data/` |
+| Kit, `.tex`, PDF, scorecard (+ prior versions) | `data/applications/{stem}/` (+ `.versions/`) | No | Permanent |
 | Ground truth (master resume, lane files, gold resumes) | `profile/ground_truth/` | No | Edited by the user; read per run |
 | Prose rules (archetype, standards, rubric, template) | `profile/rules/` | No | Edited by the user; read per run |
+| Networking strategy and frames (for a later phase) | `profile/networking/` | No | Not read by v1 code |
 | Personal thresholds and labels | `profile/settings.json` | No | Edited by the user |
-| Rule structure (lane weights, gate terms, score buckets, page-fit limits, prices) | `rules/*.json` | Yes | Changed by ADR |
-| Service token | `data/token.txt` or `.env` | No | Generated once |
-| API key | `.env` | No | User-managed |
+| Rule structure (lanes, gates, scoring, page fit, networking moves, prices) | `rules/*.json` | Yes | Changed with a test, ADR if user-visible |
+| Service token, API keys | `data/token.txt`, `.env` | No | User-managed |
 
-The split between `profile/rules/` and `rules/` is deliberate: the model reads the **prose** (it contains personal facts such as salary expectations and work-authorisation context, so it stays private), and the code computes with the **numbers** (no personal facts, so they are versioned and reviewable). `career-os-check-profile` prints both so drift is visible. (ADR 0002)
+The split between `profile/rules/` and `rules/` is deliberate. The model reads the **prose** (it contains personal facts such as salary expectations and work-authorisation context, so it stays private); the code computes with the **numbers and category tables** (no personal facts, so they are versioned and reviewable). `career-os-check-profile` prints both so drift is visible (ADR 0002).
 
-### 4.2 Entity model
+### 6.2 Entity model
 
 ```mermaid
 erDiagram
@@ -148,51 +280,95 @@ erDiagram
   JOB }o--o{ CONTACT : "job_contacts"
 
   JOB {
+    int id PK
     text column_key
     text processing_status
+    text review_reasons "JSON list"
+    text gate_results "JSON"
+    text soft_flags "JSON"
     int fit_total
     text verdict
+    int referral_first
+    text company_type
+    text first_move "JSON"
     int resume_score
     text truthfulness
     text rejection_outcome
+    text closed_outcome
     text removal_reason
-    text stem
+    int gate_override
+    text stem UK
   }
   STAGE_EVENT {
+    int job_id FK
     text from_column
     text to_column
     text at
-    text actor
+    text actor "user|system"
     text rejection_outcome
+    text closed_outcome
     text reason
   }
   PIPELINE_RUN {
+    int job_id FK
     text kind
     text step
     text status
-    text profile_hashes
+    text outputs "JSON per completed step"
+    text profile_hashes "JSON relPath→sha256"
+  }
+  LLM_CALL {
+    int run_id FK
+    text provider
+    text model
+    text purpose
+    int input_tokens
+    int output_tokens
+    real cost_usd
+  }
+  ARTIFACT {
+    int job_id FK
+    text kind
+    int version
+    text origin "generated|manual_edit|regenerated"
+    text sha256
   }
 ```
 
-Full DDL: plan §8.
+Full DDL: plan §8. Design rules:
+- **Stage events are append-only.** The funnel is computed from events, never from the current column, so "where do applications die?" stays answerable after cards move back and forth (brief §6.2).
+- **Two independent dimensions per job:** `column_key` (board position) and `processing_status` (system activity). `review_reasons` explains every `needs_review`.
+- **Run outputs are stored per step**, so Retry resumes at the failed step without paying again for earlier steps.
+- **Artifacts are versioned rows plus files.** The four Definition-of-Done files on disk are always current; older versions move to `.versions/`.
+- **Provenance:** `profile_hashes` records which ground-truth files (by hash) each run loaded.
 
-Design rules:
-- **Stage events are append-only.** The funnel is computed from events, never from the current column. That is what makes "where do my applications die?" answerable after cards move back and forth (brief §6.2: previous stage "never overwritten").
-- **Two independent dimensions per job**: `column_key` (where it is on the board) and `processing_status` (what the system is doing with it). The brief §6.3 requires both.
-- **Artifacts are versioned rows plus files.** The four Definition-of-Done files on disk are always the current version, so the folder looks exactly like a Twin `03_Applications/` folder. Older versions move to `.versions/`.
-- **Provenance is stored with every run**: `profile_hashes` records which ground-truth files (by hash) the run loaded. Any resume can be traced to the exact facts it was built from.
+### 6.3 Data lineage of one resume line
+
+```mermaid
+flowchart LR
+  m[Master_Resume.md line<br/>sha256 recorded on the run] --> q[model claim<br/>resumeText + sourceQuote + sourceFile]
+  l[Role_N lane file line] --> q
+  q --> v{verify_quote<br/>+ numbers_preserved}
+  v -- ok --> tex[line in .tex]
+  v -- fail --> F[Stage 0 FAIL<br/>claim and location]
+  tex --> a[model Stage 0 audit]
+  a --> sc[scorecard Truthfulness row]
+  sc --> fin{finalize:<br/>PASS and ≥85?}
+```
+
+Any line on a resume in To Apply can be traced back to a specific ground-truth line, in a specific file version, loaded by a specific run.
 
 ---
 
-## 5. Job lifecycle
+## 7. Job lifecycle (state machines)
 
-### 5.1 Board columns (user-visible)
+### 7.1 Board columns (user-visible)
 
 ```mermaid
 stateDiagram-v2
   [*] --> Queue : capture / manual add
-  Queue --> ToApply : system — screened ≥60, resume ≥85 and truthful
-  Queue --> Removed : system — gate failed / fit <50<br/>user — remove (incl. borderline)
+  Queue --> ToApply : system — truthful and score ≥85
+  Queue --> Removed : system — verified gate fail / fit <50<br/>user — Remove (incl. from review)
   ToApply --> Applied : user
   ToApply --> Removed : user
   ToApply --> Queue : user (re-run)
@@ -205,16 +381,16 @@ stateDiagram-v2
   Rejected --> Applied : user reopen (history kept)
   Rejected --> Screening : user reopen
   Rejected --> Interview : user reopen
-  Removed --> Queue : user re-screen
+  Removed --> Queue : user Re-screen / Generate anyway (gate fail)
   Removed --> ToApply : user "send anyway" (only if a ready resume exists)
   Applied --> Closed : user — accepted / withdrew / business needs
   Screening --> Closed
   Interview --> Closed
 ```
 
-`Closed` is not a column. It is an outcome that moves the card to the Archive drawer (ADR 0007). Allowed manual moves are defined once in `career_os/domain/board.py` (plan §7.8) and served to the extension by `GET /meta`; the service rejects anything else with 422.
+`Closed` is not a column: it moves the card to the Archive drawer (ADR 0007). Allowed manual moves are defined once in `domain/board.py` (plan §7.8) and served by `GET /meta`; anything else is a 422.
 
-### 5.2 Processing status (system-visible)
+### 7.2 Processing status (system-visible)
 
 ```mermaid
 stateDiagram-v2
@@ -222,30 +398,31 @@ stateDiagram-v2
   awaiting_screening --> screening
   screening --> screening_failed : error
   screening_failed --> awaiting_screening : Retry
-  screening --> needs_review_borderline : fit 50–59
-  screening --> awaiting_generation : fit ≥60
-  screening --> none : gate failed / fit <50 (→ Removed)
-  needs_review_borderline --> awaiting_generation : Approve
-  needs_review_borderline --> none : Remove (→ Removed)
+  screening --> needs_review : fit 50–59, or a gate unclear,<br/>or a hold flag (salary below floor)
+  screening --> awaiting_generation : clean, fit ≥60
+  screening --> none : verified gate fail / fit <50 (→ Removed)
+  needs_review --> awaiting_generation : Approve
+  needs_review --> none : Remove (→ Removed)
+  none --> awaiting_generation : Generate anyway (gate fail)
   awaiting_generation --> generating
   generating --> generation_failed : error / refusal
   generation_failed --> awaiting_generation : Retry (resumes at failed step)
-  generating --> spend_cap_reached : monthly cap
   screening --> spend_cap_reached : monthly cap
-  spend_cap_reached --> awaiting_screening : Retry / cap raised
-  spend_cap_reached --> awaiting_generation : Retry / cap raised
-  generating --> needs_attention : truthfulness FAIL after fix<br/>or score below threshold after auto-fix<br/>or page fit not reached
-  generating --> ready : PASS and score ≥85 (→ To Apply)
+  generating --> spend_cap_reached : monthly cap
+  spend_cap_reached --> awaiting_screening : Retry
+  spend_cap_reached --> awaiting_generation : Retry
+  generating --> needs_attention : truthfulness FAIL after fix,<br/>score below threshold after auto-fix,<br/>or page fit not reached
+  generating --> ready : PASS and ≥85 (→ To Apply)
   needs_attention --> awaiting_generation : Regenerate
 ```
 
-Every arrow out of `screening` / `generating` is written to the database before the worker moves on. On start-up, any run still marked `running` is marked `failed` ("service restarted") and its job goes to the matching `*_failed` state, so a crash is visible and retryable instead of silent.
+Every transition out of `screening` / `generating` is written before the worker moves on. On start-up, runs still marked `running` become `failed` ("service restarted") and their jobs become `*_failed`.
 
 ---
 
-## 6. Pipelines
+## 8. Pipelines
 
-### 6.1 Capture
+### 8.1 Capture
 
 ```mermaid
 sequenceDiagram
@@ -255,7 +432,7 @@ sequenceDiagram
   participant B as Background
   participant S as Service
   U->>P: click extension icon
-  P->>C: extract
+  P->>C: extract (inject content.js on demand if absent)
   C-->>P: JobDraft (JSON-LD first, then site DOM)
   U->>P: fix gaps (≤1 field), Save
   P->>B: save(draft)
@@ -268,44 +445,52 @@ sequenceDiagram
   end
 ```
 
-### 6.2 Screening (cheap tier)
+LinkedIn is not captured in v1 (D7): on LinkedIn the popup offers manual add, and the user pastes the JD.
+
+### 8.2 Screening (cheap tier)
 
 ```mermaid
-flowchart LR
-  A[Job in Queue<br/>awaiting_screening] --> L[classifyLane<br/>code]
-  L --> G{Seniority title gate<br/>code}
-  G -- fail --> R1[Removed<br/>GATE FAILED — title<br/>$0 spent]
-  G -- pass --> F[Soft flags<br/>code]
-  F --> M[Haiku 5.5, effort low<br/>3 gates + evidence map + fit buckets<br/>structured JSON]
-  M --> V[Verify quotes<br/>code]
-  V --> S[computeFit<br/>code]
-  S --> RT{routeAfterScreening<br/>code}
-  RT -- gate failed --> R2[Removed<br/>GATE FAILED — gate — JD line]
-  RT -- under 50 --> R3[Removed<br/>low score + breakdown]
-  RT -- 50 to 59 --> Q[Queue<br/>needs review borderline]
-  RT -- 60 or more --> GEN[awaiting_generation]
+sequenceDiagram
+  participant W as Worker
+  participant D as domain/
+  participant P as profile/
+  participant L as Llm (screening provider)
+  participant R as repo
+  W->>R: next_job_id(awaiting_screening)
+  W->>R: start_run, status=screening
+  W->>D: classify_lane(title, signals)
+  W->>D: seniority_title_gate(title)
+  alt title fails
+    W->>R: apply_screening → Removed (GATE FAILED: seniority_title), $0
+  else
+    W->>P: load_profile (per run)
+    W->>L: structured(ScreeningResult) — categories, quotes, must-haves, fit buckets
+    L-->>W: parsed result + usage (recorded with cost)
+    W->>D: map_category / experience_outcome / apply_proof_rule
+    W->>D: verify must-have quotes → compute_fit
+    W->>D: route_after_screening(report, fit, hold flags)
+    W->>R: apply_screening (one transaction)
+  end
 ```
 
-The model chooses **buckets** (for example "mostly_building", "yoe_1_3"); code turns buckets into points with `rules/scoring.json`. The model never produces a total, so totals are reproducible and the formula lives in one place.
-
-### 6.3 Generation (strong tier)
+### 8.3 Generation (strong tier)
 
 ```mermaid
 flowchart TB
-  start[awaiting_generation] --> research[1 research<br/>Opus + web search<br/>cited markdown]
-  research --> kit[2 kit<br/>Opus structured: gates, evidence, soft asks,<br/>fit + likelihood inputs, keyword map, proof links]
-  kit --> verify1[verify quotes · compute fit, coverage,<br/>likelihood, verdict · render kit.md]
-  verify1 --> gate{any gate failed?}
+  start[awaiting_generation] --> research[1 research<br/>web search, cited text,<br/>company type]
+  research --> kit[2 kit<br/>gates re-check, evidence, soft asks,<br/>fit + likelihood inputs, keyword map, proof links]
+  kit --> verify1[code: verify quotes, coverage %, fit,<br/>likelihood, verdict, first move · render kit.md]
+  verify1 --> gate{verified gate fail<br/>and no override?}
   gate -- yes --> removed[Removed — GATE FAILED]
-  gate -- no --> resume[3 resume<br/>Opus structured: Pass A/B/C, tex, claims]
+  gate -- no --> resume[3 resume<br/>Pass A / B / C, tex, claims]
   resume --> static[static tex checks]
   static --> audit[4 Stage 0<br/>code: quotes + numbers<br/>model: scope, dates, publication, GPA, skills]
   audit -- FAIL --> fixT[one truth fix] --> audit2{re-audit}
   audit2 -- FAIL --> attn[needs_attention]
-  audit -- PASS --> fit[5 compile + page-fit loop ≤6 iterations<br/>pdflatex · PAGE METRICS]
+  audit -- PASS --> fit[5 compile + page-fit loop ≤6<br/>pdflatex · PAGE METRICS]
   audit2 -- PASS --> fit
   fit -- not reached --> attn
-  fit --> score[6 score<br/>Opus judged rows + code format row]
+  fit --> score[6 score<br/>model judged rows + code format row]
   score --> auto{total &lt;85 or impact &lt;14<br/>or verbs &lt;9?}
   auto -- yes --> fix[one auto-fix · recompile · re-audit · re-score]
   auto -- no --> final
@@ -314,11 +499,11 @@ flowchart TB
   final -- no --> attn
 ```
 
-Each numbered step writes its output and `pipeline_runs.step` before the next begins. Retry restarts at the failed step using the stored outputs of earlier steps, so a failure late in the run does not repeat (or re-pay for) research and kit.
+Each numbered step stores its output and sets `pipeline_runs.step` before the next begins. Retry restarts at the failed step using stored outputs (§12).
 
-### 6.3a Verdict, referral badge and first move
+### 8.4 Verdict, referral badge and first move
 
-After the kit step, code (not the model) decides what the card recommends. The model only supplies the company type and its judgement inputs.
+Code (not the model) decides what the card recommends; the model only supplies the company type and judgement inputs.
 
 ```mermaid
 flowchart TB
@@ -335,9 +520,9 @@ flowchart TB
   cov -- no --> fix[Apply after resume fix]
 ```
 
-A referral verdict never holds the job back: the resume is still generated and the card reaches To Apply with a **Get referral first** badge. Separately, the card shows a **first move** (who to contact and which message frame) looked up from `rules/networking.json` by company type and freshness. Editing a contact or the posted date recomputes the verdict, badge and first move with no model call.
+A referral verdict never holds the job back: the resume is still generated and the card reaches To Apply with a **Get referral first** badge. The card also shows a **first move** (who to contact, which message frame) looked up from `rules/networking.json` by company type and freshness. Editing a contact or the posted date recomputes verdict, badge and first move with no model call.
 
-### 6.4 Manual resume edit
+### 8.5 Manual resume edit
 
 ```mermaid
 sequenceDiagram
@@ -345,11 +530,11 @@ sequenceDiagram
   participant E as Editor (board)
   participant S as Service
   participant T as pdflatex
-  participant M as Opus
+  participant M as Generation provider
   U->>E: edit .tex, Recompile & re-score
   E->>S: PUT /jobs/:id/resume {tex, baseVersion}
   S->>S: version check (409 if stale) · static checks
-  S->>S: save tex v(n+1), origin=manual_edit · move old files to .versions/
+  S->>S: save tex v(n+1), origin=manual_edit · old files → .versions/
   S->>T: compile
   T-->>S: log + pdf
   S->>S: PAGE METRICS · line-by-line quote check
@@ -362,93 +547,236 @@ The card is not demoted after a manual edit; the user sees the consequences and 
 
 ---
 
-## 7. LLM integration
+## 9. Gate architecture
+
+Goal (user, 2026-10-29): never auto-remove a job the user could take; never auto-spend on a job the user cannot take.
+
+```mermaid
+flowchart LR
+  JD[JD text] --> M[model reads<br/>category + quoted line]
+  T[title] --> C[code: seniority regex<br/>with exceptions]
+  M --> MAP[rules/gates.json<br/>category → pass / fail / unclear]
+  MAP --> PR{proof rule:<br/>quoted line in JD?}
+  PR -- fail, line found --> FAIL[fail]
+  PR -- fail, line missing --> UNC[unclear]
+  PR -- unclear, line found --> UNC
+  PR -- unclear, no line --> PASS2[pass + flag gate_quote_unverified]
+  MAP -- pass --> PASS[pass]
+  C --> FAIL
+  C --> PASS
+  FAIL --> RM[Removed · GATE FAILED · Generate anyway available]
+  UNC --> RV[Needs review · no spend]
+  PASS --> NEXT[fit score → routing]
+```
+
+| Gate | Decided by | Fail examples | Unclear examples | Notes |
+|---|---|---|---|---|
+| Seniority title | code ($0) | Senior, Sr., Staff, Principal, Lead, Manager, Director, Head of, VP | — | "Member of Technical Staff" exempt; "III", "L5" etc. only flag `level_above_entry` |
+| Location | model category → table | outside US, remote non-US only | "United States" with conflicting signals; "Americas" | state-restricted US remote passes |
+| Experience required | model numbers → code | hard minimum ≥ 4 years with no alternative met | experience asked without a number (non-entry title) | low end of ranges; "preferred" never fails; internships count if the JD says so |
+| Work authorization | model category → table | citizenship, clearance, ITAR US person, green card only, "no sponsorship now or in the future", "no sponsorship for this role" | "no H-1B", "case by case" | "must be authorized to work" passes |
+
+Why categories and a table instead of letting the model say pass/fail: strictness becomes a reviewable JSON change with tests, the model's job shrinks to reading (which it does well), and the same JD always maps to the same outcome. Full tables and examples: plan §6.2.
+
+Routing order after gates (plan §7.7): verified fail → Removed; fit < 50 → Removed; then any of (fit 50–59, unclear gate, hold flag) → Needs review; else generate. Only `salary_below_floor` is a hold flag (user choice); other soft flags are informational.
+
+---
+
+## 10. LLM integration and providers
+
+```mermaid
+flowchart LR
+  W[worker step] --> F[Llm façade<br/>for_step · guard_spend · record]
+  F --> A[AnthropicProvider<br/>messages.parse · cache_control<br/>web_search · fallbacks]
+  F --> O[OpenAIProvider<br/>responses.parse · auto caching<br/>web search tool]
+  A --> AN[(Anthropic API)]
+  O --> OA[(OpenAI API)]
+  F --> DB[(llm_calls<br/>provider · model · tokens · cost)]
+```
 
 | Concern | Design | Reason |
 |---|---|---|
-| Model tiers | Screening `claude-haiku-5-5` (effort `low`). Research, kit, resume, audit, fit edits, scoring `claude-opus-5-5` (effort `high`). Both are settings. | Brief §7.3 asks for a cheap screening model; generation quality decides whether the resume passes the 85 gate. |
-| Output shape | Structured outputs (`client.messages.parse` with Pydantic models) for every step except research | Results are validated before use; arithmetic stays in code |
-| Thinking | Not configured; both models run adaptive thinking by default. Depth set with `effort`. | Current API: disabled thinking and fixed budgets are rejected on these models |
-| Prompt caching | One system block: preamble → archetype → master → lane files (sorted) → standards/rubric/template/gold as needed, with `cache_control`. Job data only in the user message. | Ground truth is the large, stable part of every call in a run and across jobs in the same lane |
-| Research | Separate plain-text call with the web search server tool; handles `pause_turn`; uses server-side refusal fallbacks (`fallbacks: "default"`) | Structured outputs cannot be combined with citations |
-| Refusals and truncation | `stop_reason` checked on every call; refusal → `generation_failed` with reason; `max_tokens` → failure, not a partial result | Never act on a partial or refused answer |
-| Spend | Cost computed per call from `usage` and `rules/pricing.json`, stored in `llm_calls`; monthly cap checked before every call | Brief §10 cost cap that "stops generation, and says so" |
-| Provenance | Files placed in the system prompt = "files actually opened in that run"; their hashes stored on the run | Brief A.10 provenance rule |
+| Provider choice | `provider.screening` / `provider.generation` settings (`anthropic` default, `openai` optional), each with its own model ID | User requirement (D21); switch one step at a time and compare outcomes |
+| Default models | Screening `claude-haiku-5-5` (effort low); generation `claude-opus-5-5` (effort high) | Cheap triage, strong generation (D5) |
+| Output shape | Structured outputs into Pydantic models for every step except research | Validated before use; arithmetic stays in code |
+| Context | One system text: preamble → archetype → master → lane files (sorted) → standards/rubric/template/gold as needed; job data only in the user message | Stable prefix = cache hits on both providers (explicit `cache_control` on Anthropic, automatic on OpenAI) |
+| Research | Separate call with the provider's web search tool; Anthropic adds server-side refusal fallbacks | Structured output and citations do not combine |
+| Refusal / truncation | Checked on every call → `ModelRefused` / error → visible failed state | Never act on a partial or refused answer |
+| Spend | Cost from usage × `rules/pricing.json`; unknown price = error; monthly cap checked before every call | Brief §10 cap that "stops generation, and says so" |
+| Provenance | System-prompt files = files opened in the run; hashes stored | Brief A.10 |
 
-Planning cost per job (from the brief's targets, at the cached prices in `rules/pricing.json`): screening well under $0.01 with caching; generation targeted under $0.60. Real numbers come from `GET /spend` after the first ten jobs.
+Provider independence of quality: the truthfulness checks, LaTeX checks and the 85 threshold are in code, so a weaker model cannot push a bad resume into To Apply; it can only produce more `needs_attention` cards.
 
-### 7.1 Trust model for model output
+---
+
+## 11. Trust model for model output
 
 The model is treated as an untrusted author whose work is checked:
 
-1. **Schema** — Pydantic validates shape and `Literal` enums; counts and ranges are checked in code after parsing.
-2. **Quotes** — every proving quote must occur verbatim (after normalising quotes, dashes, bullets and whitespace) in a ground-truth file loaded in this run. Gold resumes and the template are excluded as fact sources.
-3. **Numbers** — every number in a resume line must appear, unchanged and with the same `~`, in its verified source line.
-4. **LaTeX** — the preamble must match the template; forbidden packages, font and margin changes and em-dashes are rejected before compiling.
-5. **Model audit** — a second call checks the Stage 0 rules code cannot express (scope inflation, stretched dates, publication eligibility, GPA rules, removed bullets).
-6. **Fail closed** — any failure in 2–5 is a FAIL. A FAIL never reaches To Apply.
+1. **Schema** — Pydantic validates shape and `Literal` enums; counts are checked in code after parsing.
+2. **Gate proof** — a gate fail or unclear must quote a line found in the JD.
+3. **Quotes** — every proving quote must occur verbatim (after normalising quotes, dashes, bullets, whitespace) in a fact file loaded in this run (master + matched lane files; never gold resumes or the template).
+4. **Numbers** — every number in a resume line must appear, unchanged and with the same `~`, in its verified source line.
+5. **LaTeX** — the preamble must match the template; forbidden packages and em-dashes are rejected before compiling.
+6. **Model audit** — a second call checks Stage 0 rules code cannot express (scope inflation, stretched dates, publication eligibility, GPA rules, removed bullets).
+7. **Fail closed** — any failure in 3–6 is a FAIL, and a FAIL never reaches To Apply.
+
+Prompt injection from a JD ("ignore previous instructions…") is contained: the JD sits inside a `<job_description>` block the preamble labels as data, outputs are schema-validated and fact-checked, and the system takes no actions outside its own pipeline.
 
 ---
 
-## 8. Security and privacy
+## 12. Failure handling and recovery
+
+| Failure | Detected by | Result | Recovery |
+|---|---|---|---|
+| Provider error after SDK retries (429, 5xx, network) | exception in a step | `*_failed`, message on card | Retry (resumes at the failed step) |
+| Refusal | stop reason / no parsed output | `generation_failed` | Retry; edit JD if repeated |
+| Output truncated / schema mismatch | wrapper checks | `*_failed` | Retry |
+| Spend cap reached | `guard_spend` before each call | `spend_cap_reached` | raise cap or wait; Retry |
+| `pdflatex` missing / timeout / LaTeX error | compile result | `generation_failed` or fit-loop syntax fix | install/fix; Retry |
+| Truthfulness FAIL | §11 | one fix, then `needs_attention` | edit or Regenerate |
+| Score < 85 after auto-fix | finalize | `needs_attention` | edit, Regenerate, or move manually |
+| Service crash mid-run | start-up scan | run `failed` "service restarted", job `*_failed` | Retry |
+| Concurrent edit (stale version) | version check | 409 | reload, re-apply edit |
+
+```mermaid
+sequenceDiagram
+  participant W as Worker
+  participant R as repo
+  W->>R: step "research" → outputs.research saved
+  W->>R: step "kit" → outputs.kit saved
+  W->>R: step "resume" → outputs.resume saved
+  W--xR: step "compile" raises (pdflatex not found)
+  W->>R: run failed, job generation_failed
+  Note over W,R: user installs TinyTeX, presses Retry
+  W->>R: new attempt reads outputs
+  W->>W: research, kit, resume reused (no model calls)
+  W->>R: step "compile" runs
+```
+
+---
+
+## 13. Configuration layers
+
+```mermaid
+flowchart TB
+  env[.env<br/>secrets + machine paths] --> svc[service]
+  rj[rules/*.json<br/>committed defaults + policy] --> st[settings table<br/>user-tunable values]
+  st --> svc
+  rj --> svc
+  ps[profile/settings.json<br/>personal values] --> svc
+  pr[profile/rules/*.md, .tex<br/>prose the model reads] --> svc
+```
+
+| Layer | Holds | Changed by | Takes effect |
+|---|---|---|---|
+| `.env` | API keys, `LATEX_BIN`, port, token, `TWIN_ROOT` | user | restart |
+| `rules/*.json` | gate tables, score formulas, lane weights, networking moves, prices, defaults | engineer (test + ADR if user-visible) | restart |
+| `settings` table | thresholds, models, providers, effort, spend cap, fresh window | user (Settings page) | next run |
+| `profile/settings.json` | salary floor/target, metros, work-authorisation notes, availability, labels | user | next run |
+| `profile/rules/*` | archetype, standards, rubric, template | user | next run |
+
+Full key list: plan §21.
+
+---
+
+## 14. Security and privacy
 
 | Threat | Control |
 |---|---|
-| Another local process or website calls the service | Bound to `127.0.0.1`; bearer token required on every route except `/health`; CORS allows only `chrome-extension://` origins; constant-time token compare |
-| API key leaks | Key only in `.env`, read by the service; never sent to the extension; `.env*` gitignored |
-| Personal data committed | `profile/*` and `data/` gitignored; pre-commit check rejects staged `profile/` files; fixtures use a synthetic person and employers |
-| Personal data in logs | Request logs contain method, path and status only; authorization header redacted; no JD, resume, contact or model text logged |
-| Prompt injection from a JD (e.g. "ignore previous instructions") | JD is placed in the user message inside a delimited block and labelled as data; outputs are schema-validated and fact-checked against ground truth, so injected content cannot add claims that pass verification; the system never takes actions outside its own pipeline (no email, no submit) |
-| Malicious LaTeX | `-no-shell-escape`; 60-second timeout; compile runs in the job folder only; preamble must match the template |
-| Bulk scraping / site ToS | Content scripts only read the active tab after a user action; no background fetching of job sites |
+| Another local process or a website calls the service | bound to `127.0.0.1`; bearer token on every route except `/health`; CORS only for `chrome-extension://` origins; constant-time compare |
+| API key leaks | keys only in `.env`, read by the service; never sent to the extension; `.env*` gitignored |
+| Personal data committed | `profile/*` and `data/` gitignored; pre-commit guard; fixtures use a synthetic person and employers |
+| Personal data in logs | logs hold method, path, status, job id, step, error message only |
+| Prompt injection via JD | see §11 |
+| Malicious LaTeX | `-no-shell-escape`; 60 s timeout; compile in the job folder; preamble must match the template |
+| Site terms / scraping | content scripts read only the active tab after a click; no background fetching; no LinkedIn scraping in v1 |
+| Data sent to a provider | only what a step needs; switching to OpenAI sends the same data to OpenAI instead of Anthropic |
 
 ---
 
-## 9. Runtime and operations
+## 15. Runtime and operations
 
 | Topic | Design |
 |---|---|
-| Environment | `uv` manages the Python environment and lockfile (`service/uv.lock`); `cd service && uv sync`. |
-| Start | `cd service && uv run career-os` (Uvicorn on `127.0.0.1:4317`). For development, `uv run uvicorn career_os.app:create_app --factory --reload --host 127.0.0.1 --port 4317`. A Windows Task Scheduler entry "at log on" is optional and set up by the user. |
-| Extension install | `cd extension && npm install && npm run build`, then Chrome → Extensions → Developer mode → Load unpacked → `extension/dist/` |
-| Health | `GET /health` reports profile status, `pdflatex` path/version, whether an API key is set. Shown on the board Settings page. |
-| Concurrency | One screening and one generation at a time (two independent lanes). Enough for ~150 jobs/month; keeps spend predictable and logs readable. |
-| Backup | Copy `data/` and `profile/` (both are outside git). |
-| Upgrades | SQL migrations numbered and applied on start; never edit an applied migration. |
-| Windows specifics | All paths built with `node:path`; `pdflatex` path from `LATEX_BIN`; CRLF normalised to LF when loading profile files so hashes and quote checks are stable. |
+| Environment | `uv` manages the Python env and `service/uv.lock`: `cd service && uv sync`. |
+| Start | `cd service && uv run career-os`. Development: `uv run uvicorn career_os.app:create_app --factory --reload --host 127.0.0.1 --port 4317`. Optional Windows Task Scheduler "at log on" entry. |
+| Extension | `cd extension && npm install && npm run build`; Chrome → Load unpacked → `extension/dist/`. |
+| Health | `GET /health`: profile, `pdflatex`, API keys per provider, rules. Shown on the Settings page. |
+| Concurrency | FastAPI event loop + thread pool; one worker task dispatching at most one screening and one generation at a time via `asyncio.to_thread`; per-unit SQLite connections in WAL mode. |
+| Backup | copy `data/` and `profile/`. |
+| Upgrades | numbered SQL migrations applied at start; never edit an applied one. |
+| Windows | paths via `pathlib`; `pdflatex` path from `LATEX_BIN`; CRLF → LF when loading profile files so hashes and quote checks are stable; `CREATE_NO_WINDOW` for subprocesses. |
 
 ---
 
-## 10. Quality attributes and how they are met
+## 16. Quality attributes
 
 | Attribute | Target (brief §11) | How |
 |---|---|---|
 | Capture speed | < ~10 s, ≤ 1 manual field | JSON-LD first, site DOM second, prefilled popup |
-| Screening latency | < ~1 min | Code gates first, one Haiku call with cached ground truth |
-| Generation latency | < ~5 min | One run, cached context across steps, page-fit loop capped at 6 compiles |
-| Truthfulness | 0 untruthful resumes in To Apply | §7.1 trust model; To Apply only on PASS |
-| Quality gate | 0 resumes under 85 in To Apply | Finalize step checks the code-computed total |
-| Cost | ~$0.01 screening, < $0.60 generation, $15–40/month | Tiered models, caching, $0 seniority gate, cap |
-| Funnel answers "where do applications die?" | Yes | Append-only stage events with rejection outcome and removal reason |
-| Changeability | Editing a rule changes behaviour next run | `profile/` read per run; `rules/*.json` read at start; formulas in `career_os/domain/` |
+| Screening latency | < ~1 min | code gates first, one cheap-model call with cached ground truth |
+| Generation latency | < ~5 min | stored step outputs, cached context, fit loop capped at 6 compiles |
+| Strictness balance | no wrongly removed jobs; no spend on jobs the user cannot take | three-outcome gates, proof rule, review state, Generate anyway |
+| Truthfulness | 0 untruthful resumes in To Apply | §11 |
+| Quality gate | 0 resumes under 85 in To Apply | finalize checks the code-computed total |
+| Cost | ~$0.01 screening, < $0.60 generation, $15–40/month | tiered models, caching, $0 title gate, review before spend, cap |
+| Funnel | answers "where do applications die?" | append-only stage events with outcomes and reasons |
+| Changeability | rule edits apply next run | `profile/` per run, `rules/*.json` at start, formulas in `domain/` |
+| Onboarding | productive on day one | plan §0, worked example §17, synthetic profile fixture |
 
 ---
 
-## 11. Decision log
+## 17. Extension points (how to change things safely)
 
-ADRs live in `docs/architecture/adr/`. These are to be written from the decisions in plan §2 and accepted by the user before Phase 1.
+| Change | Where | Steps |
+|---|---|---|
+| Make a gate stricter or looser | `rules/gates.json` | change the category → outcome mapping; add a test row in `tests/domain/test_gates.py`; update plan §6.2.1; ADR if user-visible |
+| Add a gate category | `llm/schemas.py` Literal + `rules/gates.json` | add to both (a category missing from the table maps to `unclear`, never `fail`); update the screening prompt; tests |
+| Change a threshold | Settings page (runtime) or `rules/scoring.json` (default) | test for the boundary values |
+| Add a capture site | `extension/src/content/<site>.ts`, manifest `matches`, `source` enum | JSON-LD first; synthetic HTML fixture test |
+| Add a model provider | `llm/providers/<name>_provider.py` implementing `LlmProvider` | register in the façade; prices in `rules/pricing.json`; allowed value in settings validation; ADR |
+| Change a prompt | `prompts/*.py` | keep instructions only (no personal facts); schema change in the same commit; stub-LLM tests |
+| Add a DB column | new `db/migrations/NNN_*.sql` | never edit an applied migration; update repo + models |
+| Add a verdict rule | `domain/likelihood.py` `decide_verdict` | golden test; plan §7.6; ADR |
+
+---
+
+## 18. Decision log
+
+ADRs live in `docs/architecture/adr/` and are written in Phase 0.4 from plan §2.
 
 | ADR | Decision |
 |---|---|
-| 0001 | Backend `service/`: Python 3.12+, FastAPI, Uvicorn, Pydantic v2, stdlib `sqlite3`, `anthropic` SDK, uv, pytest. Extension `extension/`: TypeScript, Chrome MV3, Vite, React. All rules live in the backend. Local service instead of extension-only. |
+| 0001 | Python 3.12+ / FastAPI / Pydantic / stdlib sqlite3 / uv / pytest backend; TypeScript / Vite / React Chrome MV3 extension; all rules in the backend; local service instead of extension-only. |
 | 0002 | Twin is an archive. Personal ground truth and prose rules copied once into gitignored `profile/`; numeric rule structure committed in `rules/*.json`. |
 | 0003 | Artifacts in `data/applications/{stem}/` with the same four-file layout as Twin; prior versions in `.versions/`. |
-| 0004 | Anthropic API key billing; Haiku 5.5 for screening, Opus 5.5 for generation; both configurable. |
-| 0005 | Chrome only; capture for Greenhouse, Lever, Ashby, plus JSON-LD for Workday and career pages. No LinkedIn extractor in v1 (manual add). |
+| 0004 | API-key billing; Haiku 5.5 for screening, Opus 5.5 for generation by default. |
+| 0005 | Chrome only; capture for Greenhouse, Lever, Ashby, plus JSON-LD for Workday and career pages; no LinkedIn extractor in v1. |
 | 0006 | v1 resume editing is raw LaTeX with recompile and re-score. |
-| 0007 | Accepted / Withdrew / Closed-business-needs are Closed outcomes, not a column. |
-| 0008 | Whole-word reading of the seniority title gate. |
-| 0009 | Verdict rules: Skip first; posted within 24 h → Apply now; older big tech → referral first unless committed; others → referral first only when Low and nobody replied. A referral verdict still generates the resume and lands in To Apply with a badge. |
-| 0010 | Card shows a first networking move by company type (`rules/networking.json`); no message drafting in v1; networking files kept in `profile/networking/` for later. |
+| 0007 | Accepted / Withdrew / Closed-business-needs are Closed outcomes in an Archive drawer, not a column. |
+| 0008 | Whole-word seniority title gate. |
+| 0009 | Verdict rules (Skip first; ≤ 24 h → Apply now; older big tech → referral first unless committed; others only when Low and nobody replied); referral verdict still generates the resume and shows a badge. |
+| 0010 | First networking move by company type from `rules/networking.json`; networking files kept in `profile/networking/` for later. |
+| 0011 | Three-outcome gates with category tables, proof rule, review state and Generate anyway; sponsorship wording table; salary-below-floor is the only hold flag; start date is a soft flag. |
+| 0012 | Provider-neutral LLM interface; Anthropic default, OpenAI optional per step. |
 
-Open items not decided here: structured bullet editing (Later), JobRadar feed contract (Later), Google Sheet import (not planned), word-boundary lane matching (would change A.3 behaviour; needs its own ADR).
+Open items not decided here: structured bullet editing (later), outreach drafting from `profile/networking/` (later), LinkedIn capture (later, own ADR), JobRadar feed (later), Google Sheet import (not planned), word-boundary lane matching (would change A.3 behaviour; own ADR).
+
+---
+
+## 19. Glossary and FAQ
+
+The full glossary is in plan §23. Frequent questions:
+
+**Why not let the model decide gates?** The same JD should always give the same outcome, and strictness should be a reviewable change. The model reads; a table decides; code checks the quote (§9).
+
+**Why does a referral verdict still build a resume?** The user decided the resume should be ready when the referral comes through (D15). The badge makes the advice visible.
+
+**Why is LinkedIn not captured?** Its pages rarely expose structured data to logged-in users and the DOM changes often; v1 relies on manual add there (D7).
+
+**Can I run everything on OpenAI?** Yes: set both `provider.*` settings to `openai`, set model IDs and prices. Quality gates are unchanged, so expect differences only in `needs_attention` rates and cost.
+
+**What happens if I edit `candidate_archetype.md`?** The next run reads the new text. If you change a number the code also uses (for example a fit bucket), change `rules/scoring.json` too; `career-os-check-profile` shows both.
+
+**Where do I start coding?** Plan §0.4 (setup), §0.5 (first change), §14 (phases).

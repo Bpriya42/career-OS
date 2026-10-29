@@ -1,6 +1,6 @@
 # Implementation Plan — career-OS Job Application Tracker
 
-> Status: **v3, decisions confirmed by the user 2026-10-29** (backend: Python + FastAPI) · Written 2026-10-28
+> Status: **v4, decisions confirmed by the user 2026-10-29** (gates reviewed; OpenAI provider option added) (backend: Python + FastAPI) · Written 2026-10-28
 > Implements `docs/product_brief.md` (FR-1 … FR-20, §6–§14). Architecture overview: `docs/architecture/architecture.md`.
 > Process reference: `docs/reference/resume-build-process.md` (Appendix A of the brief, verbatim)
 >
@@ -10,22 +10,162 @@
 
 ## Table of contents
 
+0. Start here (onboarding)
 1. Summary
-2. Decisions taken by this plan (confirm before building)
+2. Decisions
 3. Architecture in one picture
 4. Repository layout and root files
 5. Personal data: the `profile/` folder and the one-time Twin import
-6. Committed rules: `rules/*.json`
+6. Committed rules: `rules/*.json` (lanes, gates, scoring, pricing, networking)
 7. Domain package (`career_os.domain`) — every deterministic rule
 8. Database schema
 9. Backend service (FastAPI)
-10. LLM pipeline
+10. LLM pipeline (providers, screening, generation, verification)
 11. LaTeX compile and page-fit loop
 12. Browser extension (`extension/`)
 13. Testing
 14. Phases, tasks and acceptance
 15. Risks and mitigations
 16. Appendix: prompt templates
+17. Worked example: one job, end to end
+18. API reference with examples
+19. Repository (data access) interface
+20. Status and error catalogue
+21. Configuration reference
+22. Troubleshooting
+23. Glossary
+
+---
+
+## 0. Start here (onboarding)
+
+### 0.1 What you are building, in five sentences
+
+A single user saves job postings from their browser. A local Python service screens each job against the user's rules (hard gates, then a 0–100 fit score) using a cheap model. Jobs that pass get a tailored, one-page LaTeX resume built by a stronger model, compiled with `pdflatex`, checked line by line against the user's verified history, and scored against a 100-point rubric. Only resumes that are truthful and score 85+ reach the **To Apply** column. The user reviews, edits, downloads and applies by hand; the system never submits anything.
+
+### 0.2 Reading order
+
+| Order | Read | Time | Why |
+|---|---|---|---|
+| 1 | `docs/product_brief.md` §1–§7, §10 | 20 min | What and why. The FR numbers used everywhere come from here. |
+| 2 | `docs/architecture/architecture.md` §1–§7 | 25 min | The shape of the system: processes, data, lifecycles, trust model. |
+| 3 | This file §0, §2, §3 | 10 min | Decisions and the big picture. |
+| 4 | This file §17 (worked example) | 15 min | One job, end to end, with real-looking data. The fastest way to understand the pipeline. |
+| 5 | This file §6–§7 | 30 min | The rules and the pure functions that apply them. Most bugs and most changes live here. |
+| 6 | The section for your task | — | §8 database, §9 API/worker, §10 LLM, §11 LaTeX, §12 extension. |
+| 7 | `docs/reference/resume-build-process.md` | 20 min | Before touching anything in generation: the exact resume process the code must reproduce. |
+
+### 0.3 Mental model
+
+```
+capture ──▶ Queue ──▶ screening (cheap model + code rules) ──▶ Removed | Needs review | generation
+                                                                              │
+                         To Apply ◀── finalize (truthful AND ≥85) ◀── score ◀─┘ (research → kit → resume → audit → compile/fit)
+                            │
+               user: Applied → Screening → Interview → Rejected (3 outcomes) | Closed (archive)
+```
+
+Three rules explain most design choices:
+1. **Code decides, the model judges.** The model classifies and writes; every number, threshold, transition and pass/fail is computed in `career_os/domain/` from `rules/*.json`.
+2. **Every model claim is checked.** Quotes must be found word-for-word in the files loaded for that run; gate failures must quote a line found in the JD.
+3. **Nothing disappears.** Every step writes its status before it starts. Failures become visible states with Retry.
+
+### 0.4 Day-one setup (Windows, PowerShell or Git Bash)
+
+Prerequisites: Python 3.12+ (3.13 is installed), `uv`, Node 22, Chrome, and for generation work a TeX distribution (TinyTeX recommended) and an Anthropic API key.
+
+1. Clone and create the env file.
+
+   ```bash
+   git clone <repo-url> career-OS && cd career-OS && cp .env.example .env
+   ```
+
+2. Fill `.env`: `ANTHROPIC_API_KEY`, `LATEX_BIN` (e.g. `C:\Users\<you>\AppData\Roaming\TinyTeX\bin\windows\pdflatex.exe`). Leave `SERVICE_TOKEN` empty to have one generated.
+3. Create the Python environment.
+
+   ```bash
+   cd service && uv sync
+   ```
+
+4. **Engineers other than the owner:** do not import the real profile. Use the synthetic one.
+
+   ```bash
+   cp -r service/tests/fixtures/profile ./profile
+   ```
+
+   The owner instead runs the one-time import (§5.4):
+
+   ```bash
+   uv run --project service python scripts/import_twin.py
+   ```
+
+5. Check the profile and the toolchain.
+
+   ```bash
+   cd service && uv run career-os-check-profile && uv run career-os-verify-latex
+   ```
+
+6. Run the tests.
+
+   ```bash
+   cd service && uv run pytest -q
+   ```
+
+7. Start the service and note the token it prints.
+
+   ```bash
+   cd service && uv run uvicorn career_os.app:create_app --factory --reload --host 127.0.0.1 --port 4317
+   ```
+
+8. Build and load the extension.
+
+   ```bash
+   cd extension && npm install && npm run build
+   ```
+
+   Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `extension/dist`. Open the extension's Options, paste the token, click **Test connection**.
+9. Smoke test: open `http://127.0.0.1:4317/docs` (FastAPI's interactive API docs), call `GET /health` and check `profile`, `latex` and `apiKey` are all OK.
+
+### 0.5 Your first change (a worked path)
+
+Example task: "Add `snr` as a seniority term" (already present; use it to practise the loop).
+1. Find the rule: `rules/gates.json` → `seniorityTitle.regex`.
+2. Add a failing test in `service/tests/domain/test_gates.py` (`"Snr Data Engineer"` → `fail`).
+3. Change the JSON, run `uv run pytest tests/domain -q`.
+4. If the change alters behaviour the user relies on, add an ADR (§0.7) and update the gate table in §6.2.1 of this file in the same commit.
+5. Commit with a message in the house format (§0.6).
+
+### 0.6 Conventions
+
+| Area | Rule |
+|---|---|
+| Python style | `ruff check` and `ruff format`; type hints on every public function; dataclasses for internal values, Pydantic for anything crossing a boundary (API, rules files, model output, DB JSON columns). |
+| Layering | `domain/` imports only the standard library, Pydantic and `career_os.rules`. `api/` and `worker/` may import `domain/`, `db/`, `llm/`, `latex/`, `render/`. Nothing imports `api/`. A test (`tests/test_layering.py`) walks the AST and fails on a violation. |
+| Errors | Never swallow an exception in pipeline code. Let it reach `run_guarded` (§9.6), which records it on the run and the job. User-facing messages are plain sentences ("pdflatex not found — set LATEX_BIN"). |
+| Logging | Method, path, status, job id, step name, exception message. **Never** JD text, resume text, contact details, prompts or model output. |
+| Personal data | None in code, tests, fixtures, logs, screenshots or commits. The synthetic person is "Alex Example"; synthetic employers are "Acme Robotics" and "Globex Labs". |
+| Commits | One concern per commit. Subject `area: imperative summary` (e.g. `gates: exempt Member of Technical Staff`). Body says why. Update the spec section (this file) in the same commit as the behaviour change. |
+| Branches | `main` is protected by habit: work on `feat/…`, `fix/…`, `docs/…` branches and merge when tests pass. |
+| Dependencies | No new dependency without an ADR. |
+| Rules files | Any change to `rules/*.json` that changes behaviour needs a test and, if user-visible, an ADR. |
+
+### 0.7 ADRs
+
+`docs/architecture/adr/NNNN-short-title.md`, from `0000-template.md` (Context / Decision / Alternatives considered / Consequences / Status). Lifecycle Proposed → Accepted → Superseded by NNNN. One decision per ADR. The decisions in §2 become ADRs 0001–0012 in Phase 0.4.
+
+### 0.8 Where to find things
+
+| I want to… | Look at |
+|---|---|
+| change a threshold the user can tune | `settings` table via the Settings page; defaults in `rules/scoring.json` |
+| change a gate | `rules/gates.json` + §6.2; code in `domain/gates.py` |
+| change how a score is computed | `rules/scoring.json` + `domain/fit.py` / `domain/likelihood.py` |
+| change what the model is asked | `career_os/prompts/*.py` (§16) and the schema in `llm/schemas.py` |
+| switch a step to OpenAI | Settings page: `provider.*`, `model.*`; prices in `rules/pricing.json` (§10.1a) |
+| add a capture site | `extension/src/content/` (§12.4) and the manifest `matches` |
+| add a DB column | new `career_os/db/migrations/NNN_*.sql` (never edit an applied one) |
+| see why a job is where it is | job detail → History tab, or `stage_events` and `pipeline_runs` rows |
+
 
 ---
 
@@ -63,6 +203,11 @@ These close the brief's open questions (§12, §C.4). D3, D5, D7, D8, D9, D13 an
 | D13 | Seniority-gate reading | Whole-word match (§7.4): "Lead Engineer" and "Sr. Engineer" fail, "Leadership Development Engineer" passes. | 0008 |
 | D14 | Verdict rules (user, 2026-10-29) | Posted within 24 hours → **Apply now**, message people afterwards. Older than 24 hours → big tech / high-profile AI lab needs a referral first unless one is committed; other companies need a referral only when likelihood is Low and no contact has replied. Skip (Long-shot or 2+ Missing) still wins over everything. Full order in §7.6. | 0009 |
 | D15 | Referral verdict on the card | "Apply only with referral" does **not** hold the job back: the resume is generated and the card reaches To Apply with a **Get referral first** badge, the recommended first move and the kit's outreach hook. | 0009 |
+| D17 | Gate strictness (user, 2026-10-29) | Three outcomes per gate: pass / fail / **unclear**. Unclear holds the job for review (no spend). The model classifies, `rules/gates.json` maps category → outcome, and a fail needs a JD line that code finds in the JD (§6.2). "Member of Technical Staff" is exempt from the seniority gate. Gate failures can be overridden with **Generate anyway**. | 0011 |
+| D18 | Sponsorship wording (user) | Fail: citizenship, clearance, ITAR US person, green card only, "no sponsorship now or in the future", "no sponsorship for this role". Review: "no H-1B", "case by case". Pass: "must be authorized to work", silent. | 0011 |
+| D19 | Hold flags (user) | Only `salary_below_floor` holds a 60+ job for review; other soft flags are informational. | 0011 |
+| D20 | Start date (user) | Soft flag only, when a JD's stated start date is earlier than `profile/settings.json` `availableFrom`. | 0011 |
+| D21 | Model provider (user, 2026-10-29) | Provider-neutral LLM interface with two implementations: **Anthropic (default)** and **OpenAI**. Provider and model are chosen per step (screening / generation) in Settings. Both keys live in `.env`. §10.1a. | 0012 |
 | D16 | Networking (brief non-goal, narrowed) | Each card shows a recommended **first move** from the company-type table in `Networking_Strategy.md` (encoded without personal details in `rules/networking.json`, §6.6). No messages are drafted in v1. Both networking files are copied into `profile/networking/` for a later outreach phase. | 0010 |
 
 ---
@@ -244,6 +389,8 @@ trim_trailing_whitespace = false
 ```dotenv
 # Anthropic API key (pay per use). Never commit the real value.
 ANTHROPIC_API_KEY=
+# OpenAI API key — only needed if a step's provider is set to "openai" (D21).
+OPENAI_API_KEY=
 # Absolute path to the Twin folder. Used ONLY by scripts/import_twin.py, never at run time.
 TWIN_ROOT=
 # Full path to pdflatex.exe (TinyTeX or MiKTeX). Leave empty if it is on PATH.
@@ -269,6 +416,7 @@ dependencies = [
   "uvicorn[standard]",
   "pydantic>=2",
   "anthropic>=1",
+  "openai",       # optional provider (D21, ADR 0012)
   "python-dotenv",
 ]
 
@@ -519,6 +667,7 @@ The template is committed as `rules/profile-settings.template.json` with neutral
     "needsSponsorshipLater": true,
     "notes": "Free text the screening prompt receives verbatim, e.g. visa type and dates."
   },
+  "availableFrom": null,
   "optionalOldestEntryLabel": "",
   "defaultSoftProofHint": "",
   "proofLinkCandidates": []
@@ -539,6 +688,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from datetime import date
+
 from pydantic import BaseModel
 
 from career_os.rules import LanesRules
@@ -556,6 +707,7 @@ class ProfileSettings(BaseModel):
     salaryTargetUsd: int
     targetMetros: list[str]
     workAuthorization: WorkAuthorization
+    availableFrom: date | None = None          # D20 start-date soft flag
     optionalOldestEntryLabel: str = ""
     defaultSoftProofHint: str = ""
     proofLinkCandidates: list[str] = []
@@ -686,20 +838,159 @@ Rule semantics (lower-cased **substring** matches on `title + " " + signals`, ex
 
 **Known quirk preserved on purpose:** substring matching gives false hits ("ai" inside "maintain", "rag" inside "storage", "swe" inside "answer"). v1 reproduces the original exactly (brief B.1: "Reproduces A.3 exactly"). Word-boundary matching would be a separate ADR.
 
-### 6.2 `rules/gates.json`
+### 6.2 `rules/gates.json` — the gate policy (D17, reviewed with the user 2026-10-29)
+
+Design goal: **never auto-remove a job the user could take, never auto-spend on a job the user cannot take.** Three outcomes per gate instead of two:
+
+| Outcome | Effect | Money spent |
+|---|---|---|
+| `pass` | Continue | screening only |
+| `fail` | Removed with `GATE FAILED: <gate> — <exact JD line>` (user can **Generate anyway**, §9.4) | screening only |
+| `unclear` | Held in Queue as **Needs review (gate unclear)** with the JD line; nothing generated until the user approves | screening only |
+
+The model never decides `pass`/`fail` directly. It **classifies** what the JD says into a fixed category and quotes the line; `gates.json` maps each category to an outcome. Changing how strict a gate is means editing this file, not a prompt.
 
 ```json
 {
-  "seniorityTitleRegex": "\\b(senior|sr\\.?|staff|principal|lead|manager|director|head of|vp)\\b",
-  "maxRequiredYoe": 3,
+  "seniorityTitle": {
+    "regex": "\\b(senior|sr\\.?|snr|staff|principal|lead|manager|director|head of|vp)\\b",
+    "exceptions": ["member of technical staff", "technical staff"],
+    "levelAboveEntryRegex": "\\b(iii|iv|v|l[5-9]|e[5-9]|ic[4-9]|level [4-9])\\b"
+  },
+  "experience": {
+    "failAtOrAboveYears": 4,
+    "useLowEndOfRange": true
+  },
+  "location": {
+    "us_onsite": "pass",
+    "us_hybrid": "pass",
+    "us_remote": "pass",
+    "remote_includes_us": "pass",
+    "us_state_restricted": "pass",
+    "silent": "pass",
+    "us_listed_conflicting_signals": "unclear",
+    "multi_country_unclear": "unclear",
+    "outside_us": "fail",
+    "remote_non_us_only": "fail"
+  },
+  "workAuthorization": {
+    "silent": "pass",
+    "authorized_to_work_only": "pass",
+    "sponsorship_available": "pass",
+    "no_h1b_sponsorship": "unclear",
+    "sponsorship_case_by_case": "unclear",
+    "no_sponsorship_this_role": "fail",
+    "no_sponsorship_now_or_future": "fail",
+    "us_citizenship_required": "fail",
+    "security_clearance_required": "fail",
+    "itar_us_person_required": "fail",
+    "green_card_required": "fail"
+  },
   "softFlags": {
     "maxPostingAgeDays": 30,
-    "employmentTypesFlagged": ["contract", "part-time", "part time", "unpaid", "internship"]
+    "employmentTypesFlagged": ["contract", "part-time", "part time", "unpaid", "temporary"],
+    "holdForReview": ["salary_below_floor"]
   }
 }
 ```
 
-The seniority-title gate is the only gate checked in code (title text). Location, years-required and work-authorisation are read by the model (they need judgement: "preferred" vs "required"), and the model must return the exact JD line. `maxRequiredYoe: 3` encodes the archetype's "4+ years as a hard minimum fails". The salary floor comes from `profile/settings.json`.
+#### 6.2.1 Gate-by-gate rules with examples
+
+All JD lines below are synthetic.
+
+**Seniority title** (code only, $0, runs before any model call)
+
+| Title | Outcome | Why |
+|---|---|---|
+| Senior Software Engineer | fail | `senior` |
+| Sr. ML Engineer | fail | `sr.` |
+| Staff AI Engineer | fail | `staff` |
+| Tech Lead, Platform | fail | `lead` |
+| Engineering Manager | fail | `manager` |
+| Head of Applied AI | fail | `head of` |
+| Member of Technical Staff | **pass** | exception: entry-level title at many AI labs (the fit rubric scores it 11 as an adjacent title) |
+| Senior Member of Technical Staff | fail | the exception phrase is removed first, then `senior` still matches |
+| Leadership Development Engineer | pass | whole-word match: `leadership` ≠ `lead` |
+| Software Engineer III | pass + soft flag `level_above_entry` | numbered levels are not in the archetype's list; flagged so the user sees it |
+| Software Engineer II | pass | II is commonly 1–3 YOE |
+| Machine Learning Engineer, New Grad | pass | |
+
+**Location** (model classifies, quotes the line)
+
+| JD says | Category | Outcome |
+|---|---|---|
+| "This role is based in our San Francisco office" | `us_onsite` | pass |
+| "Hybrid, 3 days a week in Seattle" | `us_hybrid` | pass |
+| "Remote (US)" | `us_remote` | pass |
+| "Remote — US or Canada" | `remote_includes_us` | pass |
+| "Remote, must reside in CA, NY or WA" | `us_state_restricted` | pass (user is open to relocating within the US) |
+| No location stated | `silent` | pass |
+| "Location: United States" but salary in CAD and "#LI-Hybrid Vancouver" | `us_listed_conflicting_signals` | **unclear** → review |
+| "Remote — Americas" | `multi_country_unclear` | **unclear** → review |
+| "Toronto, ON" | `outside_us` | fail |
+| "Remote within the EU" | `remote_non_us_only` | fail |
+
+**Experience required** (model extracts numbers; code decides)
+
+The model returns `minYears` (low end of any range), `isHardMinimum` (stated as required, not "preferred"/"ideally"/"nice to have"), `includesInternships` (JD says internships count), `alternativeMet` (the JD offers an alternative path the candidate meets, e.g. "or MS + 2 years", "or equivalent experience", "or PhD"), and `ambiguous` (the JD asks for "experienced" or similar with no number). Code:
+
+```
+fail    if isHardMinimum and minYears >= 4 and not includesInternships and not alternativeMet
+unclear if ambiguous and the title is not explicitly entry-level / new grad
+pass    otherwise
+```
+
+| JD says | minYears | hard | alt met | Outcome |
+|---|---|---|---|---|
+| "2+ years of experience" | 2 | yes | – | pass |
+| "3–5 years of experience" | 3 | yes | – | pass (low end) |
+| "4+ years of professional experience" | 4 | yes | no | **fail** |
+| "5+ years preferred" | 5 | no | – | pass |
+| "4+ years, or an MS and 2+ years" | 4 | yes | yes | pass |
+| "4+ years including internships" | 4 | yes | – | pass (internships count) |
+| "Experienced engineer" (no number), title "Software Engineer" | – | – | – | **unclear** → review |
+| "Experienced engineer", title "Software Engineer, New Grad" | – | – | – | pass |
+
+**Work authorization** (model classifies, quotes the line; categories reflect the user's choices on 2026-10-29)
+
+| JD says | Category | Outcome |
+|---|---|---|
+| Nothing about authorization | `silent` | pass |
+| "Must be authorized to work in the US" | `authorized_to_work_only` | pass (any current work authorization counts) |
+| "Visa sponsorship available" | `sponsorship_available` | pass |
+| "We are unable to sponsor H-1B visas" | `no_h1b_sponsorship` | **unclear** → review (other visa routes may still work) |
+| "Sponsorship considered case by case" | `sponsorship_case_by_case` | **unclear** → review |
+| "We do not offer sponsorship for this role" | `no_sponsorship_this_role` | fail |
+| "Must not require sponsorship now or in the future" | `no_sponsorship_now_or_future` | fail |
+| "US citizenship required" | `us_citizenship_required` | fail |
+| "Active Secret clearance required" / "must be able to obtain a clearance" | `security_clearance_required` | fail |
+| "Must be a U.S. person as defined by ITAR" | `itar_us_person_required` | fail |
+| "Green card holders only" | `green_card_required` | fail |
+
+When two lines point different ways (e.g. "authorized to work" and "no sponsorship now or in the future"), the model reports the **strictest** category and quotes that line.
+
+#### 6.2.2 Proof rule
+
+A `fail` or `unclear` outcome must carry a quoted JD line, and code checks that the line appears in the stored JD text (normalised as in §10.7). If it does not:
+- a `fail` is downgraded to `unclear` (never auto-remove without proof);
+- an `unclear` with no verifiable line is downgraded to `pass` with soft flag `gate_quote_unverified`.
+
+A `silent` category needs no quote. If the JD text is empty, every model gate is `silent` → `pass`, and the card shows "No JD text — screened on title only".
+
+#### 6.2.3 Soft flags
+
+Never remove a job. Shown as icons on the card. Flags listed in `softFlags.holdForReview` (only `salary_below_floor`, per the user) also hold a 60+ job in Queue for review instead of generating.
+
+| Flag | Source | Holds? |
+|---|---|---|
+| `salary_below_floor` | code from structured salary, or the model's salary bucket `below_floor` | **yes** |
+| `posting_stale` (> 30 days) | code from `postedAt` | no |
+| `contract_part_time_unpaid` | code from employment type | no |
+| `single_person_ai_team` | model | no |
+| `research_only` | model | no |
+| `level_above_entry` | code from title | no |
+| `start_date_conflict` | model extracts a stated start date; code compares with `profile/settings.json` `availableFrom` (D20) | no |
+| `gate_quote_unverified` | code (§6.2.2) | no |
 
 ### 6.3 `rules/scoring.json`
 
@@ -769,11 +1060,11 @@ Prices per million tokens (cached 2026-10-06; confirm against the Anthropic pric
     "claude-haiku-5-5": { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
     "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 }
   },
-  "webSearchPer1000": 10.00
+  "webSearchPer1000": { "anthropic": 10.00, "openai": 0.00 }
 }
 ```
 
-Haiku cache prices are derived with the standard 0.1× / 1.25× multipliers. Verify; if the page differs, change the JSON only.
+Haiku cache prices are derived with the standard 0.1× / 1.25× multipliers. Verify; if the page differs, change the JSON only. When switching a step to OpenAI (D21), add that model's prices here and replace the `openai` web-search price with the current figure; the client refuses to run a model with no price.
 
 ### 6.6 `rules/networking.json` — first move by company type (D16)
 
@@ -835,14 +1126,28 @@ class LanesRules(BaseModel):
     rules: list[LaneRule]
 
 
+class SeniorityTitleRules(BaseModel):
+    regex: str
+    exceptions: list[str]
+    levelAboveEntryRegex: str
+
+
+class ExperienceRules(BaseModel):
+    failAtOrAboveYears: int
+    useLowEndOfRange: bool
+
+
 class SoftFlagRules(BaseModel):
     maxPostingAgeDays: int
     employmentTypesFlagged: list[str]
+    holdForReview: list[str]
 
 
 class GatesRules(BaseModel):
-    seniorityTitleRegex: str
-    maxRequiredYoe: int
+    seniorityTitle: SeniorityTitleRules
+    experience: ExperienceRules
+    location: dict[str, Literal["pass", "fail", "unclear"]]
+    workAuthorization: dict[str, Literal["pass", "fail", "unclear"]]
     softFlags: SoftFlagRules
 
 
@@ -953,7 +1258,7 @@ class ModelPrice(BaseModel):
 
 class Pricing(BaseModel):
     models: dict[str, ModelPrice]
-    webSearchPer1000: float
+    webSearchPer1000: dict[str, float]
 
 
 class Rules(BaseModel):
@@ -999,7 +1304,7 @@ ProcessingStatus = Literal[
     "awaiting_screening",
     "screening",
     "screening_failed",          # error during screening — retry
-    "needs_review_borderline",   # 50–59, waits for Approve / Remove
+    "needs_review",              # borderline score, unclear gate, or hold flag; reasons in jobs.review_reasons
     "awaiting_generation",
     "generating",                # detail in pipeline_runs.step
     "generation_failed",         # error — retry
@@ -1117,36 +1422,114 @@ Golden cases (computed by running the original `getRoleType` from Prompts.html o
 
 Copy this table into `tests/domain/test_lanes.py` as a `pytest.mark.parametrize`.
 
-### 7.4 Gate pre-check and soft flags (`domain/gates.py`, literal)
+### 7.4 Gates and soft flags (`domain/gates.py`, literal)
 
 ```python
 import re
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Literal
 
 from career_os.domain.models import JobDraft
 from career_os.domain.types import GateName
+from career_os.domain.verify import normalise
 from career_os.rules import GatesRules
+
+Outcome = Literal["pass", "fail", "unclear"]
+_STRICTNESS = {"pass": 0, "unclear": 1, "fail": 2}
 
 
 @dataclass(frozen=True)
 class GateResult:
     gate: GateName
-    passed: bool
+    outcome: Outcome
+    category: str                      # e.g. "no_h1b_sponsorship", "title_match", "years_4_hard"
     evidence_line: str | None
-    decided_by: str                      # "code" | "model"
+    decided_by: Literal["code", "model"]
+    note: str = ""
+
+    @property
+    def passed(self) -> bool:
+        return self.outcome == "pass"
 
 
 @dataclass(frozen=True)
 class SoftFlag:
-    kind: str                            # salary_below_floor | single_person_ai_team | research_only
-    detail: str                          # | contract_part_time_unpaid | posting_stale
+    kind: str
+    detail: str
 
 
-def seniority_title_gate(rules: GatesRules, title: str) -> GateResult:
-    hit = re.search(rules.seniorityTitleRegex, title, flags=re.IGNORECASE)
-    return GateResult("seniority_title", hit is None, title if hit else None, "code")
+@dataclass(frozen=True)
+class GateReport:
+    gates: list[GateResult]
+    flags: list[SoftFlag] = field(default_factory=list)
 
+    @property
+    def failed(self) -> GateResult | None:
+        return next((g for g in self.gates if g.outcome == "fail"), None)
+
+    @property
+    def unclear(self) -> list[GateResult]:
+        return [g for g in self.gates if g.outcome == "unclear"]
+
+
+# ---------- seniority title: code only, before any model call ----------
+
+def seniority_title_gate(rules: GatesRules, title: str) -> tuple[GateResult, list[SoftFlag]]:
+    t = title.lower()
+    flags: list[SoftFlag] = []
+    if re.search(rules.seniorityTitle.levelAboveEntryRegex, t):
+        flags.append(SoftFlag("level_above_entry", f"Title level: {title}"))
+    # Remove exception phrases first, then check what is left:
+    # "Member of Technical Staff" passes, "Senior Member of Technical Staff" still fails on "senior".
+    rest = t
+    for x in rules.seniorityTitle.exceptions:
+        rest = rest.replace(x, " ")
+    hit = re.search(rules.seniorityTitle.regex, rest)
+    if hit:
+        return GateResult("seniority_title", "fail", f"title_match:{hit.group(1)}", title, "code"), flags
+    note = "title exception" if rest != t else ""
+    return GateResult("seniority_title", "pass", "no_match", None, "code", note), flags
+
+
+# ---------- model-classified gates: category → outcome via gates.json ----------
+
+def map_category(rules: GatesRules, gate: Literal["location", "work_authorization"], category: str) -> Outcome:
+    table = rules.location if gate == "location" else rules.workAuthorization
+    if category not in table:
+        return "unclear"                                   # unknown category: never auto-remove
+    return table[category]
+
+
+def experience_outcome(rules: GatesRules, e, entry_level_title: bool) -> tuple[Outcome, str]:
+    """e: ExperienceReading from the screening schema (§10.4)."""
+    if e.ambiguous and e.minYears is None:
+        return ("pass", "ambiguous_entry_title") if entry_level_title else ("unclear", "ambiguous")
+    if (e.isHardMinimum and e.minYears is not None and e.minYears >= rules.experience.failAtOrAboveYears
+            and not e.includesInternships and not e.alternativeMet):
+        return "fail", f"years_{e.minYears}_hard"
+    return "pass", f"years_{e.minYears}" if e.minYears is not None else "silent"
+
+
+def apply_proof_rule(g: GateResult, jd_text: str) -> tuple[GateResult, SoftFlag | None]:
+    """§6.2.2: a fail/unclear needs a JD line that really is in the JD."""
+    if g.outcome == "pass" or g.decided_by == "code":
+        return g, None
+    line_ok = bool(g.evidence_line) and normalise(g.evidence_line) in normalise(jd_text)
+    if line_ok:
+        return g, None
+    if g.outcome == "fail":
+        return GateResult(g.gate, "unclear", g.category, g.evidence_line, g.decided_by,
+                          "fail downgraded: quoted line not found in JD"), None
+    return (GateResult(g.gate, "pass", g.category, None, g.decided_by, "unclear dropped: no verifiable line"),
+            SoftFlag("gate_quote_unverified", f"{g.gate}: model flagged it but quoted no JD line"))
+
+
+def strictest(a: Outcome, b: Outcome) -> Outcome:
+    return a if _STRICTNESS[a] >= _STRICTNESS[b] else b
+
+
+# ---------- soft flags computed in code ----------
 
 def code_soft_flags(rules: GatesRules, job: JobDraft, salary_floor_usd: int, now: datetime) -> list[SoftFlag]:
     flags: list[SoftFlag] = []
@@ -1161,11 +1544,21 @@ def code_soft_flags(rules: GatesRules, job: JobDraft, salary_floor_usd: int, now
         if days > rules.softFlags.maxPostingAgeDays:
             flags.append(SoftFlag("posting_stale", f"Posted {days} days ago"))
     return flags
+
+
+def start_date_flag(stated_start: date | None, available_from: date | None) -> SoftFlag | None:
+    if stated_start and available_from and stated_start < available_from:
+        return SoftFlag("start_date_conflict", f"JD start {stated_start:%b %d, %Y}; available from {available_from:%b %d, %Y}")
+    return None
+
+
+def holds(rules: GatesRules, flags: list[SoftFlag]) -> list[SoftFlag]:
+    return [f for f in flags if f.kind in rules.softFlags.holdForReview]
 ```
 
-`single_person_ai_team` and `research_only` come from the screening model (they need JD reading). Soft flags never block.
+The matching Pydantic models (`SeniorityTitleRules`, `ExperienceRules`, `SoftFlagRules`, `GatesRules`) are in `career_os/rules.py` (§6.5).
 
-**Reading to confirm (ADR 0008):** the regex uses word boundaries, so "Leadership Development Engineer" passes and "Sr. Engineer" fails. The archetype says the title "contains … Lead"; a pure substring reading would also fail "Leadership". Word boundaries are proposed because they avoid false gate failures.
+`ProfileSettings` (§5.6) gains `availableFrom: date | None = None` (D20); the template (§5.5) gains `"availableFrom": null`.
 
 ### 7.5 Fit score arithmetic (`domain/fit.py`, literal)
 
@@ -1341,35 +1734,56 @@ def first_move(rules: NetworkingRules, company_type: str, fresh: bool) -> FirstM
 
 ### 7.7 Routing (`domain/routing.py`, literal)
 
-```python
-from dataclasses import dataclass
+Order matters. Removal by gate comes first (cheapest, clearest), then the score floor, then everything that needs the user's eyes, then generation.
 
-from career_os.domain.gates import GateResult
+```python
+from dataclasses import dataclass, field
+
+from career_os.domain.gates import GateReport, SoftFlag
 
 
 @dataclass(frozen=True)
 class Route:
-    to: str                       # "removed" | "queue" | "generate"
-    reason: str | None = None     # gate_failed | low_score
-    status: str | None = None     # needs_review_borderline
+    to: str                                   # "removed" | "review" | "generate"
+    reason: str | None = None                 # removed: gate_failed | low_score
     score: int | None = None
     detail: str | None = None
+    review_reasons: list[str] = field(default_factory=list)
 
 
-def route_after_screening(gates: list[GateResult], fit_total: int | None, pass_cutoff: int, review_floor: int) -> Route:
-    failed = next((g for g in gates if not g.passed), None)
+def route_after_screening(report: GateReport, fit_total: int | None, hold_flags: list[SoftFlag],
+                          pass_cutoff: int, review_floor: int) -> Route:
+    failed = report.failed
     if failed:
-        return Route("removed", reason="gate_failed", detail=f"GATE FAILED: {failed.gate} — {failed.evidence_line or ''}")
+        return Route("removed", reason="gate_failed",
+                     detail=f"GATE FAILED: {failed.gate} — {failed.evidence_line or ''}")
     if fit_total is None:
-        raise ValueError("fit score required when all gates pass")
-    if fit_total >= pass_cutoff:
-        return Route("generate", score=fit_total)
-    if fit_total >= review_floor:
-        return Route("queue", status="needs_review_borderline", score=fit_total)
-    return Route("removed", reason="low_score", score=fit_total, detail=f"Fit {fit_total}/100 below {review_floor}")
+        raise ValueError("fit score required when no gate failed")
+    if fit_total < review_floor:
+        return Route("removed", reason="low_score", score=fit_total, detail=f"Fit {fit_total}/100 below {review_floor}")
+
+    reasons: list[str] = []
+    if fit_total < pass_cutoff:
+        reasons.append(f"score_borderline:{fit_total}")
+    reasons += [f"gate_unclear:{g.gate}:{g.evidence_line or ''}" for g in report.unclear]
+    reasons += [f"hold:{f.kind}:{f.detail}" for f in hold_flags]
+    if reasons:
+        return Route("review", score=fit_total, review_reasons=reasons)
+    return Route("generate", score=fit_total)
 ```
 
-The removal text for gate failures is exactly `GATE FAILED: <gate> — <exact JD line>` (brief §7.3).
+| Situation | Route | Card shows |
+|---|---|---|
+| any verified gate `fail` | Removed (`gate_failed`) | `GATE FAILED: work_authorization — "We do not offer sponsorship for this role."` + **Generate anyway** |
+| fit < 50 (no gate failed) | Removed (`low_score`) | `Fit 44/100 below 50` + breakdown |
+| fit 50–59 | Queue, `needs_review` | "Needs review (borderline 55)" + **Approve** / **Remove** |
+| fit ≥ 60, a gate `unclear` | Queue, `needs_review` | "Needs review (work authorization unclear)" + the JD line |
+| fit ≥ 60, salary below floor | Queue, `needs_review` | "Needs review (salary below floor: $82,000)" |
+| fit ≥ 60, nothing to review | `awaiting_generation` | "Generating…" |
+
+A low score removes the job even when a gate is also unclear: there is no point reviewing a job that would not pass anyway. The removal text is exactly `GATE FAILED: <gate> — <exact JD line>` (brief §7.3).
+
+`needs_review` covers every reason a job waits for the user; the stored `review_reasons` (JSON list on the job) say why. **Approve** clears the review and sets `awaiting_generation`; **Remove** sends the card to Removed with reason `manual_borderline` (the brief's "manual, borderline", used for every review removal).
 
 ### 7.8 Board transitions and rejection derivation (`domain/board.py`, literal)
 
@@ -1545,6 +1959,8 @@ CREATE TABLE jobs (
   closed_at           TEXT,
   removal_reason      TEXT,
   removal_detail      TEXT,
+  review_reasons      TEXT,                 -- JSON list, set while processing_status = 'needs_review'
+  gate_override       INTEGER NOT NULL DEFAULT 0,   -- user pressed Generate anyway on a gate failure
   stem                TEXT UNIQUE,
   notes               TEXT NOT NULL DEFAULT '',
   updated_at          TEXT NOT NULL
@@ -1614,6 +2030,7 @@ CREATE TABLE artifacts (
 CREATE TABLE llm_calls (
   id                  INTEGER PRIMARY KEY,
   run_id              INTEGER REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+  provider            TEXT NOT NULL DEFAULT 'anthropic',
   model               TEXT NOT NULL,
   purpose             TEXT NOT NULL,
   input_tokens        INTEGER NOT NULL,
@@ -1705,6 +2122,8 @@ Default `settings` rows inserted on first start:
 | `fit.reviewBandFloor` | `50` |
 | `resume.sendThreshold` | `85` |
 | `spend.monthlyCapUsd` | `40` |
+| `provider.screening` | `anthropic` |
+| `provider.generation` | `anthropic` |
 | `model.screening` | `claude-haiku-5-5` |
 | `model.generation` | `claude-opus-5-5` |
 | `effort.screening` | `low` |
@@ -1885,7 +2304,8 @@ All JSON. Every route except `/health` requires `Authorization: Bearer <token>`.
 | `GET /jobs/{id}` | | `{ job, stageEvents, contacts, artifacts, runs }` | FR-10 |
 | `PATCH /jobs/{id}` | partial `JobDraft` + `notes` | `{ job }` | FR-3. Editing JD/title/signals of a Queue job re-queues screening |
 | `POST /jobs/{id}/move` | `{ to, note?, closedOutcome? }` | `{ job }` | FR-16/17. Server derives the rejection outcome; disallowed moves → 422 |
-| `POST /jobs/{id}/approve` | | `{ job }` | FR-18a: borderline → `awaiting_generation` |
+| `POST /jobs/{id}/approve` | | `{ job }` | FR-18a: `needs_review` (any reason) → `awaiting_generation`; clears `review_reasons` |
+| `POST /jobs/{id}/override` | `{ note? }` | `{ job }` | **Generate anyway** (D17): only for Removed cards with reason `gate_failed`. Sets `gate_override = 1`, column `queue`, `awaiting_generation`, stage event reason `gate_override`. The original GATE FAILED text stays in history. |
 | `POST /jobs/{id}/remove` | `{ reason? }` | `{ job }` | Borderline → Removed (`manual_borderline`); else `manual` |
 | `POST /jobs/{id}/retry` | | `{ job }` | From `screening_failed` / `generation_failed` / `spend_cap_reached` / `needs_attention` |
 | `POST /jobs/{id}/rescreen` | | `{ job }` | Removed → Queue, `awaiting_screening` (FR-18) |
@@ -2107,7 +2527,9 @@ class FunnelReport(BaseModel):
 
 ## 10. LLM pipeline
 
-### 10.1 Client wrapper (`career_os/llm/client.py`, literal core)
+### 10.1 Anthropic calls (`career_os/llm/providers/anthropic_provider.py`, literal core)
+
+> This is the Anthropic implementation of the provider interface in §10.1a. Spend checks and usage recording move to the `Llm` façade (§10.1a); the code below shows the request shapes, refusal and truncation handling that the provider keeps.
 
 ```python
 from __future__ import annotations
@@ -2179,6 +2601,215 @@ Notes for the implementer:
 - `SpendCapReached` → job status `spend_cap_reached`, reason shown on the card (brief §10 "stops generation, and says so").
 - `ModelRefused` → `generation_failed` with the reason; Retry is offered.
 
+### 10.1a Model providers: Anthropic (default) and OpenAI (D21)
+
+Every model call in the pipeline goes through one small interface. The worker never imports a vendor SDK directly; it asks for the provider configured for the step.
+
+```mermaid
+classDiagram
+  class LlmProvider {
+    <<Protocol>>
+    +name: str
+    +structured(run_id, purpose, model, effort, system_text, user, schema) T
+    +research(run_id, model, effort, user) ResearchResult
+  }
+  class AnthropicProvider {
+    messages.parse + output_format
+    web_search_20260209 + fallbacks
+    cache_control on the system block
+  }
+  class OpenAIProvider {
+    responses.parse + text_format
+    web search tool
+    automatic prefix caching
+  }
+  class Llm {
+    +for_step(step) LlmProvider
+    +guard_spend()
+    +record(...)
+  }
+  LlmProvider <|.. AnthropicProvider
+  LlmProvider <|.. OpenAIProvider
+  Llm --> LlmProvider
+```
+
+Settings (in the `settings` table, editable on the Settings page):
+
+| key | default | allowed |
+|---|---|---|
+| `provider.screening` | `anthropic` | `anthropic`, `openai` |
+| `provider.generation` | `anthropic` | `anthropic`, `openai` |
+| `provider.screening` | `anthropic` |
+| `provider.generation` | `anthropic` |
+| `model.screening` | `claude-haiku-5-5` | any model ID of the chosen provider |
+| `model.generation` | `claude-opus-5-5` | any model ID of the chosen provider |
+| `effort.screening` / `effort.generation` | `low` / `high` | `low`, `medium`, `high` (mapped per provider) |
+
+Switching a step to OpenAI requires setting its model ID too; `PATCH /settings` rejects `provider.* = openai` while the matching `model.*` still names a Claude model, and vice versa (prefix check: `claude-` ↔ anything else). No OpenAI model ID is defaulted in this plan: pick a current one from OpenAI's model list when switching, and add its prices to `rules/pricing.json`.
+
+`.env` gains `OPENAI_API_KEY=` (empty unless used). `pyproject.toml` gains the `openai` package (ADR 0012). `/health` reports which keys are present.
+
+`career_os/llm/providers/base.py` (literal):
+
+```python
+from dataclasses import dataclass
+from typing import Protocol, TypeVar
+
+from pydantic import BaseModel
+
+T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    web_searches: int = 0
+
+
+@dataclass(frozen=True)
+class ResearchResult:
+    text: str                       # markdown with inline links
+    citations: list[tuple[str, str]]  # (title, url)
+
+
+class LlmProvider(Protocol):
+    name: str
+
+    def structured(self, *, model: str, effort: str, system_text: str, user: str,
+                   schema: type[T], max_tokens: int) -> tuple[T, Usage, str]:
+        """Returns (parsed, usage, stop_reason). Raises ModelRefused / RuntimeError on refusal, truncation, bad schema."""
+
+    def research(self, *, model: str, effort: str, user: str) -> tuple[ResearchResult, Usage, str]:
+        ...
+```
+
+`career_os/llm/client.py` becomes a façade that owns spend tracking and picks the provider (literal core):
+
+```python
+class Llm:
+    def __init__(self, repo, pricing, settings_fn):
+        self.repo, self.pricing, self.settings = repo, pricing, settings_fn
+        self._providers: dict[str, LlmProvider] = {}
+
+    def _provider(self, name: str) -> LlmProvider:
+        if name not in self._providers:
+            if name == "anthropic":
+                from career_os.llm.providers.anthropic_provider import AnthropicProvider
+                self._providers[name] = AnthropicProvider()
+            elif name == "openai":
+                from career_os.llm.providers.openai_provider import OpenAIProvider
+                self._providers[name] = OpenAIProvider()
+            else:
+                raise ValueError(f"unknown provider {name}")
+        return self._providers[name]
+
+    def structured(self, *, step: str, run_id: int, purpose: str, system_text: str, user: str,
+                   schema: type[T], max_tokens: int = 16000) -> T:
+        s = self.settings()
+        provider, model, effort = s[f"provider.{step}"], s[f"model.{step}"], s[f"effort.{step}"]
+        self.guard_spend()
+        parsed, usage, stop = self._provider(provider).structured(
+            model=model, effort=effort, system_text=system_text, user=user, schema=schema, max_tokens=max_tokens)
+        self.record(run_id, purpose, provider, model, usage, stop)
+        return parsed
+
+    def research(self, *, run_id: int, user: str) -> ResearchResult:
+        s = self.settings()
+        provider, model, effort = s["provider.generation"], s["model.generation"], s["effort.generation"]
+        self.guard_spend()
+        result, usage, stop = self._provider(provider).research(model=model, effort=effort, user=user)
+        self.record(run_id, "research", provider, model, usage, stop)
+        return result
+
+    def record(self, run_id, purpose, provider, model, usage: Usage, stop_reason) -> None:
+        p = self.pricing.models.get(model)
+        if p is None:
+            raise RuntimeError(f"No price for {model} in rules/pricing.json; add it before using this model")
+        cost = (usage.input_tokens * p.input + usage.output_tokens * p.output
+                + usage.cache_read_tokens * p.cacheRead + usage.cache_write_tokens * p.cacheWrite5m) / 1e6
+        cost += usage.web_searches * self.pricing.webSearchPer1000.get(provider, 0.0) / 1000
+        self.repo.insert_llm_call(run_id, provider, model, purpose, usage, cost, stop_reason)
+```
+
+(`llm_calls` gains a `provider TEXT NOT NULL DEFAULT 'anthropic'` column; `pricing.json`'s `webSearchPer1000` becomes a map `{"anthropic": 10.0, "openai": <from OpenAI's price list>}`. A missing price is an error, so spend tracking and the cap can never be silently wrong.)
+
+`ground_truth_system` (§10.3) now returns the system **text** plus the `opened` map; each provider wraps it in its own format. The Anthropic provider adds `cache_control: {"type": "ephemeral"}` to the single system block. OpenAI caches repeated prompt prefixes automatically (for long prefixes), so the same "stable content first, job data last" order gives cache hits there too; its cached-token count is read from the response usage.
+
+`career_os/llm/providers/anthropic_provider.py` holds the `messages.parse` and research code from §10.1 and §10.2, moved unchanged behind the interface.
+
+`career_os/llm/providers/openai_provider.py` (literal core; **verify every call against the OpenAI Python SDK reference for the installed version before merging** — this plan does not pin OpenAI API shapes the way §10.1 does for Anthropic):
+
+```python
+from openai import OpenAI
+
+from career_os.llm.client import ModelRefused
+from career_os.llm.providers.base import ResearchResult, Usage
+
+_EFFORT = {"low": "low", "medium": "medium", "high": "high"}
+
+
+class OpenAIProvider:
+    name = "openai"
+
+    def __init__(self) -> None:
+        self.client = OpenAI(max_retries=3, timeout=600.0)        # reads OPENAI_API_KEY
+
+    def structured(self, *, model, effort, system_text, user, schema, max_tokens):
+        res = self.client.responses.parse(
+            model=model,
+            input=[{"role": "system", "content": system_text}, {"role": "user", "content": user}],
+            text_format=schema,
+            reasoning={"effort": _EFFORT[effort]},                # omit for non-reasoning models
+            max_output_tokens=max_tokens,
+        )
+        usage = _usage(res)
+        if getattr(res, "status", None) == "incomplete":
+            raise RuntimeError(f"OpenAI response incomplete: {getattr(res, 'incomplete_details', None)}")
+        if res.output_parsed is None:
+            raise ModelRefused("OpenAI returned no parsed output (refusal or schema mismatch)")
+        return res.output_parsed, usage, "end_turn"
+
+    def research(self, *, model, effort, user):
+        res = self.client.responses.create(
+            model=model,
+            input=user,
+            tools=[{"type": "web_search"}],
+            reasoning={"effort": _EFFORT[effort]},
+        )
+        text = res.output_text
+        cites = [(a.title, a.url)
+                 for item in res.output if getattr(item, "type", "") == "message"
+                 for part in item.content for a in (getattr(part, "annotations", None) or [])
+                 if getattr(a, "type", "") == "url_citation"]
+        searches = sum(1 for item in res.output if getattr(item, "type", "") == "web_search_call")
+        return ResearchResult(text, cites), _usage(res, searches), "end_turn"
+
+
+def _usage(res, web_searches: int = 0) -> Usage:
+    u = res.usage
+    cached = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
+    return Usage(input_tokens=u.input_tokens - cached, output_tokens=u.output_tokens,
+                 cache_read_tokens=cached, web_searches=web_searches)
+```
+
+Provider differences the implementer must handle:
+
+| Concern | Anthropic | OpenAI |
+|---|---|---|
+| Structured output | `messages.parse(output_format=Model)` | `responses.parse(text_format=Model)`; strict JSON schema: every field required, no defaults in LLM schemas (§10.4/§10.5 schemas already follow this) |
+| Effort | `output_config={"effort": …}` | `reasoning={"effort": …}` on reasoning models; remove for models that reject it |
+| Caching | explicit `cache_control` on the system block | automatic prefix caching |
+| Web search | `web_search_20260209` server tool; `pause_turn` loop | web search tool in the Responses API |
+| Refusal | `stop_reason == "refusal"`; server-side `fallbacks` | no parsed output / refusal content → `ModelRefused` |
+| Usage fields | `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens` | `input_tokens` (includes cached), `input_tokens_details.cached_tokens` |
+
+Quality gate: the truthfulness checks (§10.7), static LaTeX checks and the 85 threshold are provider-independent, so a weaker model cannot push an untruthful or low-scoring resume into To Apply; it can only produce more `needs_attention` cards. Recommended: switch one step at a time and compare a week of `needs_attention` rates and `/spend` before switching the other.
+
+Privacy: choosing OpenAI sends the same data (JD, ground-truth files, resume text) to OpenAI instead of Anthropic. Nothing else changes.
+
 ### 10.2 Research call with web search and refusal fallback (`llm/client.py`)
 
 ```python
@@ -2227,7 +2858,7 @@ def _file(f: LoadedFile) -> str:
 
 
 def ground_truth_system(p: Profile, lane_keys: list[str], *, standards=False, rubric=False,
-                        template=False, gold=False) -> tuple[list[dict], dict[str, str]]:
+                        template=False, gold=False) -> tuple[str, dict[str, str]]:
     files = [p.archetype, p.master, *[p.lanes[k] for k in sorted(set(lane_keys))]]
     if standards:
         files.append(p.standards)
@@ -2238,9 +2869,8 @@ def ground_truth_system(p: Profile, lane_keys: list[str], *, standards=False, ru
     if gold:
         files.extend(p.gold)
     text = "\n\n".join([ROLE_PREAMBLE, *(_file(f) for f in files)])
-    system = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
     opened = {f.rel_path: f.sha256 for f in files}
-    return system, opened
+    return text, opened          # the provider wraps it: Anthropic adds cache_control (§10.1a)
 ```
 
 - No dates, job ids or JD text in the system block (they would break the cache). The JD and job fields go in the user message.
@@ -2250,37 +2880,155 @@ def ground_truth_system(p: Profile, lane_keys: list[str], *, standards=False, ru
 
 ### 10.4 Screening (`worker/screen.py`) — model `model.screening`
 
+```mermaid
+flowchart TB
+  A[job: awaiting_screening] --> L[classify_lane]
+  L --> T{seniority_title_gate}
+  T -- fail --> RM1[Removed · GATE FAILED: seniority_title<br/>$0 spent]
+  T -- pass --> CF[code_soft_flags]
+  CF --> M[Haiku · ScreeningResult<br/>categories + quotes + must-haves + fit buckets]
+  M --> MAP[map categories → outcomes<br/>experience_outcome]
+  MAP --> PR[apply_proof_rule<br/>quote must be in the JD]
+  PR --> V[verify must-have quotes<br/>against fact files]
+  V --> FIT[compute_fit]
+  FIT --> RT{route_after_screening}
+  RT -- gate fail --> RM2[Removed · gate_failed]
+  RT -- score < 50 --> RM3[Removed · low_score]
+  RT -- review reasons --> Q[Queue · needs_review]
+  RT -- clean ≥ 60 --> G[awaiting_generation]
 ```
-1. lane      = classify_lane(rules.lanes, job.title, job.signals)                    [code]
-2. seniority = seniority_title_gate(rules.gates, job.title)                           [code]
-   if failed → route removed (gate_failed), stop. No model call, cost $0.
-3. flags     = code_soft_flags(…)                                                     [code]
-4. if job.jd_text is empty: status_detail = "No JD text — open the job and paste it";
-   screening continues from title/signals and the model is told so (Prompts.html jdBlock rule:
-   never invent JD requirements). No web fetch during screening.
-5. result    = llm.structured(ScreeningResult, system = ground_truth_system(profile, [primary, secondary]),
-                              user = screening_prompt(job, lane, settings))           [model]
-6. verified  = verify_evidence(result.mustHaves, fact_files)                          [code, §10.7]
-7. fit       = compute_fit(rules.scoring.fit, inputs_from(result, verified, job, settings))   [code]
-8. route     = route_after_screening([seniority, *model_gates], fit.total, cutoff, floor)  [code]
-9. one transaction: persist gates, flags, fit, lane; apply the route:
-     removed  → column removed, removal_reason, removal_detail, stage event (actor system)
-     queue    → processing_status needs_review_borderline
-     generate → processing_status awaiting_generation
+
+`worker/screen.py` (literal core):
+
+```python
+from datetime import UTC, datetime
+
+from career_os.domain.fit import FitInputs, MustHaveCounts, compute_fit
+from career_os.domain.gates import (GateReport, GateResult, apply_proof_rule, code_soft_flags,
+                                    experience_outcome, holds, map_category, seniority_title_gate,
+                                    start_date_flag, SoftFlag)
+from career_os.domain.lanes import classify_lane
+from career_os.domain.routing import route_after_screening
+from career_os.domain.verify import verify_quote
+from career_os.llm.client import Llm
+from career_os.llm.context import ground_truth_system
+from career_os.llm.schemas import ScreeningResult
+from career_os.profile import load_profile
+from career_os.prompts.screening import screening_prompt
+from career_os.worker.steps import RunContext, run_guarded
+
+ENTRY_TITLE = ("new grad", "entry", "junior", "associate", "early career", "university grad", " i ", " 1 ")
+
+
+def run_screening(cfg, rules, repo, job_id: int) -> None:
+    job = repo.get_job_model(job_id)                     # JobDraft + db fields
+    run_id = repo.start_run(job_id, "screening")
+    repo.set_status(job_id, "screening")
+    ctx = RunContext(repo, run_id, job_id, failed_status="screening_failed")
+
+    def body() -> None:
+        now = datetime.now(UTC)
+        settings = repo.settings()
+        lane = classify_lane(rules.lanes, job.title, job.signals)
+        title_gate, title_flags = seniority_title_gate(rules.gates, job.title)
+        if not title_gate.passed:
+            repo.apply_screening(job_id, lane=lane, report=GateReport([title_gate], title_flags), fit=None,
+                                 route_removed=("gate_failed", f"GATE FAILED: seniority_title — {job.title}"), at=now)
+            return
+
+        profile = load_profile(cfg.profile_dir, rules.lanes)
+        lanes = [lane.primary] + ([lane.secondary] if lane.secondary else [])
+        system_text, opened = ground_truth_system(profile, lanes)
+        repo.save_profile_hashes(run_id, opened)
+        llm = Llm(repo, rules.pricing, repo.settings)
+        res: ScreeningResult = ctx.step("screen", lambda: llm.structured(
+            step="screening", run_id=run_id, purpose="screening", system_text=system_text,
+            user=screening_prompt(job, lane, profile.settings, rules), schema=ScreeningResult,
+        ).model_dump(mode="json"))
+        res = ScreeningResult.model_validate(res)
+
+        # gates: category → outcome, then the proof rule
+        entry = any(x in f" {job.title.lower()} " for x in ENTRY_TITLE)
+        exp_outcome, exp_cat = experience_outcome(rules.gates, res.experience, entry)
+        gates = [
+            title_gate,
+            GateResult("location", map_category(rules.gates, "location", res.location.category),
+                       res.location.category, res.location.evidenceLine, "model"),
+            GateResult("experience_required", exp_outcome, exp_cat, res.experience.evidenceLine, "model"),
+            GateResult("work_authorization", map_category(rules.gates, "work_authorization", res.workAuthorization.category),
+                       res.workAuthorization.category, res.workAuthorization.evidenceLine, "model"),
+        ]
+        flags: list[SoftFlag] = [*title_flags, *code_soft_flags(rules.gates, job, profile.settings.salaryFloorUsd, now)]
+        flags += [SoftFlag(f.kind, f.detail) for f in res.softFlags]
+        checked = []
+        for g in gates:
+            g2, extra = apply_proof_rule(g, job.jdText)
+            checked.append(g2)
+            if extra:
+                flags.append(extra)
+        if res.fit.salary == "below_floor" and not any(f.kind == "salary_below_floor" for f in flags):
+            flags.append(SoftFlag("salary_below_floor", "JD salary below floor (model reading)"))
+        sd = start_date_flag(res.statedStartDate, profile.settings.availableFrom)
+        if sd:
+            flags.append(sd)
+        report = GateReport(checked, flags)
+
+        # evidence → fit
+        fact_files = {profile.master.rel_path: profile.master.text, **{profile.lanes[k].rel_path: profile.lanes[k].text for k in lanes}}
+        counts = {"Direct": 0, "Transferable": 0, "Unknown": 0, "Missing": 0}
+        for mh in res.mustHaves:
+            label = mh.label
+            if label in ("Direct", "Transferable") and verify_quote(mh.provingQuote, mh.sourceFile, fact_files) is None:
+                label = "Unknown"
+            counts[label] += 1
+        fit = compute_fit(rules.scoring.fit, inputs_from(res, counts, job, profile.settings))
+
+        route = route_after_screening(report, fit.total, holds(rules.gates, flags),
+                                      int(settings["fit.passCutoff"]), int(settings["fit.reviewBandFloor"]))
+        repo.apply_screening(job_id, lane=lane, report=report, fit=fit, route=route, at=now)
+
+    run_guarded(ctx, body)
 ```
+
+`inputs_from` builds `FitInputs` from the buckets, overriding `salary` with code when the job has structured salary (compare `salaryMax or salaryMin` with `salaryTargetUsd` / `salaryFloorUsd`). `repo.apply_screening` writes everything in one transaction: lane, `gate_results`, `soft_flags`, fit, `review_reasons`, column/status per the route, and a `stage_events` row (actor `system`) when the route is Removed.
 
 `ScreeningResult` (`llm/schemas.py`, literal):
 
 ```python
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
+LocationCategory = Literal[
+    "us_onsite", "us_hybrid", "us_remote", "remote_includes_us", "us_state_restricted", "silent",
+    "us_listed_conflicting_signals", "multi_country_unclear", "outside_us", "remote_non_us_only",
+]
+WorkAuthCategory = Literal[
+    "silent", "authorized_to_work_only", "sponsorship_available", "no_h1b_sponsorship",
+    "sponsorship_case_by_case", "no_sponsorship_this_role", "no_sponsorship_now_or_future",
+    "us_citizenship_required", "security_clearance_required", "itar_us_person_required", "green_card_required",
+]
 
-class ModelGate(BaseModel):
-    gate: Literal["location", "experience_required", "work_authorization"]
-    passed: bool
-    evidenceLine: str | None = Field(description="Exact JD line, verbatim, that decides the gate. Null only if the JD is silent.")
+
+class LocationReading(BaseModel):
+    category: LocationCategory
+    evidenceLine: str | None = Field(description="Exact JD line, verbatim. Null only when category is silent.")
+
+
+class WorkAuthReading(BaseModel):
+    category: WorkAuthCategory = Field(description="If lines conflict, the strictest category.")
+    evidenceLine: str | None = Field(description="Exact JD line, verbatim. Null only when category is silent.")
+
+
+class ExperienceReading(BaseModel):
+    minYears: int | None = Field(description="Low end of the required range; null if no number is given")
+    isHardMinimum: bool = Field(description="True if required; false if preferred/ideally/nice to have")
+    includesInternships: bool
+    alternativeMet: bool = Field(description="JD offers an alternative path (e.g. 'or MS + 2 years', 'or equivalent') "
+                                             "that the candidate meets per the ground-truth files")
+    ambiguous: bool = Field(description="True when the JD asks for experience without a number")
+    evidenceLine: str | None
 
 
 class ModelSoftFlag(BaseModel):
@@ -2317,13 +3065,16 @@ class FitBuckets(BaseModel):
 
 
 class ScreeningResult(BaseModel):
-    gates: list[ModelGate]
+    location: LocationReading
+    experience: ExperienceReading
+    workAuthorization: WorkAuthReading
+    statedStartDate: date | None = Field(description="Start date the JD requires, if stated")
     softFlags: list[ModelSoftFlag]
     mustHaves: list[MustHave]
     fit: FitBuckets
 ```
 
-Code checks after parsing: exactly one entry per gate name (missing gate → treat as failed with detail "model did not judge <gate>"; duplicate → screening_failed). `salary` is overridden by code when the job has structured salary data (compare `salary_max or salary_min` with `salaryTargetUsd` / `salaryFloorUsd`). Code is authoritative for anything it can compute.
+The kit step (§10.5) reuses `LocationReading`, `ExperienceReading` and `WorkAuthReading` for its re-check. A kit-step `fail` stops generation (A.2 stop condition) **unless** the job has `gate_override = 1` (the user pressed Generate anyway); a kit-step `unclear` is ignored for a job the user already approved.
 
 ### 10.5 Generation (`worker/generate.py`) — model `model.generation`
 
@@ -2952,9 +3703,9 @@ pytest for the service, Vitest for the extension. No live model calls in tests.
 
 Golden cases (named tests):
 
-1. Title "Senior ML Engineer" → seniority gate fails in code → Removed with `GATE FAILED: seniority_title — Senior ML Engineer`; zero LLM calls.
+1. Title "Senior ML Engineer" → seniority gate fails in code → Removed with `GATE FAILED: seniority_title — Senior ML Engineer`; zero LLM calls. "Member of Technical Staff" → passes; "Software Engineer III" → passes with `level_above_entry`.
 2. Fit 49 → Removed, reason `low_score`.
-3. Fit 50 → Queue, `needs_review_borderline`, no generation run created.
+3. Fit 50 → Queue, `needs_review` with reason `score_borderline:50`, no generation run created.
 4. Fit 59 → same as 50.
 5. Fit 60 → `awaiting_generation`.
 6. Approve on a 55 card → `awaiting_generation`; Remove on a 55 card → Removed, reason `manual_borderline`.
@@ -2970,6 +3721,14 @@ Golden cases (named tests):
 16. Growth company, posted 3 days ago, Low band, one contact `replied` → not referral-first (rule 4 needs no reply).
 17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; dated two days ago → not fresh.
 18. Fresh posting with 2 Missing must-haves → **Skip** (Skip beats fresh).
+19. Work authorization category `no_sponsorship_this_role` with the line present in the JD → Removed `gate_failed`; **Generate anyway** → `awaiting_generation` with `gate_override = 1`, and the kit-step re-check does not stop it.
+20. Category `no_h1b_sponsorship`, fit 78 → Queue, `needs_review` with reason `gate_unclear:work_authorization:…`; Approve → `awaiting_generation`.
+21. Model returns `no_sponsorship_now_or_future` but the quoted line is not in the JD → downgraded to `unclear` → review, not removal.
+22. Experience "4+ years, or an MS and 2+ years" with `alternativeMet = true` → pass; "4+ years of professional experience" hard → fail.
+23. Fit 72, structured salary max $80,000, floor $90,000 → Queue, `needs_review` with reason `hold:salary_below_floor:…`.
+24. Fit 44 with an unclear gate → Removed `low_score` (score floor beats review).
+25. JD start date before `availableFrom` → soft flag `start_date_conflict`, job still generates.
+26. Location "United States" with CAD salary → `us_listed_conflicting_signals` → review.
 
 Fixture rule: fixtures are written by hand or generated from the synthetic profile. Never record fixtures from runs over the real `profile/`.
 
@@ -2986,7 +3745,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 | 0.1 | Root files (§4.1), `service/pyproject.toml`, package skeleton, `uv sync`; extension `package.json` and configs | `uv run python -c "import career_os"` works; `npm run build` produces `dist/` |
 | 0.2 | `rules/*.json`, `rules/profile-settings.template.json`, `career_os/rules.py` | `load_rules` validates all files in a test |
 | 0.3 | `scripts/import_twin.py`; user runs it; user updates the stale archetype lines; fills `profile/settings.json`; `profile/README.md` | `career-os-check-profile` passes; `git status` shows nothing under `profile/` except README |
-| 0.4 | ADRs 0001–0010 from §2; user updates the verdict table in `profile/rules/candidate_archetype.md` to match D14 | files exist with Status `Accepted` |
+| 0.4 | ADRs 0001–0012 from §2; user updates the verdict table in `profile/rules/candidate_archetype.md` to match D14 | files exist with Status `Accepted` |
 | 0.5 | Install TinyTeX (user), set `LATEX_BIN`, run §11.6 | template compiles; PAGE METRICS parsed |
 | 0.6 | Pre-commit guard: `.git/hooks/pre-commit` (or a `pre-commit` config) that fails if any staged path starts with `profile/` other than `profile/README.md` | staging a profile file blocks the commit |
 
@@ -3100,7 +3859,12 @@ Candidate work-authorisation facts (current, from the candidate): {settings.work
 
 {jd_block(job.jd_text)}
 
-1. HARD GATES (location, experience_required, work_authorization). For each, quote the exact JD line that decides it. A gate fails only on the conditions in candidate_archetype.md Stage 1. Do not soften a gate because the role looks attractive. The seniority-title gate is checked separately; skip it.
+1. GATES. Classify what the JD says; do not decide pass or fail yourself.
+   - location: pick one category; quote the exact JD line (null only for silent). If the stated country conflicts with other signals (currency, office tags), use us_listed_conflicting_signals.
+   - experience: minYears = the low end of the required range; isHardMinimum is false for "preferred", "ideally", "nice to have"; alternativeMet is true only if the JD offers an alternative path (e.g. "or MS + 2 years", "or equivalent") that the ground-truth files show the candidate meets; quote the line.
+   - workAuthorization: pick one category; if lines conflict, pick the strictest and quote it. Use the candidate's current work-authorisation facts above only to understand the wording, not to change the category.
+   - statedStartDate: only if the JD states a required start date.
+   The seniority-title gate is checked separately; skip it.
 2. SOFT FLAGS: report single_person_ai_team or research_only only if the JD shows it.
 3. EVIDENCE MAP: every must-have requirement (only clauses addressed to the applicant; company marketing sentences are never requirements). Label Direct / Transferable / Unknown / Missing with a verbatim proving bullet.
 4. FIT BUCKETS: choose the bucket for each criterion exactly as defined in Stage 3, with a one-line justification each. Do not compute totals; the system does the arithmetic.
@@ -3134,3 +3898,391 @@ Ported from `buildResumePrompt` Pass A / Pass B / Pass C / Assemble, with:
 - **Fit edit:** ported from `buildPdfPrompt` PAGE FIT; receives the FillReport and the allowed action list from §11.4; returns the full tex and the added/removed lines with sources. "Never drop the font below 9pt or margins below 0.3in. Any content you add or cut must come from the ground-truth files — never invent."
 - **Scoring:** "Score against Resume_Scoring_Rubric.md. Return the five judged criteria (ats, evidence, impact, relevance, verbs) as integers within each band, the keyword match % you observed, uncovered must-haves, soft gaps surfaced vs unsourced, and the weakest criterion with one line on what would raise it. The format row is computed by the system." Code renders the scorecard (§10.6).
 - **Fix:** "Fix only the named criterion (metric-first reorder; dedupe repeated verbs) or the named Stage 0 failures. Do not change any number, date, employer, title or claim. If fixing would require inventing facts, return it unchanged and say so."
+
+---
+
+## 17. Worked example: one job, end to end (synthetic)
+
+Everything below is invented: the person is "Alex Example", the company "Acme Robotics". Use it to learn the pipeline and as the basis of the end-to-end test `tests/worker/test_end_to_end.py`.
+
+### 17.1 Capture
+
+The user opens a Greenhouse posting and clicks **Save job**. `content/greenhouse.ts` reads the JSON-LD and sends this `JobDraft`:
+
+```json
+{
+  "title": "Machine Learning Engineer, New Grad",
+  "company": "Acme Robotics",
+  "location": "Boston, MA",
+  "workMode": "hybrid",
+  "url": "https://boards.greenhouse.io/acmerobotics/jobs/4012345?gh_src=abc",
+  "jdText": "About the role\nYou will build and ship LLM-powered tools for our robotics fleet...\nWhat you bring\n- BS/MS in Computer Science or related field\n- 0-2 years of experience\n- Python and PyTorch\n- Experience with retrieval-augmented generation (RAG) or agent frameworks\n...\nMust be authorized to work in the United States.\nSalary range: $120,000 - $145,000",
+  "salaryMin": 120000, "salaryMax": 145000, "salaryCurrency": "USD",
+  "postedAt": "2026-10-27T00:00:00Z", "postedAtDateOnly": true,
+  "signals": "Python, PyTorch, RAG",
+  "source": "greenhouse",
+  "employmentType": "FULL_TIME"
+}
+```
+
+`POST /jobs` normalises the URL to `boards.greenhouse.io/acmerobotics/jobs/4012345` (the `gh_src` tracking parameter is dropped; §7.11), finds no duplicate, inserts the row with `column_key = queue`, `processing_status = awaiting_screening`, and writes a stage event `null → queue` (actor `user`).
+
+### 17.2 Screening
+
+1. `classify_lane("Machine Learning Engineer, New Grad", "Python, PyTorch, RAG")`
+   - aiml: "machine learning engineer" +3, ("machine learning" and "engineer") +2, "pytorch" +1 = **6**
+   - agentic: "rag" +1 = 1 · swe: 0 · research: 0
+   - → primary **aiml** (AI/ML Engineer), secondary **agentic**.
+2. Seniority title: no term matches → pass, $0.
+3. Code soft flags: salary max 145,000 ≥ floor → none; full-time → none; posted 2 days ago → not stale.
+4. Haiku call with archetype + master + Role_2 + Role_1 in the cached system block. Excerpt of the parsed `ScreeningResult`:
+
+   ```json
+   {
+     "location": { "category": "us_hybrid", "evidenceLine": "Boston, MA" },
+     "experience": { "minYears": 0, "isHardMinimum": true, "includesInternships": false, "alternativeMet": false, "ambiguous": false, "evidenceLine": "- 0-2 years of experience" },
+     "workAuthorization": { "category": "authorized_to_work_only", "evidenceLine": "Must be authorized to work in the United States." },
+     "statedStartDate": null,
+     "softFlags": [],
+     "mustHaves": [
+       { "requirement": "Python", "label": "Direct", "provingQuote": "Built a Python service that …", "sourceFile": "ground_truth/role_variants/Role_2_AIML_Engineer.md", "gapNote": "" },
+       { "requirement": "RAG or agent frameworks", "label": "Direct", "provingQuote": "…", "sourceFile": "ground_truth/Master_Resume.md", "gapNote": "" }
+     ],
+     "fit": { "responsibilities": "building_shipping_ai", "titleLane": "exact_target_role", "seniorityYoe": "new_grad_0_2",
+              "location": "hybrid_us", "salary": "at_or_above_target", "sponsorship": "unstated",
+              "aiSignals": ["PyTorch", "RAG", "LLM", "agent frameworks"], "justifications": { "…": "…" } }
+   }
+   ```
+
+5. Gate mapping: `us_hybrid` → pass; experience 0 years → pass; `authorized_to_work_only` → pass. Proof rule: nothing to check (all pass).
+6. Quote verification: 8 must-haves; 5 Direct and 2 Transferable verify; 1 Direct quote is not found in the fact files → relabelled **Unknown**. Counts: Direct 5, Transferable 2, Unknown 1, Missing 0.
+7. Fit arithmetic (`compute_fit`):
+
+   | Criterion | Calculation | Points |
+   |---|---|---|
+   | Capability | 30 × (5 + 0.5 × 2) / 8 = 22.5 → half-up 23; no Missing, no cap | 23 / 30 |
+   | Responsibilities | `building_shipping_ai` | 15 / 15 |
+   | Title / lane | `exact_target_role` | 15 / 15 |
+   | Seniority / YOE | `new_grad_0_2` | 15 / 15 |
+   | Logistics | hybrid 5 + salary ≥ target 5 + sponsorship unstated 2 | 12 / 15 |
+   | Domain depth | 4 AI signals (≥ 3) | 10 / 10 |
+   | **Total** | | **90** |
+
+8. Route: no gate failed, 90 ≥ 60, no unclear gate, no hold flag → **generate**. Status `awaiting_generation`. Screening cost ≈ $0.003 (cached system block after the first job in this lane).
+
+### 17.3 Generation
+
+| Step | Result |
+|---|---|
+| `research` | Opus + web search: 5 sentences on Acme Robotics with 3 cited links and dates. Model reports the company as **growth** stage. |
+| `kit` | 18 must-have keywords (one OR-group "RAG or agent frameworks"), 3 bonus. Code coverage: 14 of 17 units covered → **82%**. Likelihood inputs below. Kit markdown rendered to `data/applications/20261029_Acme_Robotics_Machine_Learning_Engineer_New_Grad/…_application_kit.md`. |
+| gate re-check | all pass |
+| `resume` | Pass A rewrote 7 lane bullets, Pass B added 1 project from the master, Pass C reordered two bullets metric-first. 22 claims returned. |
+| `audit` | Code: 22/22 claims verified, numbers preserved. Model audit: PASS. |
+| `compile` + `fit` | Draft: `pagetotal=742.1pt, pagegoal=736.0pt` → overflow. Iteration 1: optional oldest entry dropped → `711.8 / 736.0` → fill 96.7%, whitespace 0.34 in → success. |
+| `score` | ats 27, evidence 18, impact 14, relevance 14, verbs 9; format (code) 10 → **92**. No auto-fix needed (impact ≥ 14, verbs ≥ 9). |
+| `finalize` | Truthfulness PASS and 92 ≥ 85 → column **To Apply**, status `ready`. Junk deleted; four files remain. |
+
+Likelihood and verdict (`compute_likelihood`, `decide_verdict`):
+
+| Input | Value | Points |
+|---|---|---|
+| Direct must-haves | 30 × 5 / 8 = 18.75 → 19 | 19 / 30 |
+| ATS coverage | 82% → band ≥ 80 | 20 / 25 |
+| Seniority | `in_band` | 15 / 15 |
+| Warm path | no contacts → `nobody` | 0 / 20 |
+| Competition | `mid_or_7_21d` | 6 / 10 |
+| **Total** | 60 → **Medium** | drags: Warm path, Direct must-haves |
+
+Verdict: not Skip (Medium, 0 Missing) → not fresh (posted 2 days ago, date-only) → not big tech → band not Low → Medium and 82% ≥ 80% → **Apply now**. First move (`growth`, any freshness): "Message an employee first (advice only); ask for a referral on message 2 or 3" — Referrer frame.
+
+The scorecard file (`render_scorecard`):
+
+```
+RESUME SCORECARD — Acme Robotics / Machine Learning Engineer, New Grad
+
+Truthfulness ....................... PASS
+ATS parsability & keywords ......... 27 / 30   (keyword match 82%)
+Evidence & quantification .......... 18 / 20
+Impact & XYZ structure ............. 14 / 15
+Relevance ordering ................. 14 / 15
+Verb & language quality ............ 9 / 10
+Format discipline .................. 10 / 10   (1 page, ~97% via PAGE METRICS)
+                                     ---------
+TOTAL .............................. 92 / 100   -> SEND
+
+Still uncovered must-haves from the JD:
+- Kubernetes  (no verified evidence exists; do not fabricate)
+
+Transferable soft gaps:
+- user studies  (surfaced)
+
+Weakest criterion: ATS keywords. Covering "model serving" in exact JD wording would raise it.
+```
+
+Generation cost ≈ $0.45 (research ≈ $0.08, kit ≈ $0.12, resume ≈ $0.15, audit + 1 fit edit + score ≈ $0.10).
+
+### 17.4 After the user applies
+
+| User action | API | Effect |
+|---|---|---|
+| Drags the card to Applied | `POST /jobs/12/move {"to":"applied"}` | stage event `to_apply → applied` |
+| Adds a contact at Acme, status `replied` | `POST /jobs/12/contacts` | warm path → `contact_replied` (14); likelihood recomputed to 74, still Medium; verdict unchanged |
+| Recruiter screen granted | move → `screening` | stage event |
+| Rejected after the screen | move → `rejected` | server derives `rejected_after_screen`; stored on the job and the event |
+| Funnel | `GET /funnel` | counts this job under reached Applied, reached Screening and `rejected_after_screen` |
+
+---
+
+## 18. API reference with examples
+
+All examples use `TOKEN` from `data/token.txt`. Errors always have the shape `{"detail": "<plain sentence>"}` (FastAPI default) with the status codes below.
+
+| Code | Meaning |
+|---|---|
+| 200 / 201 | OK / created |
+| 401 | missing or wrong bearer token |
+| 404 | job or contact not found |
+| 409 | conflict: duplicate job, stale resume version, or regenerate needs confirmation (body says which) |
+| 422 | invalid body, or a move/override that the rules do not allow |
+
+### 18.1 Create a job
+
+```bash
+curl -s -X POST http://127.0.0.1:4317/jobs -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d @draft.json
+```
+
+`201`:
+
+```json
+{ "job": { "id": 12, "title": "Machine Learning Engineer, New Grad", "company": "Acme Robotics",
+           "column": "queue", "processingStatus": "awaiting_screening", "capturedAt": "2026-10-29T14:02:11Z" } }
+```
+
+`409` (duplicate):
+
+```json
+{ "detail": "duplicate", "duplicates": [ { "id": 7, "title": "Machine Learning Engineer, New Grad", "company": "Acme Robotics", "column": "applied" } ] }
+```
+
+Resend with `"force": true` to save anyway.
+
+### 18.2 Read the board
+
+```bash
+curl -s "http://127.0.0.1:4317/jobs?column=queue" -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{ "jobs": [ { "id": 12, "title": "…", "company": "Acme Robotics", "column": "queue", "processingStatus": "needs_review",
+              "reviewReasons": ["gate_unclear:work_authorization:We are unable to sponsor H-1B visas."],
+              "fitTotal": 78, "verdict": null, "resumeScore": null, "softFlags": [], "referralFirst": false,
+              "postedAt": "2026-10-28T00:00:00Z", "contactCount": 0 } ] }
+```
+
+`JobSummary` fields: `id, title, company, location, workMode, column, processingStatus, statusDetail, reviewReasons, fitTotal, likelihoodBand, verdict, referralFirst, firstMove, resumeScore, truthfulness, softFlags, postedAt, contactCount, laneLabel`.
+
+### 18.3 Move, approve, override
+
+```bash
+curl -s -X POST http://127.0.0.1:4317/jobs/12/move -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"to":"rejected","note":"form email"}'
+```
+
+`200` with the job (`rejectionOutcome` set by the server). `422` example: `{"detail": "move queue → applied is not allowed"}`.
+
+```bash
+curl -s -X POST http://127.0.0.1:4317/jobs/12/approve -H "Authorization: Bearer $TOKEN"
+```
+
+```bash
+curl -s -X POST http://127.0.0.1:4317/jobs/31/override -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"note":"recruiter confirmed a sponsorship route"}'
+```
+
+### 18.4 Edit the resume
+
+```bash
+curl -s -X PUT http://127.0.0.1:4317/jobs/12/resume -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"tex":"<full .tex>","baseVersion":1}'
+```
+
+```json
+{ "version": 2,
+  "compile": { "ok": true, "pages": 1, "fill": 0.958, "overflow": false, "bottomWhitespaceIn": 0.43 },
+  "scorecard": { "total": 88, "truthfulness": "PASS", "rows": { "ats": 26, "evidence": 18, "impact": 14, "relevance": 13, "verbs": 7, "format": 10 } },
+  "warnings": ["verb 'Built' used twice"] }
+```
+
+`409` when another edit landed first: `{"detail": "resume changed since version 1; reload"}`.
+
+### 18.5 Funnel
+
+```bash
+curl -s "http://127.0.0.1:4317/funnel?from=2026-10-01&to=2026-10-31" -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{ "stages": [ {"column":"queue","reached":64,"conversionFromPrev":null}, {"column":"to_apply","reached":31,"conversionFromPrev":0.48},
+              {"column":"applied","reached":27,"conversionFromPrev":0.87}, {"column":"screening","reached":6,"conversionFromPrev":0.22},
+              {"column":"interview","reached":2,"conversionFromPrev":0.33} ],
+  "rejected": {"rejected_direct": 9, "rejected_after_screen": 3, "rejected_after_interview": 1},
+  "removed": {"gate_failed": 11, "low_score": 8, "manual": 3, "manual_borderline": 4, "other": 0},
+  "closed": {"accepted": 0, "withdrew": 1, "closed_business_needs": 0},
+  "borderlineAwaiting": 5 }
+```
+
+---
+
+## 19. Repository (data access) interface
+
+`career_os/db/repo.py` is the only module that writes SQL. Every method opens its own connection (§8) and every multi-row write is one `BEGIN IMMEDIATE` transaction.
+
+| Method | Purpose | Tables touched |
+|---|---|---|
+| `insert_job(draft, at) -> int` | create + first stage event | jobs, stage_events |
+| `find_duplicates(url_norm, dup_key) -> list[Row]` | FR-5 | jobs |
+| `get_job(id)`, `get_job_model(id)`, `list_jobs(column, q)` | reads | jobs, job_contacts |
+| `update_job_fields(id, patch, at)` | FR-3; re-queues screening when title/JD/signals change in Queue | jobs |
+| `move_job(id, src, dst, actor, rejection_outcome, note, at)` | every column change | jobs, stage_events |
+| `close_job(id, src, outcome, note, at)` | D9 | jobs, stage_events |
+| `set_status(id, status, detail=None)` | processing status | jobs |
+| `next_job_id(status) -> int | None` | worker dispatch, oldest first | jobs |
+| `start_run(job_id, kind) -> int`, `set_run_step`, `get_run_outputs`, `save_run_outputs`, `finish_run`, `save_profile_hashes` | pipeline bookkeeping | pipeline_runs |
+| `fail_orphaned_runs()` | start-up recovery | pipeline_runs, jobs |
+| `apply_screening(job_id, lane, report, fit, route, at)` | one transaction for the whole screening result | jobs, stage_events |
+| `apply_generation_result(...)`, `add_artifact(job_id, kind, path, origin)` | generation | jobs, artifacts |
+| `insert_llm_call(...)`, `month_spend_usd()` | spend | llm_calls |
+| `settings()`, `update_settings(patch)`, `ensure_default_settings(rules)` | settings | settings |
+| contacts CRUD, `link_contact(job_id, contact_id)`, `contact_statuses_for(job_id)` | FR-7–9 | contacts, job_contacts |
+
+`move_job` (literal):
+
+```python
+def move_job(self, job_id: int, src: str, dst: str, *, actor: str, rejection_outcome: str | None,
+             note: str | None, at: str, reason: str | None = None) -> None:
+    with connect(self.db_path) as conn, transaction(conn):
+        cur = conn.execute("SELECT column_key FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if cur is None or cur["column_key"] != src:
+            raise ConcurrentChange(f"job {job_id} is no longer in {src}")     # API turns this into 409
+        sets = {"column_key": dst, "updated_at": at}
+        if dst == "rejected":
+            sets |= {"rejection_outcome": rejection_outcome, "rejected_from": src}
+        elif src == "rejected":                                                # reopen: history keeps the event
+            sets |= {"rejection_outcome": None, "rejected_from": None}
+        if dst != "queue":
+            sets["processing_status"] = "none" if dst != "to_apply" else "ready"
+        cols = ", ".join(f"{k} = ?" for k in sets)
+        conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
+        conn.execute(
+            "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, rejection_outcome, reason, note)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, src, dst, at, actor, rejection_outcome, reason, note),
+        )
+```
+
+(Column names in the f-string come from the fixed dict above, never from user input.)
+
+---
+
+## 20. Status and error catalogue
+
+What the user sees on a card, why, and what to do. `status_detail` strings are exactly as below so tests can assert them.
+
+| Status / message | Cause | User action |
+|---|---|---|
+| `awaiting_screening` | new or edited job | wait (≤ ~1 min) |
+| `screening_failed` · "API key not set" | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` missing for the configured provider | set it in `.env`, restart, Retry |
+| `screening_failed` · "Anthropic error 529: overloaded" (or any API error after retries) | provider outage / rate limit | Retry later |
+| `screening_failed` · "screening: response did not match schema" | model output invalid | Retry; if repeated, check the prompt/schema |
+| `needs_review` · "borderline 55" | fit 50–59 | Approve or Remove |
+| `needs_review` · "work authorization unclear: <line>" | category mapped to `unclear` | read the line; Approve or Remove |
+| `needs_review` · "salary below floor: $82,000" | hold flag | Approve or Remove |
+| Removed · `GATE FAILED: <gate> — <line>` | verified gate failure | none, or **Generate anyway** |
+| Removed · `Fit 44/100 below 50` | low score | none, or Re-screen after editing the JD |
+| `spend_cap_reached` · "Monthly cap $40.00 reached" | spend ≥ cap | raise the cap in Settings, or wait for next month; Retry |
+| `generation_failed` · "research: model declined (…)" | refusal after fallback | Retry; if repeated, edit the JD (it may contain text that triggers a refusal) |
+| `generation_failed` · "pdflatex not found — set LATEX_BIN" | toolchain missing | install TinyTeX, set `LATEX_BIN`, Retry |
+| `generation_failed` · "pdflatex timed out" | runaway compile | Retry; check the tex for loops |
+| `needs_attention` · "Truthfulness FAIL — <claim> (no matching line in ground truth)" | claim not traceable after one fix | edit the resume or Regenerate |
+| `needs_attention` · "score 82 after auto-fix (weakest: ATS keywords)" | below threshold after the one auto-fix | edit, Regenerate, or accept the risk by moving to To Apply manually |
+| `needs_attention` · "could not reach 95–100% fill: <report>" | fit loop exhausted 6 iterations | edit the resume |
+| `ready` | in To Apply | review, download, apply |
+
+---
+
+## 21. Configuration reference
+
+Precedence (later wins): `rules/*.json` defaults → `settings` table (Settings page) for the keys it holds. `.env` holds secrets and machine paths only. `profile/settings.json` holds personal values.
+
+| Where | Key | Meaning | Default |
+|---|---|---|---|
+| `.env` | `ANTHROPIC_API_KEY` | Anthropic key | — |
+| `.env` | `OPENAI_API_KEY` | OpenAI key (only if used) | — |
+| `.env` | `TWIN_ROOT` | import script only | — |
+| `.env` | `LATEX_BIN` | `pdflatex` path | `PATH` lookup |
+| `.env` | `SERVICE_PORT` | port on 127.0.0.1 | `4317` |
+| `.env` | `SERVICE_TOKEN` | bearer token | generated into `data/token.txt` |
+| settings | `fit.passCutoff` / `fit.reviewBandFloor` | routing thresholds | 60 / 50 |
+| settings | `resume.sendThreshold` | To Apply gate | 85 |
+| settings | `spend.monthlyCapUsd` | monthly cap | 40 |
+| settings | `provider.screening` / `provider.generation` | `anthropic` or `openai` | `anthropic` |
+| settings | `model.screening` / `model.generation` | model IDs | `claude-haiku-5-5` / `claude-opus-5-5` |
+| settings | `effort.screening` / `effort.generation` | `low`/`medium`/`high` | `low` / `high` |
+| settings | `verdict.freshPostingHours` | D14 | 24 |
+| `rules/gates.json` | everything in §6.2 | gate policy | — |
+| `rules/scoring.json` | everything in §6.3 | score formulas, page fit | — |
+| `rules/lanes.json` | §6.1 | lane classifier | — |
+| `rules/networking.json` | §6.6 | first moves | — |
+| `rules/pricing.json` | §6.4 | spend calculation | — |
+| `profile/settings.json` | §5.5 | salary floor/target, metros, work-authorisation notes, `availableFrom`, labels | — |
+
+---
+
+## 22. Troubleshooting
+
+| Symptom | Check | Fix |
+|---|---|---|
+| Popup says "Local service is not running" | `curl http://127.0.0.1:4317/health` | start the service (§0.4 step 7) |
+| Every call returns 401 | token in Options vs `data/token.txt` | paste the token again |
+| CORS error in the extension console | the Origin must be `chrome-extension://<32 letters>` | load the extension unpacked from `extension/dist`; do not call the API from a normal web page |
+| `database is locked` | another process holds a write | ensure only one service instance runs; WAL + `busy_timeout` handle normal contention |
+| Jobs stay `awaiting_screening` | service log for worker errors; `/health` profile status | fix the profile (`career-os-check-profile`), restart |
+| Cache never hits (`cache_read_tokens` always 0) | system text differs between calls | something volatile is in `ground_truth_system` (a date, an id); move it to the user message |
+| PDF is two pages but status says fill 100% | `pagegoal` was `\maxdimen` | handled by `parse_page_metrics`; if not, check the template still has the PAGE METRICS line |
+| A good job keeps getting removed | job History → `GATE FAILED` line | if the rule is wrong, change `rules/gates.json` (with a test); for one job, **Generate anyway** |
+| Too many jobs in review | Funnel `borderlineAwaiting`, review reasons | tune `rules/gates.json` categories or `fit.reviewBandFloor` |
+| Spend higher than expected | `GET /spend`, `llm_calls` by purpose | check fit-loop iterations and auto-fix rate; consider moving one step to a cheaper model |
+
+---
+
+## 23. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Queue / To Apply / Applied / Screening / Interview / Rejected / Removed** | The seven board columns (brief §6.1). |
+| **Removed vs Rejected** | Removed: never became an application. Rejected: the employer declined an application. |
+| **Rejection outcome** | `rejected_direct`, `rejected_after_screen`, `rejected_after_interview`; derived from the column the card left. |
+| **Closed outcome** | `accepted`, `withdrew`, `closed_business_needs`; card goes to the Archive drawer. |
+| **Processing status** | What the system is doing with a job, independent of its column (§7.1). |
+| **Hard gate** | Location, seniority title, years required, work authorization. Outcome pass / fail / unclear (§6.2). |
+| **Category** | The model's classification of what a JD says for a gate; mapped to an outcome by `rules/gates.json`. |
+| **Proof rule** | A gate fail or unclear must quote a line that code finds in the JD (§6.2.2). |
+| **Soft flag** | A warning that never removes a job; some hold it for review (§6.2.3). |
+| **Needs review** | Job waits in Queue for Approve / Remove; reasons listed on the card. |
+| **Generate anyway** | Override of a gate failure (`POST /jobs/{id}/override`). |
+| **Lane** | One of seven role families; picks the bullet bank (`Role_N_*.md`). |
+| **Fit score** | 0–100 from six criteria (archetype Stage 3). 60+ proceeds, 50–59 review, < 50 removed. |
+| **Evidence map** | Must-have requirements labelled Direct / Transferable / Unknown / Missing with verbatim proof. |
+| **Interview likelihood** | 0–100 from five inputs (archetype Stage 4); bands High / Medium / Low / Long-shot. |
+| **Verdict** | Apply now / Apply after resume fix / Apply only with referral / Skip (§7.6). Advice, not a lock. |
+| **First move** | Recommended networking step by company type and freshness (§6.6). |
+| **Fresh** | Posted within 24 hours (date-only: today or yesterday). |
+| **Application kit** | Research, gates, evidence, fit, likelihood, keyword map, reference block (markdown). |
+| **ATS keyword map** | 15–25 must-have JD keywords, covered or missing; coverage % counts OR-groups once. |
+| **Stage 0 / truthfulness** | Pass/fail check that every resume claim traces to ground truth; failure voids the score. |
+| **Scorecard** | Rubric result in the fixed printed format; total ≥ 85 to send. |
+| **PAGE METRICS** | `\typeout` line in the template giving `pagetotal` and `pagegoal`; drives fill % and overflow. |
+| **Definition of Done (artifacts)** | The four files: kit, `.tex`, `.pdf`, scorecard. |
+| **Ground truth / fact files** | `Master_Resume.md` + the matched lane files loaded in a run. The only sources of facts. |
+| **profile/** | Gitignored folder with the user's ground truth, prose rules and personal settings. |
+| **Twin** | The user's old, read-only reference folder; read once by the import script. |
+| **Provider** | The LLM vendor for a step: Anthropic (default) or OpenAI (§10.1a). |
+| **Run / step** | One pipeline execution (`pipeline_runs`) and its named stages; Retry resumes at the failed step. |
