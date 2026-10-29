@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "additionalDirectories": [
+      "C:\\Users\\bpriy\\OneDrive\\Documents\\Twin"
+    ],
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(ls *)"
+    ],
+    "deny": [
+      "Edit(//c/Users/bpriy/OneDrive/Documents/Twin/**)",
+      "Bash(rm *Twin*)",
+      "Bash(mv *Twin*)",
+      "Bash(cp * *Twin*)",
+      "Bash(git -C *Twin* *)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(!./.env.example)",
+      "Read(./data/**)",
+      "Bash(git push *)"
+    ]
+  }
+}
