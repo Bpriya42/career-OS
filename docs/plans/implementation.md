@@ -1,6 +1,6 @@
 # Implementation Plan — career-OS Job Application Tracker
 
-> Status: **PROPOSED v2** (backend: Python + FastAPI) · Written 2026-10-28
+> Status: **v3, decisions confirmed by the user 2026-10-29** (backend: Python + FastAPI) · Written 2026-10-28
 > Implements `docs/product_brief.md` (FR-1 … FR-20, §6–§14). Architecture overview: `docs/architecture/architecture.md`.
 > Process reference: `docs/reference/resume-build-process.md` (Appendix A of the brief, verbatim)
 >
@@ -42,11 +42,11 @@ The extension never holds the API key and never reads files. The service never r
 
 ---
 
-## 2. Decisions taken by this plan (confirm before building)
+## 2. Decisions
 
-These close the brief's open questions (§12, §C.4) with a default. Each becomes an ADR when accepted.
+These close the brief's open questions (§12, §C.4). D3, D5, D7, D8, D9, D13 and D14–D16 were confirmed by the user on 2026-10-29; the rest are defaults the user reviewed without change. Each becomes an ADR in Phase 0.4.
 
-| # | Question (brief) | Decision in this plan | ADR |
+| # | Question (brief) | Decision | ADR |
 |---|---|---|---|
 | D1 | Stack | **Backend:** Python 3.12+ (3.13 installed), FastAPI, Uvicorn, Pydantic v2, stdlib `sqlite3` (no ORM), official `anthropic` SDK, `uv` for environments and lockfile, pytest, ruff. **Extension:** TypeScript, Vite, React, Chrome Manifest V3, Vitest. | 0001 |
 | D2 | Where the rules live (§8, C.4 Q11–12) | **Twin is no longer read at run time.** Personal files are copied once into the gitignored `profile/`. Non-personal, machine-readable rules (lane weights, gate terms, score buckets, thresholds) are committed in `rules/*.json`. Prose rules the model must read (rubric, standards, archetype, template) live in `profile/rules/` because they contain personal facts. | 0002 |
@@ -54,13 +54,16 @@ These close the brief's open questions (§12, §C.4) with a default. Each become
 | D4 | LLM billing (Q6) | Anthropic API key (pay per use) in `.env`. | 0004 |
 | D5 | Models | Screening: `claude-haiku-5-5` at effort `low` (brief §7.3 "small/cheap model"). Research, kit, resume, fit edits, scoring, truthfulness audit: `claude-opus-5-5` at effort `high`. Both are settings. | 0004 |
 | D6 | Browser (Q9) | Chrome only for v1. | 0005 |
-| D7 | Capture sites (Q8) | LinkedIn job view, Greenhouse, Lever, Ashby. Workday and anything else via a generic JSON-LD `JobPosting` extractor, then manual fill. | 0005 |
+| D7 | Capture sites (Q8) | Greenhouse, Lever, Ashby (JSON-LD + DOM), Workday and company career pages (generic JSON-LD `JobPosting` extractor, then manual fill). **LinkedIn is not captured in v1**: on a LinkedIn page the user uses manual add (paste the JD). The brief's v1-done test is restated on an ATS page (§14). | 0005 |
 | D8 | Resume editing UX (Q7) | v1 edits the LaTeX source in a plain code textarea with "Recompile & re-score". Structured bullet editing is "Later". | 0006 |
 | D9 | Offer / Accepted / Withdrew (Q1) | No new column. A card in Applied, Screening or Interview can be **Closed** with outcome `accepted`, `withdrew` or `closed_business_needs`. Closed cards leave the active columns and show in an "Archive" drawer and in the funnel. Rejected stays a column (brief §6.1). | 0007 |
 | D10 | Google Sheet (Q3) | Not touched. No import in v1. | — |
 | D11 | JobRadar (Q4) | Out of scope. `source` enum reserves `jobradar`. | — |
 | D12 | Duplicate roles at one company (Q10) | Warn only when the URL matches, or company + title + location match after normalisation (FR-5). Similar titles at the same company are allowed and shown as "Also at {company}: N cards". | — |
-| D13 | Verdict precedence and seniority-gate reading | See §7.6 and §7.4. Needs user confirmation. | 0008 |
+| D13 | Seniority-gate reading | Whole-word match (§7.4): "Lead Engineer" and "Sr. Engineer" fail, "Leadership Development Engineer" passes. | 0008 |
+| D14 | Verdict rules (user, 2026-10-29) | Posted within 24 hours → **Apply now**, message people afterwards. Older than 24 hours → big tech / high-profile AI lab needs a referral first unless one is committed; other companies need a referral only when likelihood is Low and no contact has replied. Skip (Long-shot or 2+ Missing) still wins over everything. Full order in §7.6. | 0009 |
+| D15 | Referral verdict on the card | "Apply only with referral" does **not** hold the job back: the resume is generated and the card reaches To Apply with a **Get referral first** badge, the recommended first move and the kit's outreach hook. | 0009 |
+| D16 | Networking (brief non-goal, narrowed) | Each card shows a recommended **first move** from the company-type table in `Networking_Strategy.md` (encoded without personal details in `rules/networking.json`, §6.6). No messages are drafted in v1. Both networking files are copied into `profile/networking/` for a later outreach phase. | 0010 |
 
 ---
 
@@ -109,6 +112,7 @@ career-OS/
 │   ├── gates.json
 │   ├── scoring.json
 │   ├── pricing.json
+│   ├── networking.json                    # company-type → first move (§6.6)
 │   └── profile-settings.template.json
 ├── profile/                               # GITIGNORED except README.md — personal ground truth (§5)
 ├── data/                                  # GITIGNORED — sqlite db, token, per-job artifacts
@@ -367,11 +371,14 @@ profile/
 │   ├── Master_Resume.md
 │   ├── role_variants/Role_1_Agentic_AI_Engineer.md … Role_7_Data_Engineer.md
 │   └── gold_resumes/…
-└── rules/
-    ├── candidate_archetype.md
-    ├── Resume_Standards.md
-    ├── Resume_Scoring_Rubric.md
-    └── Resume_Template.tex
+├── rules/
+│   ├── candidate_archetype.md
+│   ├── Resume_Standards.md
+│   ├── Resume_Scoring_Rubric.md
+│   └── Resume_Template.tex
+└── networking/                  # imported for a later outreach phase; not read by v1 code
+    ├── Networking_Strategy.md
+    └── Outreach_Message_Frames.md
 ```
 
 ### 5.3 Allowlist (Twin path → profile path)
@@ -385,8 +392,10 @@ profile/
 | `02_Resume_System/Resume_Standards.md` | `rules/Resume_Standards.md` | resume writing |
 | `02_Resume_System/Resume_Scoring_Rubric.md` | `rules/Resume_Scoring_Rubric.md` | send gate |
 | `02_Resume_System/Resume_Template.tex` | `rules/Resume_Template.tex` | formatting only |
+| `06_Networking/Networking_Strategy.md` | `networking/Networking_Strategy.md` | later outreach phase; source of `rules/networking.json` |
+| `06_Networking/Outreach_Message_Frames.md` | `networking/Outreach_Message_Frames.md` | later outreach phase |
 
-Not imported: `06_Networking/` (outreach is a non-goal), `05_Dashboard/` (its logic is ported into `domain/` and `prompts/`), `03_Applications/` (history; may be imported later as examples), `add_new_job.md` and `README.md` (their process is now this plan), and everything in brief Appendix C.2.
+Not imported: the rest of `06_Networking/` (contact lists), `05_Dashboard/` (its logic is ported into `domain/` and `prompts/`), `03_Applications/` (history; may be imported later as examples), `add_new_job.md` and `README.md` (their process is now this plan), and everything in brief Appendix C.2.
 
 ### 5.4 `scripts/import_twin.py` (literal)
 
@@ -429,6 +438,8 @@ PLAN: list[tuple[str, str]] = [
     ("02_Resume_System/Resume_Standards.md", "rules/Resume_Standards.md"),
     ("02_Resume_System/Resume_Scoring_Rubric.md", "rules/Resume_Scoring_Rubric.md"),
     ("02_Resume_System/Resume_Template.tex", "rules/Resume_Template.tex"),
+    ("06_Networking/Networking_Strategy.md", "networking/Networking_Strategy.md"),
+    ("06_Networking/Outreach_Message_Frames.md", "networking/Outreach_Message_Frames.md"),
 ]
 
 
@@ -739,9 +750,12 @@ The seniority-title gate is the only gate checked in code (title text). Location
     "maxBulletsPerEntry": 5,
     "maxFitIterations": 6
   },
-  "keywordMap": { "minKeywords": 15, "maxKeywords": 25, "targetCoveragePct": 80 }
+  "keywordMap": { "minKeywords": 15, "maxKeywords": 25, "targetCoveragePct": 80 },
+  "verdict": { "freshPostingHours": 24 }
 }
 ```
+
+`verdict.freshPostingHours` (D14) is also editable on the Settings page (`verdict.freshPostingHours` in the `settings` table, default from here).
 
 The numbers mirror `profile/rules/candidate_archetype.md` and `Resume_Scoring_Rubric.md`. The prose is what the model reads; the JSON is what the code computes with. `career-os-check-profile` prints both so drift is visible.
 
@@ -760,6 +774,32 @@ Prices per million tokens (cached 2026-10-06; confirm against the Anthropic pric
 ```
 
 Haiku cache prices are derived with the standard 0.1× / 1.25× multipliers. Verify; if the page differs, change the JSON only.
+
+### 6.6 `rules/networking.json` — first move by company type (D16)
+
+Encodes the company-type decision table from `profile/networking/Networking_Strategy.md` without any personal details (no names, alumni groups, proof points or visa facts). Company type is judged by the model in the kit step (§10.5); the fresh/old split uses `verdict.freshPostingHours`.
+
+```json
+{
+  "companyTypes": {
+    "seed_series_a":  "Seed or Series A startup",
+    "growth":         "Unicorn, post-Series C or pre-IPO",
+    "big_tech":       "Big tech or high-profile AI lab",
+    "other":          "Mid-market, enterprise or unknown"
+  },
+  "firstMoves": [
+    { "companyType": "seed_series_a", "freshness": "any",   "move": "Build a small proof-of-work demo, then message the founder or an early engineer", "frame": "Founder" },
+    { "companyType": "growth",        "freshness": "any",   "move": "Message an employee first (advice only); ask for a referral on message 2 or 3", "frame": "Referrer" },
+    { "companyType": "big_tech",      "freshness": "fresh", "move": "Apply within hours and message the hiring manager", "frame": "Hiring manager" },
+    { "companyType": "big_tech",      "freshness": "old",   "move": "Do not rely on a cold apply: get a referral first", "frame": "Referrer" },
+    { "companyType": "other",         "freshness": "fresh", "move": "Apply now, then message the hiring manager or an engineer on the team", "frame": "Hiring manager" },
+    { "companyType": "other",         "freshness": "old",   "move": "Apply, and message an engineer on the team in parallel (advice first)", "frame": "Referrer" }
+  ],
+  "targetOrder": ["Hiring manager / team lead", "Engineers on the team", "Recruiter for the req", "Warm paths regardless of title"]
+}
+```
+
+The `other` rows are this plan's extension of the table (the source only lists seed, unicorn and big tech). `career_os/rules.py` gets a matching `NetworkingRules` model and `Rules.networking`.
 
 ### 6.5 `career_os/rules.py` (literal)
 
@@ -874,6 +914,10 @@ class KeywordRules(BaseModel):
     targetCoveragePct: int
 
 
+class VerdictRules(BaseModel):
+    freshPostingHours: int
+
+
 class ScoringRules(BaseModel):
     fit: FitRules
     likelihood: LikelihoodRules
@@ -881,6 +925,23 @@ class ScoringRules(BaseModel):
     resume: ResumeRules
     pageFit: PageFitRules
     keywordMap: KeywordRules
+    verdict: VerdictRules
+
+
+CompanyType = Literal["seed_series_a", "growth", "big_tech", "other"]
+
+
+class FirstMove(BaseModel):
+    companyType: CompanyType
+    freshness: Literal["any", "fresh", "old"]
+    move: str
+    frame: str
+
+
+class NetworkingRules(BaseModel):
+    companyTypes: dict[CompanyType, str]
+    firstMoves: list[FirstMove]
+    targetOrder: list[str]
 
 
 class ModelPrice(BaseModel):
@@ -900,6 +961,7 @@ class Rules(BaseModel):
     gates: GatesRules
     scoring: ScoringRules
     pricing: Pricing
+    networking: NetworkingRules
 
 
 def load_rules(rules_dir: Path) -> Rules:
@@ -911,6 +973,7 @@ def load_rules(rules_dir: Path) -> Rules:
         gates=GatesRules.model_validate_json(read("gates.json")),
         scoring=ScoringRules.model_validate_json(read("scoring.json")),
         pricing=Pricing.model_validate_json(read("pricing.json")),
+        networking=NetworkingRules.model_validate_json(read("networking.json")),
     )
 ```
 
@@ -978,6 +1041,7 @@ class JobDraft(BaseModel):
     salaryMax: int | None = Field(default=None, gt=0)
     salaryCurrency: str | None = Field(default=None, min_length=3, max_length=3)
     postedAt: datetime | None = None          # manual entry allowed (FR-3)
+    postedAtDateOnly: bool = False            # page gave a date with no time (D14 freshness rule)
     signals: str = ""                         # "key signals": feeds lane classification
     source: Source
     employmentType: str = ""
@@ -1199,6 +1263,8 @@ class LikelihoodInputs:
     competition: str
     missing_count: int
     coverage_gap_closable: bool      # model: can swaps from real bullets reach the target?
+    company_type: str                # seed_series_a | growth | big_tech | other (model, kit step)
+    fresh: bool                      # is_fresh() below
 
 
 @dataclass(frozen=True)
@@ -1208,6 +1274,16 @@ class Likelihood:
     inputs: list[tuple[str, int, int]]   # (label, points, max)
     drags: tuple[str, str]
     verdict: Verdict
+    referral_first: bool                 # D15: drives the "Get referral first" badge
+
+
+def is_fresh(posted_at: datetime | None, now: datetime, fresh_hours: int, date_only: bool) -> bool:
+    """D14. Many ATS pages give a date with no time; such a posting is fresh if dated today or yesterday (UTC)."""
+    if posted_at is None:
+        return False
+    if date_only:
+        return (now.date() - posted_at.date()).days <= 1
+    return now - posted_at <= timedelta(hours=fresh_hours)
 
 
 def compute_likelihood(r: LikelihoodRules, target_pct: int, i: LikelihoodInputs) -> Likelihood:
@@ -1226,23 +1302,42 @@ def compute_likelihood(r: LikelihoodRules, target_pct: int, i: LikelihoodInputs)
     by_shortfall = sorted(inputs, key=lambda x: -(x[2] - x[1]))
     drags = (by_shortfall[0][0], by_shortfall[1][0])
 
-    warm = r.warmPath[i.warm_path]
-    high_competition = i.competition == "bigtech_or_21d_plus"
-    verdict: Verdict
+    verdict = decide_verdict(band, i, target_pct)
+    return Likelihood(total, band, inputs, drags, verdict, verdict == "Apply only with referral")
+
+
+def decide_verdict(band: str, i: LikelihoodInputs, target_pct: int) -> Verdict:
+    """D14, confirmed by the user 2026-10-29. First matching rule wins."""
+    # 1. Skip wins over everything, including a fresh posting.
     if band == "Long-shot" or i.missing_count >= 2:
-        verdict = "Skip"
-    elif warm <= 7 and high_competition:
-        verdict = "Apply only with referral"
-    elif band in ("High", "Medium") and i.ats_coverage_pct >= target_pct:
-        verdict = "Apply now"
-    elif i.coverage_gap_closable:
-        verdict = "Apply after resume fix"
-    else:
-        verdict = "Apply only with referral" if band == "Low" else "Apply after resume fix"
-    return Likelihood(total, band, inputs, drags, verdict)
+        return "Skip"
+    # 2. Fresh posting (≤ 24 h): apply immediately, message people afterwards.
+    if i.fresh:
+        return "Apply now"
+    # 3. Older big tech / high-profile AI lab: referral first unless one is already committed.
+    if i.company_type == "big_tech" and i.warm_path != "referral_committed":
+        return "Apply only with referral"
+    # 4. Older, any other company: referral first only when the odds are weak and nobody has replied.
+    if band == "Low" and i.warm_path not in ("contact_replied", "referral_committed"):
+        return "Apply only with referral"
+    # 5. Otherwise the score-based verdicts from the archetype.
+    if band in ("High", "Medium") and i.ats_coverage_pct >= target_pct:
+        return "Apply now"
+    return "Apply after resume fix"
 ```
 
-The verdict precedence (Skip → referral → Apply now → fix) is this plan's reading of the archetype's verdict table, where rows can overlap. Confirm in ADR 0008. The verdict is advice, not a lock (brief §7.4).
+(`from datetime import datetime, timedelta` at the top of the module.)
+
+This replaces the archetype's "Apply only with referral" row (warm path 0–7 and high competition) with the user's rules. **Action for the user:** update the verdict table in `profile/rules/candidate_archetype.md` to match, so the prose the model reads agrees with the code. The verdict is advice, not a lock (brief §7.4), and per D15 it never stops the resume from being generated.
+
+The card also shows the **first move** (D16), chosen in code:
+
+```python
+def first_move(rules: NetworkingRules, company_type: str, fresh: bool) -> FirstMove:
+    want = "fresh" if fresh else "old"
+    return next(m for m in rules.firstMoves
+                if m.companyType == company_type and m.freshness in ("any", want))
+```
 
 ### 7.7 Routing (`domain/routing.py`, literal)
 
@@ -1422,7 +1517,11 @@ CREATE TABLE jobs (
   salary_max          INTEGER,
   salary_currency     TEXT,
   posted_at           TEXT,
+  posted_at_date_only INTEGER NOT NULL DEFAULT 0,
   captured_at         TEXT NOT NULL,
+  company_type        TEXT CHECK (company_type IN ('seed_series_a','growth','big_tech','other') OR company_type IS NULL),
+  first_move          TEXT,                 -- JSON FirstMove (D16)
+  referral_first      INTEGER NOT NULL DEFAULT 0,   -- D15 badge
   column_key          TEXT NOT NULL DEFAULT 'queue'
                       CHECK (column_key IN ('queue','to_apply','applied','screening','interview','rejected','removed')),
   processing_status   TEXT NOT NULL DEFAULT 'awaiting_screening',
@@ -1610,6 +1709,7 @@ Default `settings` rows inserted on first start:
 | `model.generation` | `claude-opus-5-5` |
 | `effort.screening` | `low` |
 | `effort.generation` | `high` |
+| `verdict.freshPostingHours` | `24` |
 
 Validation on write: `reviewBandFloor < passCutoff`, both 0–100; `sendThreshold` 0–100; effort in `low|medium|high|xhigh|max`.
 
@@ -2257,6 +2357,10 @@ class LikelihoodJudgement(BaseModel):
     seniority: Literal["in_band", "slight_stretch", "clear_stretch"]
     competition: Literal["niche_under_7d", "mid_or_7_21d", "bigtech_or_21d_plus"]
     coverageGapClosable: bool
+    companyType: Literal["seed_series_a", "growth", "big_tech", "other"] = Field(
+        description="seed_series_a: seed or Series A. growth: unicorn, post-Series C or pre-IPO. "
+                    "big_tech: big tech or high-profile AI lab. other: anything else or unknown. Use the research above."
+    )
 
 
 class Keyword(BaseModel):
@@ -2331,7 +2435,7 @@ class ResumeResult(BaseModel):
     claims: list[Claim]
 ```
 
-Code checks after parsing `KitResult`: 15–25 must-have keywords (outside the range → one retry with the count stated, then accept and note it on the kit); exactly three proof links (pad with "no public proof" entries). `warmPath` is **not** asked of the model; it comes from contacts (§9.5). Coverage % is computed by `must_have_coverage_pct` (§7.9), not taken from the model.
+Code checks after parsing `KitResult`: 15–25 must-have keywords (outside the range → one retry with the count stated, then accept and note it on the kit); exactly three proof links (pad with "no public proof" entries). `warmPath` is **not** asked of the model; it comes from contacts (§9.5). Coverage % is computed by `must_have_coverage_pct` (§7.9), not taken from the model. After the kit step, code computes `is_fresh`, the verdict (`decide_verdict`), `referral_first` and `first_move`, and stores them on the job. Changing a contact or the posted date later recomputes all four in code, with no model call.
 
 ### 10.6 Scorecard rendering (`render/scorecard.py`, literal)
 
@@ -2623,8 +2727,7 @@ extension/
     ├── background.ts                # service worker: message router → service API
     ├── content/
     │   ├── index.ts                 # picks the extractor by hostname, answers "extract" messages
-    │   ├── jsonld.ts                # generic JobPosting extractor (Workday and fallback)
-    │   ├── linkedin.ts
+    │   ├── jsonld.ts                # generic JobPosting extractor (Workday, career pages, fallback)
     │   ├── greenhouse.ts
     │   ├── lever.ts
     │   └── ashby.ts
@@ -2669,7 +2772,6 @@ Install: `npm install react react-dom` and `npm install -D typescript vite @vite
   "content_scripts": [
     {
       "matches": [
-        "https://www.linkedin.com/jobs/*",
         "https://boards.greenhouse.io/*",
         "https://job-boards.greenhouse.io/*",
         "https://jobs.lever.co/*",
@@ -2685,7 +2787,7 @@ Install: `npm install react react-dom` and `npm install -D typescript vite @vite
 }
 ```
 
-Other sites (Workday, company career pages): the popup injects `content.js` on demand with `chrome.scripting.executeScript` using `activeTab` (user-initiated, one page; no bulk scraping — brief §10). The JSON-LD extractor then runs.
+Workday, company career pages and any other site: the popup injects `content.js` on demand with `chrome.scripting.executeScript` using `activeTab` (user-initiated, one page; no bulk scraping — brief §10). The JSON-LD extractor then runs.
 
 ### 12.3 Vite configs (literal)
 
@@ -2765,6 +2867,7 @@ export function fromJsonLd(doc: Document): Omit<JobDraft, "source"> | null {
       salaryMax: num(salary.maxValue ?? salary.value),
       salaryCurrency: jp.baseSalary?.currency ?? null,
       postedAt: jp.datePosted ? new Date(jp.datePosted).toISOString() : null,
+      postedAtDateOnly: /^\d{4}-\d{2}-\d{2}$/.test(String(jp.datePosted ?? "")),
       signals: [jp.skills, jp.occupationalCategory].flat().filter(Boolean).join(", "),
       employmentType: [jp.employmentType].flat().filter(Boolean).join(", "),
     };
@@ -2778,59 +2881,7 @@ const num = (v: unknown): number | null => {
 };
 ```
 
-`content/linkedin.ts` — LinkedIn rarely exposes JSON-LD to logged-in users, so read the DOM. Selectors change often; keep them in one table and degrade gracefully (every field is editable in the popup, FR-3).
-
-```ts
-import type { JobDraft } from "../types";
-
-const SEL = {
-  title: [".job-details-jobs-unified-top-card__job-title h1", ".jobs-unified-top-card__job-title", "h1.t-24"],
-  company: [".job-details-jobs-unified-top-card__company-name a", ".job-details-jobs-unified-top-card__company-name", ".jobs-unified-top-card__company-name"],
-  meta: [".job-details-jobs-unified-top-card__primary-description-container", ".job-details-jobs-unified-top-card__tertiary-description-container"],
-  workplace: [".job-details-preferences-and-skills", ".job-details-jobs-unified-top-card__job-insight"],
-  description: ["#job-details", ".jobs-description__content", ".jobs-box__html-content"],
-};
-
-const first = (sels: string[]) => {
-  for (const s of sels) {
-    const el = document.querySelector<HTMLElement>(s);
-    if (el?.innerText.trim()) return el.innerText.trim();
-  }
-  return "";
-};
-
-export function extractLinkedIn(): JobDraft {
-  const id = new URL(location.href).searchParams.get("currentJobId") ?? /\/jobs\/view\/(\d+)/.exec(location.pathname)?.[1] ?? "";
-  const [loc = "", ago = ""] = first(SEL.meta).split("·").map((s) => s.trim());
-  const wp = first(SEL.workplace);
-  const sal = /\$([\d,.]+)(K)?(?:\/yr)?\s*[-–]\s*\$([\d,.]+)(K)?/i.exec(wp);
-  const money = (n?: string, k?: string) => (n ? Math.round(Number(n.replace(/,/g, "")) * (k ? 1000 : 1)) : null);
-  const lower = wp.toLowerCase();
-  return {
-    title: first(SEL.title),
-    company: first(SEL.company),
-    location: loc,
-    workMode: lower.includes("remote") ? "remote" : lower.includes("hybrid") ? "hybrid" : lower.includes("on-site") ? "onsite" : "unknown",
-    url: id ? `https://www.linkedin.com/jobs/view/${id}/` : location.href,
-    jdText: first(SEL.description),
-    salaryMin: money(sal?.[1], sal?.[2]),
-    salaryMax: money(sal?.[3], sal?.[4]),
-    salaryCurrency: sal ? "USD" : null,
-    postedAt: relativeToIso(ago),
-    signals: "",
-    source: "linkedin",
-    employmentType: /contract|part-time|internship/i.exec(lower)?.[0] ?? "",
-  };
-}
-
-// "3 days ago", "1 week ago", "5 hours ago" → ISO; null if unparseable (user can enter it, FR-3)
-export function relativeToIso(s: string, now = new Date()): string | null {
-  const m = /(\d+)\s+(minute|hour|day|week|month)s?\s+ago/i.exec(s);
-  if (!m) return null;
-  const unit: Record<string, number> = { minute: 6e4, hour: 3.6e6, day: 8.64e7, week: 6.048e8, month: 2.592e9 };
-  return new Date(now.getTime() - Number(m[1]) * unit[m[2]!.toLowerCase()]!).toISOString();
-}
-```
+**LinkedIn (D7): no extractor in v1.** On a LinkedIn job page the popup falls back to manual add: the user pastes the JD and the title/company, and `source` is `manual`. LinkedIn pages rarely expose JSON-LD to logged-in users and their DOM changes often, which is why it was dropped. `norm_url` still normalises LinkedIn URLs (§7.11) so a pasted LinkedIn link deduplicates correctly. A LinkedIn extractor can be added later behind its own ADR.
 
 `greenhouse.ts`, `lever.ts`, `ashby.ts`: call `fromJsonLd(document)` first (all three usually publish `JobPosting`), then fill gaps:
 - Greenhouse: title `h1.app-title` or `h1`, company `.company-name`, location `.location`, JD `#content` or `.job__description`.
@@ -2844,7 +2895,7 @@ Each sets `source`. Workday and unknown sites: `fromJsonLd` with `source: "jsonl
 2. Show a form prefilled with the draft. Empty required fields (title, company) are highlighted. Posted date/time is a `datetime-local` input (FR-3).
 3. "Save to Queue" → background → `POST /jobs`. On 409 show "Already on your board: {title} @ {company} ({column})" with **Open card** and **Save anyway** (`force: true`) (FR-5).
 4. Success → "Saved. Screening will start automatically." with **Open board** (`chrome.runtime.getURL("src/board/index.html")`).
-5. **Add contact** on a LinkedIn profile page (`/in/…`): prefill name and headline, pick the job from recent jobs (FR-8).
+5. **Add contact** is done on the board (job detail → Contacts → Add): name, title, company, profile URL, notes, status (FR-7, FR-8). No page scraping for contacts.
 6. If the service is unreachable: "Local service is not running. Start it with `uv run career-os` in `service/`." The draft is kept in `chrome.storage.session` so nothing typed is lost.
 
 Target: under 10 seconds, at most one manual field (brief §11).
@@ -2854,7 +2905,7 @@ Target: under 10 seconds, at most one manual field (brief §11).
 - Seven columns in order. Native HTML5 drag-and-drop; a drop is checked against `meta.transitions` before calling `POST /jobs/{id}/move`. Disallowed drops snap back with a tooltip. The service re-checks and is authoritative.
 - Dropping onto **Rejected** opens a dialog: "Rejected from {previous column} → recorded as `rejected_after_screen`" (derived, not chosen) plus an optional note (FR-17).
 - **Close…** on Applied/Screening/Interview cards: accepted / withdrew / closed for business needs (D9). Closed cards move to the Archive drawer.
-- Card: title, company, location chip, processing-status chip, fit score (coloured by band), soft-flag icons, verdict, resume score, contact count. Borderline cards show **Approve** and **Remove** (FR-18a). Failed statuses show **Retry** and `status_detail`.
+- Card: title, company, location chip, processing-status chip, fit score (coloured by band), soft-flag icons, verdict, resume score, contact count, posting age ("Posted 5 h ago" in green while fresh, D14). Cards with `referral_first` show a **Get referral first** badge (D15). The detail view's Overview shows the **first move** and frame (D16), the target order from `rules/networking.json`, and the kit's outreach hook. Borderline cards show **Approve** and **Remove** (FR-18a). Failed statuses show **Retry** and `status_detail`.
 - Header: counts per column, "Borderline awaiting: N" (brief §11), month spend vs cap.
 - Detail view (FR-10/11), tabs: Overview (editable fields, JD), Screening (gates, flags, fit breakdown with justifications), Kit (rendered markdown), Resume (PDF preview + editor + scorecard), Contacts, History (stage events with timestamps and reasons).
 - PDF preview: fetch `GET /jobs/{id}/artifacts/pdf` with the token, `URL.createObjectURL(blob)`, show it in `<iframe src={blobUrl}>` (allowed by `frame-src blob:`). Download uses the same blob with `download="{stem}_Resume.pdf"` (FR-13).
@@ -2913,6 +2964,12 @@ Golden cases (named tests):
 10. Score 82 after one auto-fix → `needs_attention`, stays in Queue.
 11. Duplicate URL differing only in tracking params → 409.
 12. Manual edit that drops the score below 85 → stays in To Apply with a banner; scorecard version incremented.
+13. Big tech, posted 5 hours ago, no contacts, Medium band → **Apply now**; first move "Apply within hours and message the hiring manager".
+14. Big tech, posted 3 days ago, no contacts → **Apply only with referral**; resume still generated; card reaches To Apply with the Get referral first badge.
+15. Same as 14 but a contact is `referral_committed` → no badge; verdict from the score rules.
+16. Growth company, posted 3 days ago, Low band, one contact `replied` → not referral-first (rule 4 needs no reply).
+17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; dated two days ago → not fresh.
+18. Fresh posting with 2 Missing must-haves → **Skip** (Skip beats fresh).
 
 Fixture rule: fixtures are written by hand or generated from the synthetic profile. Never record fixtures from runs over the real `profile/`.
 
@@ -2929,7 +2986,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 | 0.1 | Root files (§4.1), `service/pyproject.toml`, package skeleton, `uv sync`; extension `package.json` and configs | `uv run python -c "import career_os"` works; `npm run build` produces `dist/` |
 | 0.2 | `rules/*.json`, `rules/profile-settings.template.json`, `career_os/rules.py` | `load_rules` validates all files in a test |
 | 0.3 | `scripts/import_twin.py`; user runs it; user updates the stale archetype lines; fills `profile/settings.json`; `profile/README.md` | `career-os-check-profile` passes; `git status` shows nothing under `profile/` except README |
-| 0.4 | ADRs 0001–0008 from §2 | files exist, Status `Accepted` after user review |
+| 0.4 | ADRs 0001–0010 from §2; user updates the verdict table in `profile/rules/candidate_archetype.md` to match D14 | files exist with Status `Accepted` |
 | 0.5 | Install TinyTeX (user), set `LATEX_BIN`, run §11.6 | template compiles; PAGE METRICS parsed |
 | 0.6 | Pre-commit guard: `.git/hooks/pre-commit` (or a `pre-commit` config) that fails if any staged path starts with `profile/` other than `profile/README.md` | staging a profile file blocks the commit |
 
@@ -2940,7 +2997,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 | 1.1 | `domain`: types, models, board, slug, dedupe + tests | golden 7, 8, 11 pass |
 | 1.2 | `db` + `repo`, app factory, auth, `/health`, `/meta`, jobs/contacts/move endpoints | API tests pass; `curl http://127.0.0.1:4317/health` OK |
 | 1.3 | Extension: manifest, background, `api.ts`, options page | token saved; health shown |
-| 1.4 | Extractors (JSON-LD, LinkedIn, Greenhouse, Lever, Ashby) + tests | synthetic page fixtures pass |
+| 1.4 | Extractors (JSON-LD, Greenhouse, Lever, Ashby; Workday via JSON-LD) + tests | synthetic page fixtures pass |
 | 1.5 | Popup capture flow incl. duplicate warning and manual add | manual add with no page works (FR-4) |
 | 1.6 | Board, detail (Overview/History/Contacts), drag-and-drop via `/meta`, rejection dialog, Close… | moving a card writes a stage event; Removed restore works |
 
@@ -2961,7 +3018,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 | 3.3 | Resume step + static checks + quote/number verification + model audit + truth fix | golden 9 passes |
 | 3.4 | LaTeX compile + fit loop + cleanup | synthetic resume reaches ≥95% fill; only 4 files remain |
 | 3.5 | Scoring + scorecard render + auto-fix + finalize | golden 10 passes; scorecard text matches the rubric format |
-| 3.6 | Likelihood + verdict on the card; contacts → warm path recompute | changing a contact to `replied` changes likelihood without a model call |
+| 3.6 | Likelihood, verdict (D14), referral badge (D15) and first move (D16) on the card; contacts or posted-date edits recompute them | golden 13–18 pass; changing a contact changes the verdict without a model call |
 
 ### Phase 4 — Resume review (FR-10…FR-15) (2 days)
 
@@ -2981,7 +3038,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 
 ### v1 done (brief §14)
 
-Open a LinkedIn job → Save → walk away → the card is either in **To Apply** with a ≥85, truthful, one-page resume that can be edited and downloaded, or in **Removed** with the exact reason. The funnel shows the three rejection outcomes separately. Nothing was submitted.
+Open a job on Greenhouse, Lever, Ashby or Workday (or paste one from LinkedIn with manual add) → Save → walk away → the card is either in **To Apply** with a ≥85, truthful, one-page resume that can be edited and downloaded, or in **Removed** with the exact reason. The funnel shows the three rejection outcomes separately. Nothing was submitted.
 
 ---
 
@@ -2989,7 +3046,7 @@ Open a LinkedIn job → Save → walk away → the card is either in **To Apply*
 
 | Risk | Mitigation |
 |---|---|
-| LinkedIn DOM changes break capture | Selector table in one file; every field editable; JSON-LD first; extractor tests on fixtures flag breakage |
+| ATS page markup changes break capture | JSON-LD first, DOM selectors in one table per site; every field editable; extractor tests on fixtures flag breakage |
 | The model invents a proving quote | Verbatim verification (§10.7) downgrades or fails; fail closed |
 | The model changes the preamble or shrinks fonts to fit | `static_checks` rejects the edit before compiling |
 | Cost overrun | Per-call cost recorded; monthly cap checked before every call; Haiku for screening; seniority gate costs $0 |
@@ -3057,6 +3114,8 @@ Ported from `buildApplyPrompt` Steps 2–3 and the reference block, with:
 - The hard-coded soft-proof reference replaced by `f"If Transferable proof exists, the usual surface is: {s.defaultSoftProofHint}"` (omitted when empty).
 - The hard-coded proof-link project list replaced by `f"Candidate proof links to choose from: {', '.join(s.proofLinkCandidates)}"`.
 - The warm-path instruction removed (computed from contacts).
+- Added: "Classify the company as seed_series_a, growth, big_tech (big tech or a high-profile AI lab) or other, using the research above; say other when the research cannot tell." (feeds D14/D16; the verdict itself is computed in code)
+- Not added: anything from `profile/networking/` (v1 shows the first move from `rules/networking.json`, drafted messages are a later phase).
 - The keyword-map scoring rules kept verbatim: denominator = must-haves only; OR-groups count as one (give members the same `group` id); bonus items never lower the %; target ≥ 80%; 15–25 must-have keywords in JD wording.
 - The research text from step 1 is included as context for the reference block.
 

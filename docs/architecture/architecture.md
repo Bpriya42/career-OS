@@ -1,6 +1,6 @@
 # Architecture — career-OS Job Application Tracker
 
-> Status: **PROPOSED v2** (backend: Python + FastAPI) · Written 2026-10-28
+> Status: **v3, decisions confirmed 2026-10-29** (backend: Python + FastAPI) · Written 2026-10-28
 > Companion to `docs/plans/implementation.md` (the build contract, with literal code). This document explains the shape of the system and why it has that shape. The implementation plan is the source for exact schemas, code and file contents. Section references like "plan §10.6" point there.
 > Product scope: `docs/product_brief.md`. Resume process: `docs/reference/resume-build-process.md`.
 
@@ -37,7 +37,7 @@ flowchart LR
     rules[[rules/*.json — committed]]
     tex[pdflatex<br/>TinyTeX / MiKTeX]
   end
-  sites[(Job sites:<br/>LinkedIn, Greenhouse,<br/>Lever, Ashby, others)]
+  sites[(Job sites:<br/>Greenhouse, Lever, Ashby,<br/>Workday, career pages)]
   claude[(Anthropic API<br/>Haiku 5.5 / Opus 5.5<br/>+ web search)]
   twin[[Twin folder<br/>read-only archive]]
 
@@ -316,6 +316,27 @@ flowchart TB
 
 Each numbered step writes its output and `pipeline_runs.step` before the next begins. Retry restarts at the failed step using the stored outputs of earlier steps, so a failure late in the run does not repeat (or re-pay for) research and kit.
 
+### 6.3a Verdict, referral badge and first move
+
+After the kit step, code (not the model) decides what the card recommends. The model only supplies the company type and its judgement inputs.
+
+```mermaid
+flowchart TB
+  in[likelihood band · missing must-haves · posting age · company type · contacts] --> s{Long-shot or 2+ Missing?}
+  s -- yes --> skip[Skip]
+  s -- no --> f{posted within 24 h?}
+  f -- yes --> now[Apply now<br/>message people afterwards]
+  f -- no --> bt{big tech or high-profile AI lab<br/>and no committed referral?}
+  bt -- yes --> ref[Apply only with referral]
+  bt -- no --> low{band Low and<br/>nobody has replied?}
+  low -- yes --> ref
+  low -- no --> cov{High/Medium and<br/>coverage ≥80%?}
+  cov -- yes --> now2[Apply now]
+  cov -- no --> fix[Apply after resume fix]
+```
+
+A referral verdict never holds the job back: the resume is still generated and the card reaches To Apply with a **Get referral first** badge. Separately, the card shows a **first move** (who to contact and which message frame) looked up from `rules/networking.json` by company type and freshness. Editing a contact or the posted date recomputes the verdict, badge and first move with no model call.
+
 ### 6.4 Manual resume edit
 
 ```mermaid
@@ -423,9 +444,11 @@ ADRs live in `docs/architecture/adr/`. These are to be written from the decision
 | 0002 | Twin is an archive. Personal ground truth and prose rules copied once into gitignored `profile/`; numeric rule structure committed in `rules/*.json`. |
 | 0003 | Artifacts in `data/applications/{stem}/` with the same four-file layout as Twin; prior versions in `.versions/`. |
 | 0004 | Anthropic API key billing; Haiku 5.5 for screening, Opus 5.5 for generation; both configurable. |
-| 0005 | Chrome only; capture for LinkedIn, Greenhouse, Lever, Ashby, plus JSON-LD fallback. |
+| 0005 | Chrome only; capture for Greenhouse, Lever, Ashby, plus JSON-LD for Workday and career pages. No LinkedIn extractor in v1 (manual add). |
 | 0006 | v1 resume editing is raw LaTeX with recompile and re-score. |
 | 0007 | Accepted / Withdrew / Closed-business-needs are Closed outcomes, not a column. |
-| 0008 | Verdict precedence (Skip → referral → Apply now → fix) and the word-boundary reading of the seniority title gate. |
+| 0008 | Whole-word reading of the seniority title gate. |
+| 0009 | Verdict rules: Skip first; posted within 24 h → Apply now; older big tech → referral first unless committed; others → referral first only when Low and nobody replied. A referral verdict still generates the resume and lands in To Apply with a badge. |
+| 0010 | Card shows a first networking move by company type (`rules/networking.json`); no message drafting in v1; networking files kept in `profile/networking/` for later. |
 
 Open items not decided here: structured bullet editing (Later), JobRadar feed contract (Later), Google Sheet import (not planned), word-boundary lane matching (would change A.3 behaviour; needs its own ADR).
