@@ -1,6 +1,6 @@
 # Architecture — career-OS Job Application Tracker
 
-> Status: **PROPOSED v1** · Written 2026-10-28
+> Status: **PROPOSED v2** (backend: Python + FastAPI) · Written 2026-10-28
 > Companion to `docs/plans/implementation.md` (the build contract, with literal code). This document explains the shape of the system and why it has that shape. The implementation plan is the source for exact schemas, code and file contents. Section references like "plan §10.6" point there.
 > Product scope: `docs/product_brief.md`. Resume process: `docs/reference/resume-build-process.md`.
 
@@ -50,7 +50,7 @@ flowchart LR
   svc -- reads at start --> rules
   svc -- spawns --> tex
   svc -- prompts + ground truth --> claude
-  twin -. one-time copy by scripts/import-twin.mjs .-> profile
+  twin -. one-time copy by scripts/import_twin.py .-> profile
 ```
 
 External dependencies and what crosses each boundary:
@@ -77,41 +77,46 @@ flowchart TB
     opts[Options<br/>token + port]
   end
 
-  subgraph svc[service/ — Node 22]
-    http[HTTP API<br/>Fastify, bearer auth]
-    worker[Worker loop<br/>screening lane · generation lane]
-    llm[LLM client<br/>spend guard · usage log · cache]
-    latex[LaTeX runner<br/>compile · metrics · fit loop]
+  subgraph svc[service/ — Python 3.12+, FastAPI]
+    http[API routes<br/>FastAPI + Uvicorn, bearer auth]
+    domain[domain/ — pure rules<br/>lanes · gates · fit · likelihood · routing<br/>board · coverage · page metrics · verify]
+    worker[Worker<br/>asyncio task · screening lane · generation lane<br/>pipeline runs in threads]
+    llm[LLM client<br/>anthropic SDK · spend guard · usage log · cache]
+    latex[LaTeX runner<br/>subprocess pdflatex · metrics · fit loop]
     prof[Profile loader]
-    repo[Repository<br/>SQLite access]
+    repo[Repository<br/>stdlib sqlite3, WAL]
     render[Renderers<br/>kit.md · scorecard.md]
   end
-
-  shared[shared/ — pure TypeScript<br/>types · schemas · lanes · gates · fit · likelihood<br/>routing · board rules · coverage · page metrics · verify]
 
   cs --> bg
   popup --> bg
   bg --> http
   board --> http
+  board -. GET /meta: columns + allowed moves .-> http
   http --> repo
+  http --> domain
+  worker --> domain
   worker --> repo
   worker --> llm
   worker --> latex
   worker --> prof
   worker --> render
-  ext -. imports .-> shared
-  svc -. imports .-> shared
 ```
 
 | Container | Responsibility | Must not |
 |---|---|---|
-| `shared/` | Every deterministic rule as a pure function. Single definition used by both the extension (to validate drops, show derived values) and the service (authoritative). | Do I/O, import Node or browser APIs, hold rule values that belong in `rules/*.json` |
-| `service/` | Own all state, all files, all model calls, all compilation. Authoritative for every transition. | Bind to anything except `127.0.0.1`; log personal content; auto-submit |
-| `extension/` | Capture, display, user actions. | Hold the API key, read the filesystem, call the Anthropic API, decide a transition on its own |
+| `service/` | Own all state, all files, all model calls, all compilation, and **every rule** (in `career_os.domain`, pure functions with no I/O). Authoritative for every transition. | Bind to anything except `127.0.0.1`; log personal content; auto-submit |
+| `extension/` | Capture, display, user actions. Validates drag-and-drop with the transition table from `GET /meta` for fast feedback; the service re-checks. | Hold the API key, read the filesystem, call the Anthropic API, implement a rule of its own |
 
 Why a local service at all (and not an extension-only app): the pipeline needs `pdflatex`, the filesystem (`profile/`, artifacts), a secret API key, and long-running work that survives a closed browser. Chrome extensions can do none of these safely. (ADR 0001)
 
-Why one shared package: lane classification, routing thresholds, transitions and rejection derivation must give the same answer wherever they run. Duplicating them would recreate the drift the brief warns about between `Prompts.html` and prose (Appendix C.3 #4).
+Why Python for the backend: the work is file handling, subprocess control, text processing and LLM calls, all well served by the standard library and the official `anthropic` SDK; Pydantic models give one definition for API bodies, rule files and structured model outputs. (ADR 0001)
+
+Why every rule lives in the service only: lane classification, routing thresholds, transitions and rejection derivation must give one answer. With a Python backend and a TypeScript extension, sharing code is not possible, so the extension holds no rules and asks the service (`GET /meta`). This avoids recreating the drift the brief warns about between `Prompts.html` and prose (Appendix C.3 #4). The extension's hand-written `types.ts` is kept honest by an OpenAPI snapshot test in the service.
+
+### 3.1 Concurrency model
+
+FastAPI serves requests on its event loop; plain `def` routes run in its thread pool. The worker is one asyncio task started in the app's lifespan. It dispatches at most one screening and one generation at a time, each via `asyncio.to_thread`, because the pipeline code (Anthropic SDK client, `sqlite3`, `subprocess`) is synchronous. Every unit of work opens its own short SQLite connection (WAL mode, `busy_timeout`), so API threads and worker threads never share a connection.
 
 ---
 
@@ -130,7 +135,7 @@ Why one shared package: lane classification, routing thresholds, transitions and
 | Service token | `data/token.txt` or `.env` | No | Generated once |
 | API key | `.env` | No | User-managed |
 
-The split between `profile/rules/` and `rules/` is deliberate: the model reads the **prose** (it contains personal facts such as salary expectations and work-authorisation context, so it stays private), and the code computes with the **numbers** (no personal facts, so they are versioned and reviewable). `pnpm check:profile` prints both so drift is visible. (ADR 0002)
+The split between `profile/rules/` and `rules/` is deliberate: the model reads the **prose** (it contains personal facts such as salary expectations and work-authorisation context, so it stays private), and the code computes with the **numbers** (no personal facts, so they are versioned and reviewable). `career-os-check-profile` prints both so drift is visible. (ADR 0002)
 
 ### 4.2 Entity model
 
@@ -207,7 +212,7 @@ stateDiagram-v2
   Interview --> Closed
 ```
 
-`Closed` is not a column. It is an outcome that moves the card to the Archive drawer (ADR 0007). Allowed manual moves are defined once in `shared/board.ts` (plan §7.8); the service rejects anything else with 422.
+`Closed` is not a column. It is an outcome that moves the card to the Archive drawer (ADR 0007). Allowed manual moves are defined once in `career_os/domain/board.py` (plan §7.8) and served to the extension by `GET /meta`; the service rejects anything else with 422.
 
 ### 5.2 Processing status (system-visible)
 
@@ -341,7 +346,7 @@ The card is not demoted after a manual edit; the user sees the consequences and 
 | Concern | Design | Reason |
 |---|---|---|
 | Model tiers | Screening `claude-haiku-5-5` (effort `low`). Research, kit, resume, audit, fit edits, scoring `claude-opus-5-5` (effort `high`). Both are settings. | Brief §7.3 asks for a cheap screening model; generation quality decides whether the resume passes the 85 gate. |
-| Output shape | Structured outputs (`messages.parse` + zod) for every step except research | Results are validated before use; arithmetic stays in code |
+| Output shape | Structured outputs (`client.messages.parse` with Pydantic models) for every step except research | Results are validated before use; arithmetic stays in code |
 | Thinking | Not configured; both models run adaptive thinking by default. Depth set with `effort`. | Current API: disabled thinking and fixed budgets are rejected on these models |
 | Prompt caching | One system block: preamble → archetype → master → lane files (sorted) → standards/rubric/template/gold as needed, with `cache_control`. Job data only in the user message. | Ground truth is the large, stable part of every call in a run and across jobs in the same lane |
 | Research | Separate plain-text call with the web search server tool; handles `pause_turn`; uses server-side refusal fallbacks (`fallbacks: "default"`) | Structured outputs cannot be combined with citations |
@@ -355,7 +360,7 @@ Planning cost per job (from the brief's targets, at the cached prices in `rules/
 
 The model is treated as an untrusted author whose work is checked:
 
-1. **Schema** — zod validates shape and enums.
+1. **Schema** — Pydantic validates shape and `Literal` enums; counts and ranges are checked in code after parsing.
 2. **Quotes** — every proving quote must occur verbatim (after normalising quotes, dashes, bullets and whitespace) in a ground-truth file loaded in this run. Gold resumes and the template are excluded as fact sources.
 3. **Numbers** — every number in a resume line must appear, unchanged and with the same `~`, in its verified source line.
 4. **LaTeX** — the preamble must match the template; forbidden packages, font and margin changes and em-dashes are rejected before compiling.
@@ -382,8 +387,9 @@ The model is treated as an untrusted author whose work is checked:
 
 | Topic | Design |
 |---|---|
-| Start | `pnpm dev:service` (tsx, watch) during development; `pnpm --filter @career-os/service start` (compiled) for daily use. A Windows Task Scheduler entry "at log on" is optional and set up by the user. |
-| Extension install | `pnpm --filter @career-os/extension build`, then Chrome → Extensions → Developer mode → Load unpacked → `extension/dist/` |
+| Environment | `uv` manages the Python environment and lockfile (`service/uv.lock`); `cd service && uv sync`. |
+| Start | `cd service && uv run career-os` (Uvicorn on `127.0.0.1:4317`). For development, `uv run uvicorn career_os.app:create_app --factory --reload --host 127.0.0.1 --port 4317`. A Windows Task Scheduler entry "at log on" is optional and set up by the user. |
+| Extension install | `cd extension && npm install && npm run build`, then Chrome → Extensions → Developer mode → Load unpacked → `extension/dist/` |
 | Health | `GET /health` reports profile status, `pdflatex` path/version, whether an API key is set. Shown on the board Settings page. |
 | Concurrency | One screening and one generation at a time (two independent lanes). Enough for ~150 jobs/month; keeps spend predictable and logs readable. |
 | Backup | Copy `data/` and `profile/` (both are outside git). |
@@ -403,7 +409,7 @@ The model is treated as an untrusted author whose work is checked:
 | Quality gate | 0 resumes under 85 in To Apply | Finalize step checks the code-computed total |
 | Cost | ~$0.01 screening, < $0.60 generation, $15–40/month | Tiered models, caching, $0 seniority gate, cap |
 | Funnel answers "where do applications die?" | Yes | Append-only stage events with rejection outcome and removal reason |
-| Changeability | Editing a rule changes behaviour next run | `profile/` read per run; `rules/*.json` read at start; formulas in `shared/` |
+| Changeability | Editing a rule changes behaviour next run | `profile/` read per run; `rules/*.json` read at start; formulas in `career_os/domain/` |
 
 ---
 
@@ -413,7 +419,7 @@ ADRs live in `docs/architecture/adr/`. These are to be written from the decision
 
 | ADR | Decision |
 |---|---|
-| 0001 | TypeScript monorepo (pnpm): `shared/`, `service/` (Node 22, Fastify, better-sqlite3), `extension/` (Chrome MV3, Vite, React). Local service instead of extension-only. |
+| 0001 | Backend `service/`: Python 3.12+, FastAPI, Uvicorn, Pydantic v2, stdlib `sqlite3`, `anthropic` SDK, uv, pytest. Extension `extension/`: TypeScript, Chrome MV3, Vite, React. All rules live in the backend. Local service instead of extension-only. |
 | 0002 | Twin is an archive. Personal ground truth and prose rules copied once into gitignored `profile/`; numeric rule structure committed in `rules/*.json`. |
 | 0003 | Artifacts in `data/applications/{stem}/` with the same four-file layout as Twin; prior versions in `.versions/`. |
 | 0004 | Anthropic API key billing; Haiku 5.5 for screening, Opus 5.5 for generation; both configurable. |
