@@ -32,5 +32,11 @@ def test_maxdimen_goal_means_full() -> None:
     assert r is not None and r.fill == 1.0 and not r.overflow
 
 
+def test_real_log_has_no_space_before_closing_marker() -> None:
+    # \typeout{... pagegoal=\the\pagegoal ===}: TeX drops the space after the control word.
+    r = parse_page_metrics("=== PAGE METRICS: pagetotal=76.15pt, pagegoal=751.60756pt===\n[2]", 2)
+    assert r is not None and r.pagegoal_pt == 751.60756 and r.overflow
+
+
 def test_missing_line() -> None:
     assert parse_page_metrics("no metrics here", 1) is None

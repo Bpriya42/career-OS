@@ -1,7 +1,8 @@
 import re
 from dataclasses import dataclass
 
-METRICS = re.compile(r"=== PAGE METRICS: pagetotal=([\d.]+)pt, pagegoal=([\d.]+)pt ===")
+# TeX eats the space after "\the\pagegoal", so the log reads "...pt===" (seen with TeX Live 2026).
+METRICS = re.compile(r"=== PAGE METRICS: pagetotal=([\d.]+)pt, pagegoal=([\d.]+)pt\s*===")
 MAXDIMEN_PT = 16383.99
 
 
