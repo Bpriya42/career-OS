@@ -1,0 +1,15 @@
+{
+  "candidateName": "Alex Example",
+  "salaryFloorUsd": 90000,
+  "salaryTargetUsd": 100000,
+  "targetMetros": ["Springfield", "Shelbyville"],
+  "workAuthorization": {
+    "needsSponsorshipNow": false,
+    "needsSponsorshipLater": true,
+    "notes": "Synthetic fixture: authorised to work now; will need sponsorship later."
+  },
+  "availableFrom": "2027-01-04",
+  "optionalOldestEntryLabel": "Acme Robotics — Software Engineering Intern",
+  "defaultSoftProofHint": "Ran usability sessions for the Globex Labs dashboard.",
+  "proofLinkCandidates": ["github.com/alex-example/agent-sandbox", "github.com/alex-example/etl-toy"]
+}
