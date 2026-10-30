@@ -56,8 +56,9 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv(REPO / ".env")
-    twin = Path(os.environ.get("TWIN_ROOT", ""))
-    if not str(twin) or not twin.is_dir():
+    twin_env = os.environ.get("TWIN_ROOT", "").strip()
+    twin = Path(twin_env)
+    if not twin_env or not twin.is_dir():  # Path("") is ".", so test the raw string
         print("TWIN_ROOT is not set or does not exist.", file=sys.stderr)
         return 1
 
