@@ -74,10 +74,10 @@ Three rules explain most design choices:
 
 Prerequisites: Python 3.12+ (3.13 is installed), `uv`, Node 22, Chrome, and for generation work a TeX distribution (TinyTeX recommended) and an Anthropic API key.
 
-1. Clone and create the env file.
+1. Clone, create the env file and enable the pre-commit guard that blocks `profile/` files.
 
    ```bash
-   git clone <repo-url> career-OS && cd career-OS && cp .env.example .env
+   git clone <repo-url> career-OS && cd career-OS && cp .env.example .env && git config core.hooksPath .githooks
    ```
 
 2. Fill `.env`: `ANTHROPIC_API_KEY`, `LATEX_BIN` (e.g. `C:\Users\<you>\AppData\Roaming\TinyTeX\bin\windows\pdflatex.exe`). Leave `SERVICE_TOKEN` empty to have one generated.
@@ -140,7 +140,7 @@ Example task: "Add `snr` as a seniority term" (already present; use it to practi
 | Area | Rule |
 |---|---|
 | Python style | `ruff check` and `ruff format`; type hints on every public function; dataclasses for internal values, Pydantic for anything crossing a boundary (API, rules files, model output, DB JSON columns). |
-| Layering | `domain/` imports only the standard library, Pydantic and `career_os.rules`. `api/` and `worker/` may import `domain/`, `db/`, `llm/`, `latex/`, `render/`. Nothing imports `api/`. A test (`tests/test_layering.py`) walks the AST and fails on a violation. |
+| Layering | `domain/` imports only the standard library, Pydantic and `career_os.rules`. `api/` and `worker/` may import `domain/`, `db/`, `llm/`, `latex/`, `render/`. Nothing imports `api/` except `app.py`, which mounts its routers. A test (`tests/test_layering.py`) walks the AST and fails on a violation. |
 | Errors | Never swallow an exception in pipeline code. Let it reach `run_guarded` (§9.6), which records it on the run and the job. User-facing messages are plain sentences ("pdflatex not found — set LATEX_BIN"). |
 | Logging | Method, path, status, job id, step name, exception message. **Never** JD text, resume text, contact details, prompts or model output. |
 | Personal data | None in code, tests, fixtures, logs, screenshots or commits. The synthetic person is "Alex Example"; synthetic employers are "Acme Robotics" and "Globex Labs". |
@@ -3747,7 +3747,7 @@ Each phase ends with `uv run pytest`, `uv run ruff check .`, and (for extension 
 | 0.3 | `scripts/import_twin.py`; user runs it; user updates the stale archetype lines; fills `profile/settings.json`; `profile/README.md` | `career-os-check-profile` passes; `git status` shows nothing under `profile/` except README |
 | 0.4 | ADRs 0001–0012 from §2; user updates the verdict table in `profile/rules/candidate_archetype.md` to match D14 | files exist with Status `Accepted` |
 | 0.5 | Install TinyTeX (user), set `LATEX_BIN`, run §11.6 | template compiles; PAGE METRICS parsed |
-| 0.6 | Pre-commit guard: `.git/hooks/pre-commit` (or a `pre-commit` config) that fails if any staged path starts with `profile/` other than `profile/README.md` | staging a profile file blocks the commit |
+| 0.6 | Pre-commit guard: committed `.githooks/pre-commit`, enabled per clone with `git config core.hooksPath .githooks`, that fails if any staged path starts with `profile/` other than `profile/README.md` (tested by `tests/test_precommit_guard.py`); `tests/test_layering.py` | staging a profile file blocks the commit |
 
 ### Phase 1 — Capture & board (FR-1…FR-8, FR-16…FR-18) (3–4 days)
 

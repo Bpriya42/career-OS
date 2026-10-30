@@ -1,0 +1,11 @@
+#!/bin/sh
+# Block personal data: nothing under profile/ may be committed except profile/README.md.
+# Enable once per clone:  git config core.hooksPath .githooks
+bad=$(git diff --cached --name-only --diff-filter=ACMRT -- profile/ | grep -vx 'profile/README.md')
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing to commit personal files under profile/:" >&2
+  echo "$bad" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <path>" >&2
+  exit 1
+fi
+exit 0
