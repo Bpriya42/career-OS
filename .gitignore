@@ -1,0 +1,47 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# personal ground truth — never commit
+profile/*
+!profile/README.md
+
+# runtime data, databases, generated resumes
+data/
+*.sqlite
+*.sqlite-*
+*.db
+output/
+artifacts/
+*.pdf
+
+# LaTeX build junk
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Node / build
+node_modules/
+dist/
+build/
+coverage/
