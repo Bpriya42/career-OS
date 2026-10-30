@@ -36,7 +36,7 @@ def test_missing_file_is_reported(tmp_path: Path) -> None:
 def test_template_without_page_metrics_is_rejected(tmp_path: Path) -> None:
     root = tmp_path / "profile"
     shutil.copytree(FIXTURE, root)
-    (root / "rules" / "Resume_Template.tex").write_text("\\documentclass{article}\n",encoding="utf-8")
+    (root / "rules" / "Resume_Template.tex").write_text("\\documentclass{article}\n", encoding="utf-8")
     with pytest.raises(ProfileError, match="PAGE METRICS"):
         load_profile(root, LANES)
 
