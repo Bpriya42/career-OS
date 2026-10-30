@@ -1,0 +1,29 @@
+{
+  "default": "agentic",
+  "order": ["agentic", "aiml", "fullstackai", "applied", "swe", "research", "data"],
+  "lanes": {
+    "agentic":     { "label": "Agentic AI Engineer",                 "block": 1, "file": "Role_1_Agentic_AI_Engineer.md" },
+    "aiml":        { "label": "AI/ML Engineer",                      "block": 2, "file": "Role_2_AIML_Engineer.md" },
+    "fullstackai": { "label": "Full Stack AI Engineer",              "block": 3, "file": "Role_3_FullStack_AI_Engineer.md" },
+    "applied":     { "label": "Applied AI / Generative AI Engineer", "block": 4, "file": "Role_4_Applied_GenAI_Engineer.md" },
+    "swe":         { "label": "Software Engineer (Full Stack)",      "block": 5, "file": "Role_5_Software_Engineer_FullStack.md" },
+    "research":    { "label": "Research Engineer",                   "block": 6, "file": "Role_6_Research_Engineer.md" },
+    "data":        { "label": "Data Engineer",                       "block": 7, "file": "Role_7_Data_Engineer.md" }
+  },
+  "rules": [
+    { "lane": "research",    "points": 3, "any": ["research scientist", "applied scientist", "research engineer", "research assistant"] },
+    { "lane": "research",    "points": 2, "all": ["research"], "anyOf2": ["engineer", "scientist"] },
+    { "lane": "research",    "points": 1, "any": ["publication", "paper", "phd"] },
+    { "lane": "agentic",     "points": 3, "any": ["agentic", "multi-agent", "multi agent", "langgraph", "autonomous agent"] },
+    { "lane": "agentic",     "points": 1, "any": ["ai agent", "rag", "retrieval-augmented", "tool-use", "tool use"] },
+    { "lane": "aiml",        "points": 3, "any": ["machine learning engineer", "ml engineer", "ai/ml", "ai / ml", "aiml", "llm engineer"] },
+    { "lane": "aiml",        "points": 2, "all": ["machine learning", "engineer"] },
+    { "lane": "aiml",        "points": 1, "any": ["deep learning", "pytorch", "tensorflow", "model training", "mlops"] },
+    { "lane": "applied",     "points": 3, "any": ["applied ai", "generative ai", "gen ai", "genai"] },
+    { "lane": "applied",     "points": 1, "any": ["large language model", "foundation model", "prompt engineering"] },
+    { "lane": "fullstackai", "points": 3, "any": ["full stack", "full-stack"], "anyOf2": ["ai", "llm", "genai", "agent", "machine learning"] },
+    { "lane": "swe",         "points": 3, "any": ["software engineer", "software developer", "swe", "sde"] },
+    { "lane": "swe",         "points": 1, "any": ["full stack", "full-stack", "frontend", "front-end", "backend", "back-end"] },
+    { "lane": "data",        "points": 3, "any": ["data engineer", "data pipeline", "etl", "airflow", "data platform", "data warehouse"] }
+  ]
+}
