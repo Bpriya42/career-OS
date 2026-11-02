@@ -1,0 +1,15 @@
+{
+  "candidateName": "",
+  "salaryFloorUsd": 90000,
+  "salaryTargetUsd": 100000,
+  "targetMetros": [],
+  "workAuthorization": {
+    "needsSponsorshipNow": false,
+    "needsSponsorshipLater": true,
+    "notes": "Free text the screening prompt receives verbatim, e.g. visa type and dates."
+  },
+  "availableFrom": null,
+  "optionalOldestEntryLabel": "",
+  "defaultSoftProofHint": "",
+  "proofLinkCandidates": []
+}

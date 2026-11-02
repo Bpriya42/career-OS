@@ -1,0 +1,41 @@
+{
+  "seniorityTitle": {
+    "regex": "\\b(senior|sr\\.?|snr|staff|principal|lead|manager|director|head of|vp)\\b",
+    "exceptions": ["member of technical staff", "technical staff"],
+    "levelAboveEntryRegex": "\\b(iii|iv|v|l[5-9]|e[5-9]|ic[4-9]|level [4-9])\\b"
+  },
+  "experience": {
+    "failAtOrAboveYears": 4,
+    "useLowEndOfRange": true
+  },
+  "location": {
+    "us_onsite": "pass",
+    "us_hybrid": "pass",
+    "us_remote": "pass",
+    "remote_includes_us": "pass",
+    "us_state_restricted": "pass",
+    "silent": "pass",
+    "us_listed_conflicting_signals": "unclear",
+    "multi_country_unclear": "unclear",
+    "outside_us": "fail",
+    "remote_non_us_only": "fail"
+  },
+  "workAuthorization": {
+    "silent": "pass",
+    "authorized_to_work_only": "pass",
+    "sponsorship_available": "pass",
+    "no_h1b_sponsorship": "unclear",
+    "sponsorship_case_by_case": "unclear",
+    "no_sponsorship_this_role": "fail",
+    "no_sponsorship_now_or_future": "fail",
+    "us_citizenship_required": "fail",
+    "security_clearance_required": "fail",
+    "itar_us_person_required": "fail",
+    "green_card_required": "fail"
+  },
+  "softFlags": {
+    "maxPostingAgeDays": 30,
+    "employmentTypesFlagged": ["contract", "part-time", "part time", "unpaid", "temporary"],
+    "holdForReview": ["salary_below_floor"]
+  }
+}

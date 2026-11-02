@@ -1,0 +1,7 @@
+{
+  "models": {
+    "claude-haiku-5-5": { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
+    "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 }
+  },
+  "webSearchPer1000": { "anthropic": 10.00, "openai": 0.00 }
+}

@@ -231,7 +231,7 @@ flowchart LR
 
 Rules, enforced by `tests/test_layering.py` (parses every module's imports with `ast`):
 1. `domain/` and `rules.py` import nothing from the rest of `career_os`.
-2. Nothing imports `api/`.
+2. Nothing imports `api/` except `app.py`, which mounts its routers.
 3. Only `db/` contains SQL strings.
 4. Only `llm/providers/*` import a vendor SDK (`anthropic`, `openai`).
 

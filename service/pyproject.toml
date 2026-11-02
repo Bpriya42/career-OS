@@ -1,0 +1,43 @@
+[project]
+name = "career-os"
+version = "0.1.0"
+description = "Local service for the career-OS job application tracker"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "pydantic>=2",
+  "anthropic>=1",
+  "openai",       # optional provider (D21, ADR 0012)
+  "python-dotenv",
+]
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "httpx",        # required by fastapi.testclient
+  "ruff",
+]
+
+[project.scripts]
+career-os = "career_os.__main__:main"
+career-os-check-profile = "career_os.profile:check_main"
+career-os-verify-latex = "career_os.latex.verify_toolchain:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/career_os"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
