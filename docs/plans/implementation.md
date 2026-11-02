@@ -1824,7 +1824,8 @@ Rules:
 - Moving to `rejected` stores `rejection_outcome` and `rejected_from` on the job **and** on the stage event. Neither is overwritten later. Reopening a rejected card clears the job's current `rejection_outcome` but keeps the stage event, so the funnel counts history (brief §6.2).
 - `removed → to_apply` ("send anyway") is only allowed when the job already has a resume whose last run finished `ready`; otherwise the API returns 422 and the UI offers "Re-screen" (`removed → queue`, `awaiting_screening`).
 - Every move, manual or system, inserts a `stage_events` row with a timestamp (FR-16).
-- `GET /meta` returns `COLUMNS`, `COLUMN_LABEL`, `MANUAL_TRANSITIONS` and `CLOSABLE_FROM`; the extension uses them to validate drag-and-drop before calling the API.
+- `GET /meta` returns `COLUMNS`, `COLUMN_LABEL`, `MANUAL_TRANSITIONS` and `CLOSABLE_FROM`; the extension uses them to validate drag-and-drop before calling the API. It also returns `rejectionFrom` (the outcome `derive_rejection_outcome` gives for each column that can reach Rejected) and labels for rejection and closed outcomes, so the rejection dialog shows the derived outcome without holding the rule.
+- **Close** (D9) keeps `column_key` and sets `closed_outcome`/`closed_at`; the stage event has `from_column = to_column =` the column and `closed_outcome` set. A closed card refuses further moves (422).
 
 ### 7.9 Keyword coverage (`domain/keywords.py`, literal)
 
@@ -2229,7 +2230,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     cfg = cfg or load_config()
     rules = load_rules(cfg.rules_dir)                       # invalid rules → exception → process exits
     migrate(cfg.db_path)
-    repo = Repo(cfg.db_path)
+    repo = Repo(cfg.db_path, {k: v.label for k, v in rules.lanes.lanes.items()})   # lane labels for cards
     repo.ensure_default_settings(rules)
     repo.fail_orphaned_runs()                               # 'running' → failed("service restarted")
 
@@ -2277,6 +2278,8 @@ if __name__ == "__main__":
 ```
 
 `host="127.0.0.1"` is fixed in code, not configurable.
+
+Phase 1 additions to the literal core: `create_app` adds a `logging.Filter` to `uvicorn.access` that drops the query string (`?q=` can carry search text), and `worker/loop.py` is a stub `Worker` whose `run_forever()` waits for `stop()` until Phase 2 replaces it with §9.6. Routes return the Pydantic models from `domain/models.py` (`repo.get_job_model`), not `sqlite3.Row`, which is not JSON-serialisable.
 
 ### 9.3 Auth (`career_os/api/auth.py`, literal)
 
@@ -4176,6 +4179,10 @@ def move_job(self, job_id: int, src: str, dst: str, *, actor: str, rejection_out
             sets |= {"rejection_outcome": None, "rejected_from": None}
         if dst != "queue":
             sets["processing_status"] = "none" if dst != "to_apply" else "ready"
+        else:                                                                  # re-screen / re-run (§7.8, FR-18)
+            sets |= {"processing_status": "awaiting_screening", "status_detail": None, "review_reasons": None}
+        if dst == "removed":                                                   # API passes reason="manual"
+            sets |= {"removal_reason": reason, "removal_detail": note}
         cols = ", ".join(f"{k} = ?" for k in sets)
         conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
         conn.execute(

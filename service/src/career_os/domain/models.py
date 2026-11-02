@@ -102,6 +102,7 @@ class JobSummary(BaseModel):
     capturedAt: datetime
     contactCount: int
     laneLabel: str | None
+    sameCompanyCount: int  # other open cards at this company: "Also at {company}: N cards" (D12)
     rejectionOutcome: RejectionOutcome | None
     closedOutcome: ClosedOutcome | None
 

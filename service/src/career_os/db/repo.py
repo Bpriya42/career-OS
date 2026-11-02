@@ -1,1 +1,510 @@
-"""Repository (data access) interface (plan §19)."""
+"""The only module that writes SQL (plan §19). Every method opens its own short connection (§8)."""
+
+import json
+import sqlite3
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from career_os.db.connection import connect, transaction
+from career_os.domain.dedupe import company_key, dup_key, norm_url
+from career_os.domain.models import (
+    ArtifactOut,
+    Contact,
+    ContactIn,
+    ContactPatch,
+    Job,
+    JobDraft,
+    JobPatch,
+    JobSummary,
+    RunOut,
+    StageEvent,
+)
+from career_os.rules import Rules
+
+
+class ConcurrentChange(Exception):
+    """The job changed between the read and the write; the API turns this into 409."""
+
+
+# API field → jobs column, for the fields a draft or a patch can set.
+_JOB_FIELDS = {
+    "title": "title",
+    "company": "company",
+    "location": "location",
+    "workMode": "work_mode",
+    "url": "url",
+    "jdText": "jd_text",
+    "salaryMin": "salary_min",
+    "salaryMax": "salary_max",
+    "salaryCurrency": "salary_currency",
+    "postedAt": "posted_at",
+    "postedAtDateOnly": "posted_at_date_only",
+    "signals": "signals",
+    "employmentType": "employment_type",
+    "notes": "notes",
+}
+_NOT_NULL = {"title", "company", "location", "workMode", "url", "jdText", "postedAtDateOnly"}
+_NOT_NULL |= {"signals", "employmentType", "notes"}
+_RESCREEN_ON = {"title", "jdText", "signals"}  # FR-3: editing these in Queue re-queues screening
+
+_CONTACT_FIELDS = {
+    "name": "name",
+    "title": "title",
+    "company": "company",
+    "profileUrl": "profile_url",
+    "notes": "notes",
+    "status": "status",
+}
+
+
+def _db_value(field: str, v: Any) -> Any:
+    if v is None:
+        return None
+    if field == "postedAt":
+        return (v if v.tzinfo else v.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+    if field == "postedAtDateOnly":
+        return int(v)
+    if field == "url":
+        return str(v)
+    return v
+
+
+def _json(v: str | None, default: Any) -> Any:
+    return json.loads(v) if v else default
+
+
+class Repo:
+    def __init__(self, db_path: Path, lane_labels: dict[str, str] | None = None):
+        self.db_path = db_path
+        self.lane_labels = lane_labels or {}
+
+    # ---------- jobs: reads ----------
+
+    def get_job(self, job_id: int) -> sqlite3.Row | None:
+        with connect(self.db_path) as conn:
+            return conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+
+    def get_job_model(self, job_id: int) -> Job | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute(f"{_SUMMARY_SELECT} WHERE j.id = ?", (job_id,)).fetchone()
+            if row is None:
+                return None
+            same = self._same_company_counts(conn)
+        return Job.model_validate(_job_dict(row, same, self.lane_labels))
+
+    def list_jobs(self, column: str | None = None, q: str | None = None) -> list[JobSummary]:
+        where, args = [], []
+        if column:
+            where.append("j.column_key = ?")
+            args.append(column)
+        if q:
+            where.append("(j.title LIKE ? OR j.company LIKE ? OR j.location LIKE ?)")
+            args += [f"%{q}%"] * 3
+        sql = (
+            _SUMMARY_SELECT
+            + (" WHERE " + " AND ".join(where) if where else "")
+            + " ORDER BY j.captured_at DESC"
+        )
+        with connect(self.db_path) as conn:
+            rows = conn.execute(sql, args).fetchall()
+            same = self._same_company_counts(conn)
+        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels)) for r in rows]
+
+    def find_duplicates(self, url_norm: str, key: str) -> list[JobSummary]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                f"{_SUMMARY_SELECT} WHERE (j.url_norm != '' AND j.url_norm = ?) OR j.dup_key = ?"
+                " ORDER BY j.id",
+                (url_norm, key),
+            ).fetchall()
+            same = self._same_company_counts(conn)
+        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels)) for r in rows]
+
+    @staticmethod
+    def _same_company_counts(conn: sqlite3.Connection) -> Counter[str]:
+        """Open cards per normalised company, for "Also at {company}: N cards" (D12)."""
+        return Counter(
+            company_key(r["company"])
+            for r in conn.execute("SELECT company FROM jobs WHERE closed_outcome IS NULL")
+        )
+
+    def stage_events(self, job_id: int) -> list[StageEvent]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute("SELECT * FROM stage_events WHERE job_id = ? ORDER BY at, id", (job_id,))
+            return [
+                StageEvent(
+                    id=r["id"],
+                    fromColumn=r["from_column"],
+                    toColumn=r["to_column"],
+                    at=r["at"],
+                    actor=r["actor"],
+                    rejectionOutcome=r["rejection_outcome"],
+                    closedOutcome=r["closed_outcome"],
+                    reason=r["reason"],
+                    note=r["note"],
+                )
+                for r in rows
+            ]
+
+    def job_artifacts(self, job_id: int) -> list[ArtifactOut]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT id, kind, version, origin, created_at FROM artifacts WHERE job_id = ? ORDER BY id",
+                (job_id,),
+            )
+            return [
+                ArtifactOut(
+                    id=r["id"],
+                    kind=r["kind"],
+                    version=r["version"],
+                    origin=r["origin"],
+                    createdAt=r["created_at"],
+                )
+                for r in rows
+            ]
+
+    def job_runs(self, job_id: int) -> list[RunOut]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT id, kind, step, status, error, started_at, finished_at FROM pipeline_runs"
+                " WHERE job_id = ? ORDER BY id",
+                (job_id,),
+            )
+            return [
+                RunOut(
+                    id=r["id"],
+                    kind=r["kind"],
+                    step=r["step"],
+                    status=r["status"],
+                    error=r["error"],
+                    startedAt=r["started_at"],
+                    finishedAt=r["finished_at"],
+                )
+                for r in rows
+            ]
+
+    def has_ready_resume(self, job_id: int) -> bool:
+        """`removed → to_apply` needs a resume whose last generation run succeeded (§7.8)."""
+        with connect(self.db_path) as conn:
+            run = conn.execute(
+                "SELECT status FROM pipeline_runs WHERE job_id = ? AND kind = 'generation'"
+                " ORDER BY id DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            pdf = conn.execute(
+                "SELECT 1 FROM artifacts WHERE job_id = ? AND kind = 'pdf' LIMIT 1", (job_id,)
+            ).fetchone()
+        return run is not None and run["status"] == "succeeded" and pdf is not None
+
+    def next_job_id(self, status: str) -> int | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT id FROM jobs WHERE processing_status = ? ORDER BY captured_at, id LIMIT 1", (status,)
+            ).fetchone()
+        return row["id"] if row else None
+
+    # ---------- jobs: writes ----------
+
+    def insert_job(self, draft: JobDraft, at: str) -> int:
+        values = {col: _db_value(f, getattr(draft, f)) for f, col in _JOB_FIELDS.items() if f != "notes"}
+        values["url"] = values["url"] or ""
+        values |= {
+            "url_norm": norm_url(values["url"]),
+            "dup_key": dup_key(draft.company, draft.title, draft.location),
+            "source": draft.source,
+            "captured_at": at,
+            "updated_at": at,
+        }
+        cols = ", ".join(values)
+        marks = ", ".join("?" for _ in values)
+        with connect(self.db_path) as conn, transaction(conn):
+            job_id = conn.execute(
+                f"INSERT INTO jobs ({cols}) VALUES ({marks})", tuple(values.values())
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                " VALUES (?, NULL, 'queue', ?, 'user', 'captured')",
+                (job_id, at),
+            )
+        assert job_id is not None
+        return job_id
+
+    def update_job_fields(self, job_id: int, patch: JobPatch, at: str) -> None:
+        data = patch.model_dump(exclude_unset=True)
+        sets = {
+            _JOB_FIELDS[f]: _db_value(f, v) for f, v in data.items() if not (v is None and f in _NOT_NULL)
+        }
+        if "url" in data:
+            sets["url"] = sets.get("url") or ""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if cur is None:
+                raise ConcurrentChange(f"job {job_id} no longer exists")
+            changed = {
+                f for f in data if _JOB_FIELDS[f] in sets and cur[_JOB_FIELDS[f]] != sets[_JOB_FIELDS[f]]
+            }
+            if not sets:
+                return
+            merged = {k: sets.get(k, cur[k]) for k in ("company", "title", "location", "url")}
+            sets |= {
+                "url_norm": norm_url(merged["url"]),
+                "dup_key": dup_key(merged["company"], merged["title"], merged["location"]),
+                "updated_at": at,
+            }
+            if cur["column_key"] == "queue" and changed & _RESCREEN_ON:
+                sets |= {
+                    "processing_status": "awaiting_screening",
+                    "status_detail": None,
+                    "review_reasons": None,
+                }
+            cols = ", ".join(f"{k} = ?" for k in sets)
+            conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
+
+    def move_job(
+        self,
+        job_id: int,
+        src: str,
+        dst: str,
+        *,
+        actor: str,
+        rejection_outcome: str | None,
+        note: str | None,
+        at: str,
+        reason: str | None = None,
+    ) -> None:
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute("SELECT column_key FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if cur is None or cur["column_key"] != src:
+                raise ConcurrentChange(f"job {job_id} is no longer in {src}")  # API turns this into 409
+            sets: dict[str, Any] = {"column_key": dst, "updated_at": at}
+            if dst == "rejected":
+                sets |= {"rejection_outcome": rejection_outcome, "rejected_from": src}
+            elif src == "rejected":  # reopen: history keeps the event
+                sets |= {"rejection_outcome": None, "rejected_from": None}
+            if dst != "queue":
+                sets["processing_status"] = "none" if dst != "to_apply" else "ready"
+            else:  # re-screen / re-run (§7.8, FR-18)
+                sets |= {
+                    "processing_status": "awaiting_screening",
+                    "status_detail": None,
+                    "review_reasons": None,
+                }
+            if dst == "removed":
+                sets |= {"removal_reason": reason, "removal_detail": note}
+            cols = ", ".join(f"{k} = ?" for k in sets)
+            conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
+            conn.execute(
+                "INSERT INTO stage_events"
+                " (job_id, from_column, to_column, at, actor, rejection_outcome, reason, note)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (job_id, src, dst, at, actor, rejection_outcome, reason, note),
+            )
+
+    def close_job(self, job_id: int, src: str, outcome: str, note: str | None, at: str) -> None:
+        """D9: the card keeps its column and leaves the board for the Archive drawer."""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute(
+                "SELECT column_key, closed_outcome FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if cur is None or cur["column_key"] != src or cur["closed_outcome"] is not None:
+                raise ConcurrentChange(f"job {job_id} is no longer open in {src}")
+            conn.execute(
+                "UPDATE jobs SET closed_outcome = ?, closed_at = ?, processing_status = 'none',"
+                " updated_at = ? WHERE id = ?",
+                (outcome, at, at, job_id),
+            )
+            conn.execute(
+                "INSERT INTO stage_events"
+                " (job_id, from_column, to_column, at, actor, closed_outcome, reason, note)"
+                " VALUES (?, ?, ?, ?, 'user', ?, 'closed', ?)",
+                (job_id, src, src, at, outcome, note),
+            )
+
+    def set_status(self, job_id: int, status: str, detail: str | None = None) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE jobs SET processing_status = ?, status_detail = ?, updated_at = ? WHERE id = ?",
+                (status, detail, datetime.now(UTC).isoformat(), job_id),
+            )
+
+    # ---------- start-up ----------
+
+    def fail_orphaned_runs(self) -> None:
+        """Runs left 'running' by a crash become failed; their jobs become *_failed (§9.6)."""
+        now = datetime.now(UTC).isoformat()
+        with connect(self.db_path) as conn, transaction(conn):
+            conn.execute(
+                "UPDATE pipeline_runs SET status = 'failed', error = 'service restarted', finished_at = ?"
+                " WHERE status = 'running'",
+                (now,),
+            )
+            for status, failed in (("screening", "screening_failed"), ("generating", "generation_failed")):
+                conn.execute(
+                    "UPDATE jobs SET processing_status = ?, status_detail = 'service restarted',"
+                    " updated_at = ? WHERE processing_status = ?",
+                    (failed, now, status),
+                )
+
+    # ---------- settings ----------
+
+    def settings(self) -> dict[str, str]:
+        with connect(self.db_path) as conn:
+            return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
+
+    def ensure_default_settings(self, rules: Rules) -> None:
+        s = rules.scoring
+        defaults = {
+            "fit.passCutoff": s.routing.passCutoff,
+            "fit.reviewBandFloor": s.routing.reviewBandFloor,
+            "resume.sendThreshold": s.resume.sendThreshold,
+            "spend.monthlyCapUsd": 40,
+            "provider.screening": "anthropic",
+            "provider.generation": "anthropic",
+            "model.screening": "claude-haiku-5-5",
+            "model.generation": "claude-opus-5-5",
+            "effort.screening": "low",
+            "effort.generation": "high",
+            "verdict.freshPostingHours": s.verdict.freshPostingHours,
+        }
+        with connect(self.db_path) as conn, transaction(conn):
+            conn.executemany(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+                [(k, str(v)) for k, v in defaults.items()],
+            )
+
+    # ---------- contacts (FR-7, FR-8) ----------
+
+    def list_contacts(self, company: str | None = None) -> list[Contact]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute("SELECT * FROM contacts ORDER BY name, id").fetchall()
+        out = [_contact(r) for r in rows]
+        if company:
+            out = [c for c in out if company_key(c.company) == company_key(company)]
+        return out
+
+    def get_contact(self, contact_id: int) -> Contact | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+        return _contact(row) if row else None
+
+    def insert_contact(self, c: ContactIn, at: str) -> int:
+        values = {col: getattr(c, f) for f, col in _CONTACT_FIELDS.items()} | {
+            "created_at": at,
+            "updated_at": at,
+        }
+        cols = ", ".join(values)
+        marks = ", ".join("?" for _ in values)
+        with connect(self.db_path) as conn:
+            cid = conn.execute(
+                f"INSERT INTO contacts ({cols}) VALUES ({marks})", tuple(values.values())
+            ).lastrowid
+        assert cid is not None
+        return cid
+
+    def update_contact(self, contact_id: int, patch: ContactPatch, at: str) -> None:
+        sets = {
+            _CONTACT_FIELDS[f]: v for f, v in patch.model_dump(exclude_unset=True).items() if v is not None
+        }
+        sets["updated_at"] = at
+        cols = ", ".join(f"{k} = ?" for k in sets)
+        with connect(self.db_path) as conn:
+            conn.execute(f"UPDATE contacts SET {cols} WHERE id = ?", (*sets.values(), contact_id))
+
+    def delete_contact(self, contact_id: int) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+
+    def link_contact(self, job_id: int, contact_id: int) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO job_contacts (job_id, contact_id) VALUES (?, ?)", (job_id, contact_id)
+            )
+
+    def unlink_contact(self, job_id: int, contact_id: int) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("DELETE FROM job_contacts WHERE job_id = ? AND contact_id = ?", (job_id, contact_id))
+
+    def contacts_for_job(self, job_id: int) -> list[Contact]:
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT c.* FROM contacts c JOIN job_contacts jc ON jc.contact_id = c.id"
+                " WHERE jc.job_id = ? ORDER BY c.name, c.id",
+                (job_id,),
+            ).fetchall()
+        return [_contact(r) for r in rows]
+
+    def contact_statuses_for(self, job_id: int) -> list[str]:
+        """Linked contacts plus contacts whose company matches the job's (§9.5)."""
+        job = self.get_job(job_id)
+        if job is None:
+            return []
+        linked = {c.id: c.status for c in self.contacts_for_job(job_id)}
+        same = {c.id: c.status for c in self.list_contacts(job["company"])}
+        return list((same | linked).values())
+
+
+_SUMMARY_SELECT = (
+    "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count FROM jobs j"
+)
+
+
+def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str, str]) -> dict[str, Any]:
+    return {
+        "id": r["id"],
+        "title": r["title"],
+        "company": r["company"],
+        "location": r["location"],
+        "workMode": r["work_mode"],
+        "column": r["column_key"],
+        "processingStatus": r["processing_status"],
+        "statusDetail": r["status_detail"],
+        "reviewReasons": _json(r["review_reasons"], []),
+        "fitTotal": r["fit_total"],
+        "likelihoodBand": r["likelihood_band"],
+        "verdict": r["verdict"],
+        "referralFirst": bool(r["referral_first"]),
+        "firstMove": _json(r["first_move"], None),
+        "resumeScore": r["resume_score"],
+        "truthfulness": r["truthfulness"],
+        "softFlags": _json(r["soft_flags"], []),
+        "postedAt": r["posted_at"],
+        "capturedAt": r["captured_at"],
+        "contactCount": r["contact_count"],
+        "laneLabel": lane_labels.get(r["lane_primary"] or ""),
+        "sameCompanyCount": max(same_company[company_key(r["company"])] - 1, 0),
+        "rejectionOutcome": r["rejection_outcome"],
+        "closedOutcome": r["closed_outcome"],
+        "url": r["url"],
+        "jdText": r["jd_text"],
+        "salaryMin": r["salary_min"],
+        "salaryMax": r["salary_max"],
+        "salaryCurrency": r["salary_currency"],
+        "postedAtDateOnly": bool(r["posted_at_date_only"]),
+        "signals": r["signals"],
+        "source": r["source"],
+        "employmentType": r["employment_type"],
+        "rejectedFrom": r["rejected_from"],
+        "closedAt": r["closed_at"],
+        "removalReason": r["removal_reason"],
+        "removalDetail": r["removal_detail"],
+        "gateOverride": bool(r["gate_override"]),
+        "stem": r["stem"],
+        "notes": r["notes"],
+        "updatedAt": r["updated_at"],
+    }
+
+
+def _contact(r: sqlite3.Row) -> Contact:
+    return Contact(
+        id=r["id"],
+        name=r["name"],
+        title=r["title"],
+        company=r["company"],
+        profileUrl=r["profile_url"],
+        notes=r["notes"],
+        status=r["status"],
+        createdAt=r["created_at"],
+        updatedAt=r["updated_at"],
+    )

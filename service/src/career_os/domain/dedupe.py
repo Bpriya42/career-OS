@@ -22,5 +22,10 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
+def company_key(company: str) -> str:
+    """Company match for "Also at {company}" (D12) and contacts by company (§9.5)."""
+    return _norm(company)
+
+
 def dup_key(company: str, title: str, location: str) -> str:
     return f"{_norm(company)}|{_norm(title)}|{_norm(location)}"
