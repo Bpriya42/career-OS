@@ -1880,7 +1880,8 @@ The date is the generation date in UTC, as in Prompts.html. If `data/application
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-TRACKING = re.compile(r"^(utm_|ref|trk|refId|trackingId|src)", re.IGNORECASE)
+# gh_src and lever-* are the trackers Greenhouse and Lever append to shared links (plan §7.11).
+TRACKING = re.compile(r"^(utm_|ref|trk|refId|trackingId|src|gh_src|lever-)", re.IGNORECASE)
 
 
 def norm_url(u: str | None) -> str:
@@ -1903,6 +1904,8 @@ def _norm(s: str) -> str:
 def dup_key(company: str, title: str, location: str) -> str:
     return f"{_norm(company)}|{_norm(title)}|{_norm(location)}"
 ```
+
+`gh_src` (Greenhouse) and `lever-source`/`lever-origin` (Lever) were added in Phase 1: without them the same posting shared from LinkedIn or a newsletter was not detected as a duplicate. `gh_jid` is **not** tracking: company career pages that embed Greenhouse use it to identify the job.
 
 ---
 
