@@ -1,5 +1,64 @@
-"""Settings and spend (plan §9.4). Phase 2+."""
+"""Settings and spend (plan §9.4). Provider/model per step can be switched here (D21, §10.1a)."""
 
-from fastapi import APIRouter
+import logging
+import os
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from career_os.domain.settings import EDITABLE, models_by_provider, validate_settings
 
 router = APIRouter(tags=["settings"])
+log = logging.getLogger("career_os.api")
+
+
+class Spend(BaseModel):
+    monthUsd: float
+    capUsd: float
+    calls: int
+
+
+class SettingsOut(BaseModel):
+    values: dict[str, str]
+    models: dict[str, list[str]]  # priced model IDs per provider (rules/pricing.json)
+    keys: dict[str, bool]  # which provider API keys are set in .env
+
+
+@router.get("/spend")
+def spend(request: Request) -> Spend:
+    repo = request.app.state.repo
+    usd, calls = repo.month_spend()
+    return Spend(monthUsd=round(usd, 4), capUsd=float(repo.settings()["spend.monthlyCapUsd"]), calls=calls)
+
+
+def _out(request: Request) -> SettingsOut:
+    s = request.app.state.repo.settings()
+    return SettingsOut(
+        values={k: s[k] for k in EDITABLE},
+        models=models_by_provider(list(request.app.state.rules.pricing.models)),
+        keys={
+            "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
+            "openai": bool(os.environ.get("OPENAI_API_KEY")),
+        },
+    )
+
+
+@router.get("/settings")
+def get_settings(request: Request) -> SettingsOut:
+    return _out(request)
+
+
+@router.patch("/settings", responses={422: {"description": "invalid value; nothing was saved"}})
+def patch_settings(body: dict[str, str | int | float], request: Request) -> SettingsOut:
+    """Any subset of the editable keys. The merged result is validated as a whole, then saved at once."""
+    repo = request.app.state.repo
+    unknown = sorted(set(body) - set(EDITABLE))
+    if unknown:
+        raise HTTPException(422, f"unknown setting: {', '.join(unknown)}")
+    changes = {k: str(v).strip() for k, v in body.items()}
+    errors = validate_settings(repo.settings() | changes, list(request.app.state.rules.pricing.models))
+    if errors:
+        raise HTTPException(422, "; ".join(errors))
+    repo.update_settings(changes)
+    log.info("settings changed: %s", ", ".join(sorted(changes)))
+    return _out(request)

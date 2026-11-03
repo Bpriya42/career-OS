@@ -1,1 +1,103 @@
-"""Structured-output schemas (plan §10)."""
+"""Structured-output schemas (plan §10.4). No length/range constraints: counts are checked in code."""
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+LocationCategory = Literal[
+    "us_onsite",
+    "us_hybrid",
+    "us_remote",
+    "remote_includes_us",
+    "us_state_restricted",
+    "silent",
+    "us_listed_conflicting_signals",
+    "multi_country_unclear",
+    "outside_us",
+    "remote_non_us_only",
+]
+WorkAuthCategory = Literal[
+    "silent",
+    "authorized_to_work_only",
+    "sponsorship_available",
+    "no_h1b_sponsorship",
+    "sponsorship_case_by_case",
+    "no_sponsorship_this_role",
+    "no_sponsorship_now_or_future",
+    "us_citizenship_required",
+    "security_clearance_required",
+    "itar_us_person_required",
+    "green_card_required",
+]
+
+
+class LocationReading(BaseModel):
+    category: LocationCategory
+    evidenceLine: str | None = Field(
+        description="Exact JD line, verbatim. Null only when category is silent."
+    )
+
+
+class WorkAuthReading(BaseModel):
+    category: WorkAuthCategory = Field(description="If lines conflict, the strictest category.")
+    evidenceLine: str | None = Field(
+        description="Exact JD line, verbatim. Null only when category is silent."
+    )
+
+
+class ExperienceReading(BaseModel):
+    minYears: int | None = Field(description="Low end of the required range; null if no number is given")
+    isHardMinimum: bool = Field(description="True if required; false if preferred/ideally/nice to have")
+    includesInternships: bool
+    alternativeMet: bool = Field(
+        description="JD offers an alternative path (e.g. 'or MS + 2 years', 'or equivalent') "
+        "that the candidate meets per the ground-truth files"
+    )
+    ambiguous: bool = Field(description="True when the JD asks for experience without a number")
+    evidenceLine: str | None
+
+
+class ModelSoftFlag(BaseModel):
+    kind: Literal["single_person_ai_team", "research_only"]
+    detail: str
+
+
+class MustHave(BaseModel):
+    requirement: str
+    label: Literal["Direct", "Transferable", "Unknown", "Missing"]
+    provingQuote: str | None = Field(description="Verbatim bullet from a <file> in the system prompt")
+    sourceFile: str | None = Field(description="The path attribute of that <file>")
+    gapNote: str
+
+
+class Justifications(BaseModel):
+    capability: str
+    responsibilities: str
+    titleLane: str
+    seniorityYoe: str
+    logistics: str
+    domainDepth: str
+
+
+class FitBuckets(BaseModel):
+    responsibilities: Literal[
+        "building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"
+    ]
+    titleLane: Literal["exact_target_role", "adjacent_engineering", "generic_engineering", "other"]
+    seniorityYoe: Literal["new_grad_0_2", "yoe_1_3", "yoe_2_4", "yoe_3_5"]
+    location: Literal["remote_us_or_target_metro", "hybrid_us", "onsite_us"]
+    salary: Literal["at_or_above_target", "between_floor_and_target", "unlisted", "below_floor"]
+    sponsorship: Literal["available_or_routine", "unstated"]
+    aiSignals: list[str] = Field(description="Named tools/models/systems in the JD, not the word AI")
+    justifications: Justifications
+
+
+class ScreeningResult(BaseModel):
+    location: LocationReading
+    experience: ExperienceReading
+    workAuthorization: WorkAuthReading
+    statedStartDate: date | None = Field(description="Start date the JD requires, if stated")
+    softFlags: list[ModelSoftFlag]
+    mustHaves: list[MustHave]
+    fit: FitBuckets

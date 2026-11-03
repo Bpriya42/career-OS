@@ -308,6 +308,121 @@
         "title": "FirstMove",
         "type": "object"
       },
+      "FitBreakdownOut": {
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/FitCriterionOut"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "criteria"
+        ],
+        "title": "FitBreakdownOut",
+        "type": "object"
+      },
+      "FitCriterionOut": {
+        "properties": {
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "points",
+          "max",
+          "justification"
+        ],
+        "title": "FitCriterionOut",
+        "type": "object"
+      },
+      "GateOut": {
+        "description": "One gate as screening decided it (plan §6.2); `evidenceLine` is the verified JD line.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "decidedBy": {
+            "enum": [
+              "code",
+              "model"
+            ],
+            "title": "Decidedby",
+            "type": "string"
+          },
+          "evidenceLine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidenceline"
+          },
+          "gate": {
+            "enum": [
+              "location",
+              "seniority_title",
+              "experience_required",
+              "work_authorization"
+            ],
+            "title": "Gate",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "unclear"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "gate",
+          "outcome",
+          "category",
+          "evidenceLine",
+          "decidedBy",
+          "note"
+        ],
+        "title": "GateOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -335,6 +450,10 @@
             "title": "Ok",
             "type": "boolean"
           },
+          "openaiKey": {
+            "title": "Openaikey",
+            "type": "boolean"
+          },
           "profile": {
             "title": "Profile",
             "type": "string"
@@ -349,6 +468,7 @@
           "profile",
           "latex",
           "apiKey",
+          "openaiKey",
           "rules"
         ],
         "title": "Health",
@@ -425,6 +545,16 @@
               }
             ]
           },
+          "fitBreakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FitBreakdownOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "fitTotal": {
             "anyOf": [
               {
@@ -439,6 +569,13 @@
           "gateOverride": {
             "title": "Gateoverride",
             "type": "boolean"
+          },
+          "gateResults": {
+            "items": {
+              "$ref": "#/components/schemas/GateOut"
+            },
+            "title": "Gateresults",
+            "type": "array"
           },
           "id": {
             "title": "Id",
@@ -458,6 +595,17 @@
               }
             ],
             "title": "Lanelabel"
+          },
+          "laneSecondaryLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lanesecondarylabel"
           },
           "likelihoodBand": {
             "anyOf": [
@@ -752,6 +900,8 @@
           "sameCompanyCount",
           "rejectionOutcome",
           "closedOutcome",
+          "removalReason",
+          "removalDetail",
           "url",
           "jdText",
           "salaryMin",
@@ -763,9 +913,10 @@
           "employmentType",
           "rejectedFrom",
           "closedAt",
-          "removalReason",
-          "removalDetail",
           "gateOverride",
+          "laneSecondaryLabel",
+          "gateResults",
+          "fitBreakdown",
           "stem",
           "notes",
           "updatedAt"
@@ -1305,6 +1456,28 @@
             ],
             "title": "Rejectionoutcome"
           },
+          "removalDetail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removaldetail"
+          },
+          "removalReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removalreason"
+          },
           "resumeScore": {
             "anyOf": [
               {
@@ -1412,7 +1585,9 @@
           "laneLabel",
           "sameCompanyCount",
           "rejectionOutcome",
-          "closedOutcome"
+          "closedOutcome",
+          "removalReason",
+          "removalDetail"
         ],
         "title": "JobSummary",
         "type": "object"
@@ -1652,6 +1827,23 @@
         "title": "MoveBody",
         "type": "object"
       },
+      "NoteBody": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "title": "NoteBody",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "error": {
@@ -1718,6 +1910,41 @@
         "title": "RunOut",
         "type": "object"
       },
+      "SettingsOut": {
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Keys",
+            "type": "object"
+          },
+          "models": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values",
+          "models",
+          "keys"
+        ],
+        "title": "SettingsOut",
+        "type": "object"
+      },
       "SoftFlagOut": {
         "properties": {
           "detail": {
@@ -1734,6 +1961,29 @@
           "detail"
         ],
         "title": "SoftFlagOut",
+        "type": "object"
+      },
+      "Spend": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "capUsd": {
+            "title": "Capusd",
+            "type": "number"
+          },
+          "monthUsd": {
+            "title": "Monthusd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "monthUsd",
+          "capUsd",
+          "calls"
+        ],
+        "title": "Spend",
         "type": "object"
       },
       "StageEvent": {
@@ -2394,6 +2644,62 @@
         ]
       }
     },
+    "/jobs/{job_id}/approve": {
+      "post": {
+        "description": "FR-18a: needs_review (any reason) → awaiting_generation.",
+        "operationId": "approve_jobs__job_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the job is no longer awaiting review"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/jobs/{job_id}/contacts": {
       "post": {
         "operationId": "link_contact_jobs__job_id__contacts_post",
@@ -2582,6 +2888,250 @@
         ]
       }
     },
+    "/jobs/{job_id}/override": {
+      "post": {
+        "description": "Generate anyway (D17): only for Removed cards with reason `gate_failed`.",
+        "operationId": "override_jobs__job_id__override_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the card moved since it was read"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Override",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/remove": {
+      "post": {
+        "description": "A card waiting for review → Removed (`manual_borderline`); any other removable card → `manual`.",
+        "operationId": "remove_jobs__job_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the card moved since it was read"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/rescreen": {
+      "post": {
+        "description": "FR-18: Removed → Queue, awaiting_screening.",
+        "operationId": "rescreen_jobs__job_id__rescreen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the card moved since it was read"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rescreen",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/retry": {
+      "post": {
+        "description": "From screening_failed / generation_failed / spend_cap_reached / needs_attention.",
+        "operationId": "retry_jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the job changed since it was read"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/meta": {
       "get": {
         "operationId": "meta_meta_get",
@@ -2622,6 +3172,151 @@
         "summary": "Meta",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "get_settings_settings_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Any subset of the editable keys. The merged result is validated as a whole, then saved at once.",
+        "operationId": "patch_settings_settings_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                },
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "invalid value; nothing was saved"
+          }
+        },
+        "summary": "Patch Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/spend": {
+      "get": {
+        "operationId": "spend_spend_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Spend"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Spend",
+        "tags": [
+          "settings"
         ]
       }
     }

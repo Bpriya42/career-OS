@@ -1059,11 +1059,16 @@ Prices per million tokens (cached 2026-10-06; confirm against the Anthropic pric
 {
   "models": {
     "claude-haiku-5-5": { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
-    "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 }
+    "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 },
+    "gpt-6-luna":       { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
+    "gpt-6.1-terra":    { "input": 1.00, "output": 5.00, "cacheRead": 0.05, "cacheWrite5m": 1.25 },
+    "gpt-6.1-sol":      { "input": 2.00, "output": 10.00, "cacheRead": 0.10, "cacheWrite5m": 2.50 }
   },
-  "webSearchPer1000": { "anthropic": 10.00, "openai": 0.00 }
+  "webSearchPer1000": { "anthropic": 10.00, "openai": 10.00 }
 }
 ```
+
+OpenAI prices added 2026-11-03 from developers.openai.com/api/docs/pricing (Standard tier, prompts under 272K tokens). For OpenAI, `cacheWrite5m` holds the "30m write" price (1.25× input); `input_tokens` in OpenAI usage includes cache reads and writes, which the provider subtracts before pricing.
 
 Haiku cache prices are derived with the standard 0.1× / 1.25× multipliers. Verify; if the page differs, change the JSON only. When switching a step to OpenAI (D21), add that model's prices here and replace the `openai` web-search price with the current figure; the client refuses to run a model with no price.
 
@@ -2652,6 +2657,8 @@ Settings (in the `settings` table, editable on the Settings page):
 | `model.generation` | `claude-opus-5-5` | any model ID of the chosen provider |
 | `effort.screening` / `effort.generation` | `low` / `high` | `low`, `medium`, `high` (mapped per provider) |
 
+**Brought forward from Phase 5.2 (user request, 2026-11-03):** `GET /settings` returns the editable values, the priced model IDs per provider and which keys are set; `PATCH /settings` validates the merged result (`domain/settings.py`) and saves it at once. The extension Options page has a **Models** section: provider, model (only priced models) and effort per step, plus "Use Anthropic / OpenAI for everything". Switching takes effect on the next model call; failed jobs re-run with Retry.
+
 Switching a step to OpenAI requires setting its model ID too; `PATCH /settings` rejects `provider.* = openai` while the matching `model.*` still names a Claude model, and vice versa (prefix check: `claude-` ↔ anything else). No OpenAI model ID is defaulted in this plan: pick a current one from OpenAI's model list when switching, and add its prices to `rules/pricing.json`.
 
 `.env` gains `OPENAI_API_KEY=` (empty unless used). `pyproject.toml` gains the `openai` package (ADR 0012). `/health` reports which keys are present.
@@ -2999,6 +3006,22 @@ def run_screening(cfg, rules, repo, job_id: int) -> None:
 
 `inputs_from` builds `FitInputs` from the buckets, overriding `salary` with code when the job has structured salary (compare `salaryMax or salaryMin` with `salaryTargetUsd` / `salaryFloorUsd`). `repo.apply_screening` writes everything in one transaction: lane, `gate_results`, `soft_flags`, fit, `review_reasons`, column/status per the route, and a `stage_events` row (actor `system`) when the route is Removed.
 
+**Phase 2 implementation notes** (where the code differs from the literal blocks above, and why):
+
+- `run_screening(cfg, rules, repo, job_id, llm=None)`: the optional `llm` lets tests inject a stub provider. The title-gate removal goes through `route_after_screening` like every other route, so its text is built in one place.
+- `screening_prompt(job, lane, settings, lane_label)` (§16.2) receives the `Job` API model, so it reads `job.workMode`, `job.employmentType` and `job.jdText` (camelCase); `lane_label` is a lookup built from `rules/lanes.json`. `fmt_salary` prints "Not listed", one amount, or a range with the currency.
+- Empty JD (§6.2.2): code forces the three model gates to `silent` whatever the model returned, and adds the informational flag `no_jd_text` ("No JD text — screened on title only").
+- `repo.apply_screening(...)` returns `False` and writes nothing when the job left `screening` while the call ran (the user edited the JD, which re-queues it, or moved the card). A stale result never overwrites the user's change.
+- `needs_review` sets `status_detail` from `domain.routing.describe_review` ("borderline 55", "work authorization unclear: <line>", "salary below floor: <detail>").
+- Retry of a failed screening starts a new run; the one-call screening has no earlier step outputs worth carrying over. Generation (Phase 3) will carry outputs forward.
+- The worker dispatches the screening lane only. Jobs routed to generation wait in `awaiting_generation` until Phase 3 adds `run_generation` to `worker/loop.py`.
+- Errors: `llm/client.py` defines `LlmError` (carries `usage` when tokens were spent, so refused and truncated calls are still billed) with subclasses `ModelRefused`, `ApiKeyMissing` ("API key not set") and `ProviderUnavailable` ("Anthropic error 529: overloaded", built from the error *type* only, since the body can echo the request). The façade prefixes the purpose ("screening: model declined (…)", "screening: response did not match schema") except for the last two, which are already full sentences (§20). `run_guarded` treats every `LlmError` like `ModelRefused`, and reports a Pydantic `ValidationError` by error count only, because its message echoes the data (profile values or model output).
+- A rejected request (400/404/413/422) shows the API's own message after the type ("Anthropic error 400: invalid request — <message>", max 300 characters); it names the parameter or model, never the prompt. Server errors show the type only.
+- `run_screening` claims the job with a conditional update (`awaiting_screening → screening`) and returns if the claim fails, so two service copies never screen one job. `career-os` refuses to start when the port is taken, before `create_app` (whose start-up would fail the running copy's runs).
+- The façade checks the model's price before calling, not after: the plan's `record` raised only once the call had been paid for.
+- `research` is not on the providers or the façade yet; it arrives with the research step in Phase 3.
+- API additions: `Job.gateResults`, `Job.fitBreakdown`, `Job.laneSecondaryLabel`; `removalReason`/`removalDetail` moved to `JobSummary` so Removed cards show the reason; `POST /jobs/{id}/approve|remove|override|retry|rescreen` and `GET /spend` as in §9.4.
+
 `ScreeningResult` (`llm/schemas.py`, literal):
 
 ```python
@@ -3264,7 +3287,8 @@ import re
 import unicodedata
 
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"})
-_NUM = re.compile(r"~?\d[\d,.]*\s*%?")
+# A number must end in a digit, so sentence punctuation after it ("by 40." / "in 2024,") is not part of it.
+_NUM = re.compile(r"~?\d(?:[\d,.]*\d)?\s*%?")
 
 
 def normalise(s: str) -> str:
@@ -3289,6 +3313,8 @@ def numbers_preserved(resume_text: str, source_quote: str) -> list[str]:
     src = {n.replace(" ", "") for n in _NUM.findall(source_quote)}
     return [n for n in (x.replace(" ", "") for x in _NUM.findall(resume_text)) if n not in src]
 ```
+
+Phase 2 change: the original `_NUM` (`~?\d[\d,.]*\s*%?`) swallowed trailing sentence punctuation, so "in 2024," read as `2024,` and failed against a source line with "2024 ". Numbers now must end in a digit.
 
 `files` contains only the fact sources loaded in this run (Master + matched lane files). Effects:
 - Evidence map / keyword map: a `Direct` or `Transferable` label whose quote fails → relabelled `Unknown` with gap note "quote not found in ground truth"; a COVERED keyword that fails → MISSING.
@@ -4208,7 +4234,7 @@ What the user sees on a card, why, and what to do. `status_detail` strings are e
 | Status / message | Cause | User action |
 |---|---|---|
 | `awaiting_screening` | new or edited job | wait (≤ ~1 min) |
-| `screening_failed` · "API key not set" | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` missing for the configured provider | set it in `.env`, restart, Retry |
+| `screening_failed` · "API key not set (ANTHROPIC_API_KEY)" or "… (OPENAI_API_KEY)" | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` missing for the configured provider | set it in `.env`, restart, Retry |
 | `screening_failed` · "Anthropic error 529: overloaded" (or any API error after retries) | provider outage / rate limit | Retry later |
 | `screening_failed` · "screening: response did not match schema" | model output invalid | Retry; if repeated, check the prompt/schema |
 | `needs_review` · "borderline 55" | fit 50–59 | Approve or Remove |

@@ -21,6 +21,7 @@ class Config:
     token: str
     latex_bin: str | None
     api_key_set: bool
+    openai_key_set: bool = False
 
 
 def load_config() -> Config:
@@ -46,4 +47,5 @@ def load_config() -> Config:
         token=token,
         latex_bin=latex,
         api_key_set=bool(os.environ.get("ANTHROPIC_API_KEY")),
+        openai_key_set=bool(os.environ.get("OPENAI_API_KEY")),
     )

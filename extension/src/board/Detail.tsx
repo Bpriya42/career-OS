@@ -1,14 +1,14 @@
-// Job detail (FR-10): Overview, History and Contacts now; Screening, Kit and Resume arrive in later phases.
+// Job detail (FR-10): Overview, Screening, History and Contacts now; Kit and Resume arrive in later phases.
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
 import { fromLocalInput, toLocalInput } from "../popup/logic";
 import type { Contact, ContactIn, ContactList, ContactStatus, JobDetail, JobOut, JobPatch, Meta, WorkMode } from "../types";
+import { ACTION_LABEL, actionsFor, fitBand, flagLabel, runAction, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
 type Tab = (typeof TABS)[number];
 const LATER: Partial<Record<Tab, string>> = {
-  Screening: "Not yet — gates, flags and the fit breakdown arrive with auto-screening (Phase 2).",
   Kit: "Not yet — the application kit arrives with generation (Phase 3).",
   Resume: "Not yet — the resume preview and editor arrive with generation (Phases 3–4).",
 };
@@ -45,6 +45,7 @@ export function Detail(props: { id: number; meta: Meta; onClose: () => void; onC
         </nav>
         {error && <div className="notice error">{error}</div>}
         {data && tab === "Overview" && <Overview data={data} meta={props.meta} onSaved={reload} />}
+        {data && tab === "Screening" && <Screening data={data} meta={props.meta} onChanged={reload} />}
         {data && tab === "History" && <History data={data} meta={props.meta} />}
         {data && tab === "Contacts" && <Contacts data={data} onChanged={reload} />}
         {LATER[tab] && <p className="muted">{LATER[tab]}</p>}
@@ -153,6 +154,140 @@ function Overview({ data, meta, onSaved }: { data: JobDetail; meta: Meta; onSave
           </a>
         )}
       </div>
+    </div>
+  );
+}
+
+const GATE_LABEL: Record<string, string> = {
+  seniority_title: "Seniority title",
+  location: "Location",
+  experience_required: "Experience required",
+  work_authorization: "Work authorization",
+};
+
+function Screening({ data, meta, onChanged }: { data: JobDetail; meta: Meta; onChanged: () => void }) {
+  const j = data.job;
+  const [error, setError] = useState<string | null>(null);
+  const actions = actionsFor(j);
+  const detail = j.column === "removed" ? j.removalDetail : j.statusDetail;
+  const status = STATUS_LABEL[j.processingStatus];
+  const screened = j.gateResults.length > 0;
+
+  return (
+    <div className="screening">
+      <div className="row">
+        {status && <span className={`chip status-${j.processingStatus}`}>{status}</span>}
+        {j.laneLabel && (
+          <span className="chip">
+            Lane: {j.laneLabel}
+            {j.laneSecondaryLabel && ` (also ${j.laneSecondaryLabel})`}
+          </span>
+        )}
+        {j.fitTotal != null && <span className={`chip fit-${fitBand(j.fitTotal, meta)}`}>Fit {j.fitTotal}/100</span>}
+      </div>
+      {detail && <div className="notice status-detail">{detail}</div>}
+      {j.reviewReasons.length > 0 && (
+        <ul className="small">
+          {j.reviewReasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+      {actions.length > 0 && (
+        <div className="row">
+          {actions.map((a) => (
+            <button
+              key={a}
+              className={a === "remove" ? "" : "primary"}
+              onClick={async () => {
+                const err = await runAction(j.id, a);
+                setError(err);
+                if (!err) onChanged();
+              }}
+            >
+              {ACTION_LABEL[a]}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <div className="notice error">{error}</div>}
+      {!screened && <p className="muted">Not screened yet.</p>}
+
+      {screened && (
+        <>
+          <h3>Gates</h3>
+          <table className="history">
+            <thead>
+              <tr>
+                <th>Gate</th>
+                <th>Outcome</th>
+                <th>Reading</th>
+                <th>Quoted JD line</th>
+              </tr>
+            </thead>
+            <tbody>
+              {j.gateResults.map((g) => (
+                <tr key={g.gate}>
+                  <td>{GATE_LABEL[g.gate] ?? g.gate}</td>
+                  <td>
+                    <span className={`chip gate-${g.outcome}`}>{g.outcome}</span>
+                  </td>
+                  <td>
+                    {g.category.replaceAll("_", " ")} <span className="muted">({g.decidedBy})</span>
+                    {g.note && <div className="muted small">{g.note}</div>}
+                  </td>
+                  <td>{g.evidenceLine ? <q>{g.evidenceLine}</q> : <span className="muted">—</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <h3>Soft flags</h3>
+          {j.softFlags.length === 0 && <p className="muted">None.</p>}
+          <ul>
+            {j.softFlags.map((f) => (
+              <li key={f.kind}>
+                <strong>{flagLabel(f.kind)}</strong> — {f.detail}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {j.fitBreakdown && (
+        <>
+          <h3>Fit breakdown</h3>
+          <table className="history">
+            <thead>
+              <tr>
+                <th>Criterion</th>
+                <th>Points</th>
+                <th>Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {j.fitBreakdown.criteria.map((c) => (
+                <tr key={c.key}>
+                  <td>{c.label}</td>
+                  <td className="nowrap">
+                    {c.points} / {c.max}
+                  </td>
+                  <td>{c.justification}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>
+                  <strong>Total</strong>
+                </td>
+                <td>
+                  <strong>{j.fitBreakdown.total} / 100</strong>
+                </td>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+        </>
+      )}
     </div>
   );
 }
