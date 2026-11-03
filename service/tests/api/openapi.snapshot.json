@@ -981,8 +981,10 @@
               {
                 "enum": [
                   "Apply now",
-                  "Apply after resume fix",
-                  "Apply only with referral",
+                  "Apply as a stretch",
+                  "Apply after a specific fix",
+                  "Verify before applying",
+                  "Keep as backup",
                   "Skip"
                 ],
                 "type": "string"
@@ -1679,8 +1681,10 @@
               {
                 "enum": [
                   "Apply now",
-                  "Apply after resume fix",
-                  "Apply only with referral",
+                  "Apply as a stretch",
+                  "Apply after a specific fix",
+                  "Verify before applying",
+                  "Keep as backup",
                   "Skip"
                 ],
                 "type": "string"

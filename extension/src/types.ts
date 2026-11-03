@@ -20,7 +20,13 @@ export type RejectionOutcome = "rejected_direct" | "rejected_after_screen" | "re
 export type ClosedOutcome = "accepted" | "withdrew" | "closed_business_needs";
 export type Source = "linkedin" | "greenhouse" | "lever" | "ashby" | "workday" | "jsonld" | "manual" | "jobradar";
 export type WorkMode = "remote" | "hybrid" | "onsite" | "unknown";
-export type Verdict = "Apply now" | "Apply after resume fix" | "Apply only with referral" | "Skip";
+export type Verdict =
+  | "Apply now"
+  | "Apply as a stretch"
+  | "Apply after a specific fix"
+  | "Verify before applying"
+  | "Keep as backup"
+  | "Skip";
 export type ContactStatus = "not_contacted" | "messaged" | "replied" | "referral_committed";
 
 /** What capture sends (POST /jobs). Dates are ISO-8601 strings. */

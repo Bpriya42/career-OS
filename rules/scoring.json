@@ -90,13 +90,12 @@
       "bySignals": [[3, 10, "Preferred"], [2, 7, "Acceptable"], [1, 4, "Acceptable"], [0, 1, "Acceptable"]]
     }
   },
-  "likelihood": {
-    "directMustHaves": { "max": 30 },
-    "atsCoverage": { "max": 25, "bands": [[85, 25], [80, 20], [70, 18], [55, 10], [0, 3]] },
-    "seniority": { "in_band": 15, "slight_stretch": 9, "clear_stretch": 3 },
-    "warmPath": { "referral_committed": 20, "contact_replied": 14, "identified_not_contacted": 7, "nobody": 0 },
-    "competition": { "niche_under_7d": 10, "mid_or_7_21d": 6, "bigtech_or_21d_plus": 2 },
-    "bands": [[78, "High"], [55, "Medium"], [32, "Low"], [0, "Long-shot"]]
+  "outlook": {
+    "evidence": { "favorableDirectShare": 0.75, "difficultDirectShare": 0.4 },
+    "scope": { "comparable": 1, "next_step": 0, "substantial_stretch": -1, "unsupported": -2 },
+    "access": { "referral_committed": 1, "conversation_active": 1, "contact_identified": 0, "cold": 0 },
+    "competition": { "niche_under_7d": 1, "mid_or_7_21d": 0, "bigtech_or_21d_plus": -1 },
+    "bands": [[2, "favorable"], [0, "mixed"], [-99, "difficult"]]
   },
   "routing": { "passCutoff": 75, "reviewBandFloor": 55 },
   "resume": {

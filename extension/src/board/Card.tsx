@@ -52,7 +52,7 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
         )}
         {job.verdict && <span className="chip">{job.verdict}</span>}
         {job.resumeScore != null && <span className="chip">Resume {job.resumeScore}</span>}
-        {job.referralFirst && <span className="chip badge">Get referral first</span>}
+        {job.referralFirst && <span className="chip badge">Referral helpful</span>}
         {job.contactCount > 0 && <span className="chip">{job.contactCount} contact{job.contactCount > 1 ? "s" : ""}</span>}
         {job.rejectionOutcome && <span className="chip">{meta.rejectionOutcomes[job.rejectionOutcome]}</span>}
         {age && <span className={`chip${fresh ? " fresh" : ""}`}>{age.text}</span>}

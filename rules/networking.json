@@ -9,7 +9,7 @@
     { "companyType": "seed_series_a", "freshness": "any",   "move": "Build a small proof-of-work demo, then message the founder or an early engineer", "frame": "Founder" },
     { "companyType": "growth",        "freshness": "any",   "move": "Message an employee first (advice only); ask for a referral on message 2 or 3", "frame": "Referrer" },
     { "companyType": "big_tech",      "freshness": "fresh", "move": "Apply within hours and message the hiring manager", "frame": "Hiring manager" },
-    { "companyType": "big_tech",      "freshness": "old",   "move": "Do not rely on a cold apply: get a referral first", "frame": "Referrer" },
+    { "companyType": "big_tech",      "freshness": "old",   "move": "Apply, and pursue a referral in parallel (it helps, it is not required)", "frame": "Referrer" },
     { "companyType": "other",         "freshness": "fresh", "move": "Apply now, then message the hiring manager or an engineer on the team", "frame": "Hiring manager" },
     { "companyType": "other",         "freshness": "old",   "move": "Apply, and message an engineer on the team in parallel (advice first)", "frame": "Referrer" }
   ],

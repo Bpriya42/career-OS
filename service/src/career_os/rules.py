@@ -97,13 +97,23 @@ class PreferenceRules(BaseModel):
     domainDepth: DomainDepthPreference
 
 
-class LikelihoodRules(BaseModel):
-    directMustHaves: dict[str, int]
-    atsCoverage: dict[str, int | list[list[int]]]
-    seniority: dict[str, int]
-    warmPath: dict[str, int]
-    competition: dict[str, int]
-    bands: list[tuple[int, str]]
+Access = Literal["cold", "contact_identified", "conversation_active", "referral_committed"]
+Competition = Literal["niche_under_7d", "mid_or_7_21d", "bigtech_or_21d_plus"]
+
+
+class OutlookEvidence(BaseModel):
+    favorableDirectShare: float
+    difficultDirectShare: float
+
+
+class OutlookRules(BaseModel):
+    """Screening outlook: a qualitative read, never a probability and never an input to the verdict."""
+
+    evidence: OutlookEvidence
+    scope: dict[str, int]
+    access: dict[Access, int]
+    competition: dict[Competition, int]
+    bands: list[tuple[int, str]]  # (minimum signal sum, band), highest first
 
 
 class Routing(BaseModel):
@@ -149,7 +159,7 @@ class ScoringRules(BaseModel):
     policyVersion: str
     capability: CapabilityRules
     preference: PreferenceRules
-    likelihood: LikelihoodRules
+    outlook: OutlookRules
     routing: Routing
     resume: ResumeRules
     pageFit: PageFitRules
