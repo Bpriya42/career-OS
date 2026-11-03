@@ -64,17 +64,19 @@ class ModelSoftFlag(BaseModel):
 
 
 class MustHave(BaseModel):
+    """Field order is the order the model writes them: the evidence comes before the label it supports."""
+
     requirement: str = Field(
-        description="One requirement; alternatives such as 'Python or Java' are one requirement"
+        description="One requirement per JD bullet; alternatives such as 'Python or Java' are one requirement"
     )
-    importance: Literal["core", "supporting", "preferred"]
     jdQuote: str = Field(description="The JD line that states this requirement, verbatim")
-    label: Literal["Direct", "Transferable", "Unknown", "Missing"]
+    importance: Literal["core", "supporting", "preferred"]
     provingQuote: str | None = Field(description="Verbatim bullet from a <file> in the system prompt")
     sourceFile: str | None = Field(description="The path attribute of that <file>")
     gapNote: str = Field(
         description="For Transferable: the bridge (what was done, how it maps, what is left)"
     )
+    label: Literal["Direct", "Transferable", "Unknown", "Missing"]
 
 
 class Justifications(BaseModel):
@@ -88,6 +90,9 @@ class Justifications(BaseModel):
 
 
 class FitBuckets(BaseModel):
+    """Justifications first, so each bucket is chosen after its reason is written."""
+
+    justifications: Justifications
     centralWork: Literal["direct", "strong_related", "partial", "unsupported"]
     scope: Literal["comparable", "next_step", "substantial_stretch", "unsupported"]
     workLane: Literal["building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"]
@@ -96,7 +101,6 @@ class FitBuckets(BaseModel):
     salary: Literal["at_or_above_target", "between_floor_and_target", "unlisted", "below_floor"]
     sponsorship: Literal["available_or_routine", "unstated"]
     aiSignals: list[str] = Field(description="Named tools/models/systems in the JD, not the word AI")
-    justifications: Justifications
 
 
 class ScreeningResult(BaseModel):

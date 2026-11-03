@@ -91,16 +91,25 @@ Candidate work-authorisation facts (current, from the candidate): {settings.work
    - statedStartDate: only if the JD states a required start date.
    The seniority-title gate is checked separately; skip it.
 2. SOFT FLAGS: report single_person_ai_team or research_only only if the JD shows it.
-3. REQUIREMENTS (mustHaves): list the requirements the JD actually states, addressed to the applicant (company marketing sentences are never requirements).
-   - jdQuote: the JD line that states it, verbatim. A requirement without a JD line is discarded.
-   - One requirement per capability: alternatives ("Python or Java", "BS or equivalent experience") are ONE requirement. Do not split one line into keyword units and do not pad the list; a short JD has few requirements.
-   - importance:
+3. REQUIREMENTS (mustHaves): follow these steps in order, so the same JD always gives the same list.
+   a. Find the bullets addressed to the applicant: sections headed Requirements, Qualifications, Minimum / Basic qualifications, What you bring, What you'll need, Must have, and Preferred / Nice to have / Bonus / Plus. If the JD has none of these headings, use the responsibility bullets. Company marketing sentences are never requirements.
+   b. One requirement per bullet, in the JD's order. Alternatives inside a bullet ("Python or Java", "BS or equivalent experience") stay ONE requirement. Split a bullet only when it joins two unrelated skills with "and". Merge only exact repeats. Never add requirements the bullets do not state; a short JD has few requirements.
+   c. jdQuote: that bullet's line, verbatim. A requirement without a JD line is discarded.
+   d. importance:
 {importance_guide(scoring)}
-     Eligibility facts (authorisation, location, enrollment) are gates above, never requirements here.
-   - label: Direct (a specific bullet proves it), Transferable (adjacent work a reasonable reviewer accepts), Unknown (the files neither prove nor rule it out), Missing (not done and cannot honestly be claimed). Missing resume wording alone is not Missing if the fact files show the experience.
-   - provingQuote: a verbatim bullet from a <file> in the system prompt, with its sourceFile. Required for Direct and Transferable; code checks it and treats an unfound quote as unverified. For Direct, pick the bullet that names the skill itself (the tool, language or practice); a bullet that does not mention it is treated as unverified.
-   - gapNote: for Transferable, name the bridge: what the candidate did, how it maps, what is left to learn. For Missing or Unknown, the gap.
-4. BUCKETS: choose exactly one bucket for each, with a one-line justification each (justifications.requirements summarises the evidence map; justifications.logistics covers location, salary and sponsorship). Do not compute totals; the system does the arithmetic.
+      Eligibility facts (age, authorisation, location, enrollment, years of experience) are gates above, never requirements here.
+   e. label, decided from the words of the bullets, not from an overall impression:
+      - Direct: a fact-file bullet names the same technology or practice (or a standard synonym, e.g. Postgres for SQL).
+      - Transferable: a bullet shows a different tool for the same job (Vue vs React, Java vs Python, GCP vs AWS) or the same work in another setting; name the bridge in gapNote.
+      - Unknown: the files neither show it nor rule it out.
+      - Missing: the files show nothing like it and it cannot honestly be claimed.
+      Missing resume wording alone is not Missing if the fact files show the experience.
+   f. provingQuote: the verbatim bullet from a <file> in the system prompt that you based the label on, with its sourceFile. Required for Direct and Transferable; code checks it and treats an unfound quote as unverified. For Direct, the bullet must name the skill itself; one that does not is treated as unverified.
+   g. gapNote: for Transferable, the bridge: what the candidate did, how it maps, what is left to learn. For Missing or Unknown, the gap.
+4. BUCKETS: write each justification first, then choose the bucket it supports (justifications.requirements summarises the evidence map; justifications.logistics covers location, salary and sponsorship). Do not compute totals; the system does the arithmetic.
+   - Read each list top to bottom and choose the FIRST bucket whose description fits.
+   - If you are torn between two buckets, choose the lower one.
+   - Choose centralWork from your own requirement rows: it must agree with how the core rows were labelled.
 {bucket_guide(scoring)}
    salary: read the JD text as well as the Salary field above; a pay range stated anywhere in the JD counts as listed (compare its top with the candidate's floor and target).
    aiSignals: named tools, models or systems in the JD (not the word "AI").

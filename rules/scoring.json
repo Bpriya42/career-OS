@@ -28,29 +28,29 @@
         "collaboration": ["stakeholders", "cross-functional", "client", "partnered", "meetings"]
       },
       "importanceDescriptions": {
-        "core": "Central work the person must perform, e.g. building backend services, evaluating retrieval quality, operating production infrastructure.",
-        "supporting": "An implementation detail that supports the work, e.g. a named framework where a credible equivalent exists.",
-        "preferred": "A nice-to-have (preferred, bonus, plus). Recorded as a strength, never as a gap."
+        "core": "A required bullet that describes a duty of the role (what the person builds, runs or evaluates) or names the role's main programming language.",
+        "supporting": "A required bullet that names a specific tool, framework, platform or practice, or a soft skill.",
+        "preferred": "Any bullet under a Preferred / Nice to have / Bonus / Plus heading, or worded as preferred. Recorded as a strength, never as a gap."
       }
     },
     "centralWork": {
       "max": 30,
       "buckets": { "direct": 30, "strong_related": 22, "partial": 12, "unsupported": 0 },
       "descriptions": {
-        "direct": "The fact files show direct examples of the central work of this role.",
-        "strong_related": "Strong related examples and a clear learning path to the central work.",
-        "partial": "Partial overlap; the candidate would need substantial support.",
-        "unsupported": "Nothing in the fact files supports the central work."
+        "direct": "Two or more fact-file bullets show the same kind of work as the role's main duties (the same kind of system built, run or evaluated), and most core requirements are Direct.",
+        "strong_related": "Exactly one bullet shows that kind of work, or several show it in a different stack or domain; most core requirements are Direct or Transferable.",
+        "partial": "Bullets show only some of the main duties; several core requirements are Unknown or Missing.",
+        "unsupported": "No bullet shows the main duties."
       }
     },
     "scope": {
       "max": 20,
       "buckets": { "comparable": 20, "next_step": 14, "substantial_stretch": 7, "unsupported": 0 },
       "descriptions": {
-        "comparable": "The candidate has worked at comparable scope and independence.",
-        "next_step": "A plausible next step with normal support.",
-        "substantial_stretch": "A substantial stretch in scope, ownership or years.",
-        "unsupported": "Major ownership or leadership expectations the fact files do not support."
+        "comparable": "The JD asks for 0-2 years (or new grad / entry level / I) and does not ask the person to own, lead or architect a system on their own.",
+        "next_step": "The JD asks for 2-3 years, or for end-to-end ownership of a feature or service with a team around it.",
+        "substantial_stretch": "The JD asks for 3+ years, or for owning or architecting a system alone, mentoring others, or being the main expert.",
+        "unsupported": "The JD asks the person to lead people or a team, or to set technical direction for others."
       }
     }
   },
