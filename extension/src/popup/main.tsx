@@ -1,4 +1,6 @@
-// Popup page (plan §12). Placeholder until Phase 1.
+// Popup page: save the current job to Queue (plan §12.5).
 import { createRoot } from "react-dom/client";
+import "../ui.css";
+import { Popup } from "./Popup";
 
-createRoot(document.getElementById("root")!).render(<p>career-OS popup — coming in Phase 1.</p>);
+createRoot(document.getElementById("root")!).render(<Popup />);
