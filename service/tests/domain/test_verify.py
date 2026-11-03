@@ -115,3 +115,8 @@ def test_tokens_like_p95_compare_their_digits() -> None:
     src = "Cut p95 API latency from 840 ms to 310 ms."
     assert numbers_preserved("Reduced p95 latency from 840 ms to 310 ms", src) == []
     assert numbers_preserved("Reduced p99 latency from 840 ms to 300 ms", src) == ["99", "300"]
+
+
+def test_markdown_escapes_in_fact_files_do_not_hide_a_quote() -> None:
+    files = {"m.md": "* Cut manual review time by \>90% across 100% of submissions."}
+    assert verify_quote("Cut manual review time by >90% across 100% of submissions.", "m.md", files) == "m.md"

@@ -196,3 +196,17 @@ def test_direct_proof_must_mention_the_skill() -> None:
 )
 def test_shares_a_skill_term(requirement: str, proof: str, ok: bool) -> None:
     assert shares_a_skill_term(requirement, proof, CAP.requirements.skillAliases) is ok
+
+
+@pytest.mark.parametrize(
+    ("requirement", "proof"),
+    [
+        (
+            "Understanding of authentication and secure API design",
+            "Integrated Auth0 identity management and MFA",
+        ),
+        ("Collaborate with product and domain experts", "Reviewed fixes with client stakeholders weekly"),
+    ],
+)
+def test_aliases_accept_real_stand_ins(requirement: str, proof: str) -> None:
+    assert shares_a_skill_term(requirement, proof, CAP.requirements.skillAliases)

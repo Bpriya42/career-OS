@@ -21,7 +21,11 @@
         "database": ["postgres", "postgresql", "mysql", "sqlite", "supabase", "sql", "mongodb", "dynamodb"],
         "test": ["pytest", "jest", "postman", "testing"],
         "ci": ["github", "actions", "jenkins", "pipeline"],
-        "observability": ["logging", "monitoring", "dashboards", "tracing"]
+        "observability": ["logging", "monitoring", "dashboards", "tracing"],
+        "authentication": ["auth0", "mfa", "oauth", "sso", "jwt", "identity", "login"],
+        "authorization": ["auth0", "oauth", "rbac", "permissions", "identity"],
+        "collaborate": ["stakeholders", "cross-functional", "client", "partnered", "meetings"],
+        "collaboration": ["stakeholders", "cross-functional", "client", "partnered", "meetings"]
       },
       "importanceDescriptions": {
         "core": "Central work the person must perform, e.g. building backend services, evaluating retrieval quality, operating production infrastructure.",
