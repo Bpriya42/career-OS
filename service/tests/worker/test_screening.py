@@ -622,3 +622,26 @@ class repo_settings:
 def test_reasons_are_json_lists(screen, repo) -> None:
     job, _ = screen(result(25, **LOW))
     assert json.loads(repo.get_job(job.id)["review_reasons"]) == ["score_borderline:55"]
+
+
+def test_captured_job_ends_visible_without_api_key(cfg, monkeypatch) -> None:
+    """Done-when check: real app and worker loop, no API key → screening_failed with Retry, never stuck."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with TestClient(create_app(cfg, start_worker=True)) as c:
+        c.headers["Authorization"] = f"Bearer {cfg.token}"
+        job_id = c.post(
+            "/jobs",
+            json={"title": "ML Engineer", "company": "Acme Robotics", "jdText": JD, "source": "manual"},
+        ).json()["job"]["id"]
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            job = c.get(f"/jobs/{job_id}").json()["job"]
+            if job["processingStatus"] not in ("awaiting_screening", "screening"):
+                break
+            time.sleep(0.1)
+        assert (job["processingStatus"], job["statusDetail"]) == ("screening_failed", "API key not set")
+        assert c.post(f"/jobs/{job_id}/retry").json()["job"]["processingStatus"] == "awaiting_screening"

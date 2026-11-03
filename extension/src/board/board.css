@@ -48,3 +48,11 @@
   border-left: 1px solid var(--border); padding: 16px; overflow: auto; z-index: 5;
 }
 .archive-item { padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.chip.fit-pass, .chip.gate-pass { background: var(--ok-bg); color: var(--ok); }
+.chip.fit-review, .chip.gate-unclear { background: var(--warn-bg); color: var(--warn); }
+.chip.fit-low, .chip.gate-fail { background: var(--error-bg); color: var(--error); }
+.chip.flag { font-size: 11px; }
+.chip.flag-salary_below_floor { background: var(--warn-bg); color: var(--warn); }
+.status-detail { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.screening h3 { font-size: 13px; margin: 14px 0 6px; }
+.screening q { font-style: italic; }

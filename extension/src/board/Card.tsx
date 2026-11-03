@@ -1,5 +1,6 @@
 // One board card (plan §12.6). Shows what the service computed; decides nothing.
 import type { Column, JobSummary, Meta } from "../types";
+import { ACTION_LABEL, type Action, actionsFor, fitBand, flagLabel, STATUS_LABEL } from "./actions";
 
 interface Props {
   job: JobSummary;
@@ -9,17 +10,8 @@ interface Props {
   onDragEnd: () => void;
   onClose: () => void;
   onMove: (to: Column) => void;
+  onAction: (action: Action) => void;
 }
-
-const STATUS_LABEL: Record<string, string> = {
-  awaiting_screening: "awaiting screening",
-  needs_review: "needs review",
-  screening_failed: "screening failed",
-  generation_failed: "generation failed — retry",
-  awaiting_generation: "awaiting generation",
-  spend_cap_reached: "spend cap reached",
-  needs_attention: "needs attention",
-};
 
 export function postingAge(postedAt: string | null, now = Date.now()): { text: string; hours: number } | null {
   if (!postedAt) return null;
@@ -30,11 +22,13 @@ export function postingAge(postedAt: string | null, now = Date.now()): { text: s
   return { text: `Posted ${Math.floor(hours / 24)} d ago`, hours };
 }
 
-export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMove }: Props) {
+export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMove, onAction }: Props) {
   const age = postingAge(job.postedAt);
   const fresh = age && age.hours <= (meta.thresholds.freshPostingHours ?? 24);
   const status = STATUS_LABEL[job.processingStatus];
   const restore = job.column === "removed" ? meta.transitions.removed : [];
+  const actions = actionsFor(job);
+  const detail = job.column === "removed" ? job.removalDetail : job.statusDetail;
 
   return (
     <article
@@ -53,21 +47,32 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
       <div className="chips">
         {job.location && <span className="chip">{job.location}</span>}
         {status && <span className={`chip status-${job.processingStatus}`}>{status}</span>}
-        {job.fitTotal != null && <span className="chip">Fit {job.fitTotal}</span>}
+        {job.fitTotal != null && <span className={`chip fit-${fitBand(job.fitTotal, meta)}`}>Fit {job.fitTotal}</span>}
         {job.verdict && <span className="chip">{job.verdict}</span>}
         {job.resumeScore != null && <span className="chip">Resume {job.resumeScore}</span>}
         {job.referralFirst && <span className="chip badge">Get referral first</span>}
         {job.contactCount > 0 && <span className="chip">{job.contactCount} contact{job.contactCount > 1 ? "s" : ""}</span>}
         {job.rejectionOutcome && <span className="chip">{meta.rejectionOutcomes[job.rejectionOutcome]}</span>}
         {age && <span className={`chip${fresh ? " fresh" : ""}`}>{age.text}</span>}
+        {job.softFlags.map((f) => (
+          <span key={f.kind} className={`chip flag flag-${f.kind}`} title={f.detail}>
+            ⚑ {flagLabel(f.kind)}
+          </span>
+        ))}
       </div>
+      {detail && <div className="small status-detail">{detail}</div>}
       {job.sameCompanyCount > 0 && (
         <div className="muted small">
           Also at {job.company}: {job.sameCompanyCount} card{job.sameCompanyCount > 1 ? "s" : ""}
         </div>
       )}
-      {(meta.closableFrom.includes(job.column) || restore.length > 0) && (
+      {(meta.closableFrom.includes(job.column) || restore.length > 0 || actions.length > 0) && (
         <div className="row card-actions" onClick={(e) => e.stopPropagation()}>
+          {actions.map((a) => (
+            <button key={a} className="link" onClick={() => onAction(a)}>
+              {ACTION_LABEL[a]}
+            </button>
+          ))}
           {meta.closableFrom.includes(job.column) && (
             <button className="link" onClick={onClose}>
               Close…

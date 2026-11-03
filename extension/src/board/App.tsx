@@ -1,7 +1,7 @@
 // Board page shell: loads /meta and /jobs, polls every 3 s (plan §9.6), routes #job=ID to the detail view.
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
-import type { JobList, JobSummary, Meta } from "../types";
+import type { JobList, JobSummary, Meta, Spend } from "../types";
 import { Board } from "./Board";
 import { Detail } from "./Detail";
 
@@ -13,13 +13,18 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(jobFromHash());
   const [showArchive, setShowArchive] = useState(false);
+  const [spend, setSpend] = useState<Spend | null>(null);
 
   const refresh = useCallback(async () => {
-    const r = await callService<JobList>({ path: "/jobs" });
+    const [r, s] = await Promise.all([
+      callService<JobList>({ path: "/jobs" }),
+      callService<Spend>({ path: "/spend" }),
+    ]);
     if (r.ok) {
       setJobs(r.data.jobs);
       setError(null);
     } else setError(r.error);
+    if (s.ok) setSpend(s.data);
   }, []);
 
   useEffect(() => {
@@ -55,8 +60,13 @@ export function App() {
               {meta.labels[c]} {active.filter((j) => j.column === c).length}
             </span>
           ))}
-          <span className="chip">Borderline awaiting: {borderline}</span>
+          <span className={`chip${borderline ? " badge" : ""}`}>Borderline awaiting: {borderline}</span>
         </div>
+        {spend && (
+          <span className={`chip${spend.monthUsd >= spend.capUsd ? " status-spend_cap_reached" : ""}`} title={`${spend.calls} model calls this month`}>
+            Spend ${spend.monthUsd.toFixed(2)} / ${spend.capUsd.toFixed(2)}
+          </span>
+        )}
         <button onClick={() => setShowArchive(!showArchive)}>Archive ({closed.length})</button>
       </header>
       {error && <div className="notice error page-notice">{error}</div>}

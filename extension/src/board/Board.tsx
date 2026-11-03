@@ -1,6 +1,7 @@
 // Seven columns with native drag-and-drop (plan §12.6). A drop is checked against meta.transitions first.
 import { useState } from "react";
 import type { Column, JobSummary, Meta } from "../types";
+import { type Action, runAction } from "./actions";
 import { Card } from "./Card";
 import { CloseDialog, RejectDialog } from "./Dialogs";
 import { canDrop, moveJob } from "./moves";
@@ -21,6 +22,11 @@ export function Board({ meta, jobs, onOpen, onChanged, onError }: Props) {
   const move = async (job: JobSummary, to: Column, note?: string) => {
     const err = await moveJob(job.id, { to, note });
     onError(err);
+    onChanged();
+  };
+
+  const act = async (job: JobSummary, action: Action) => {
+    onError(await runAction(job.id, action));
     onChanged();
   };
 
@@ -65,6 +71,7 @@ export function Board({ meta, jobs, onOpen, onChanged, onError }: Props) {
                   onDragEnd={() => setDragging(null)}
                   onClose={() => setClosing(j)}
                   onMove={(to) => move(j, to)}
+                  onAction={(a) => act(j, a)}
                 />
               ))}
           </section>
