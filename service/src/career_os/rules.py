@@ -96,25 +96,6 @@ class PreferenceRules(BaseModel):
     domainDepth: DomainDepthPreference
 
 
-class FitRules(BaseModel):
-    capability: dict[str, int]  # {"max": 30, "missingCap": 20}
-    responsibilities: Bucketed
-    titleLane: Bucketed
-    seniorityYoe: Bucketed
-    logistics: dict[str, int | dict[str, int]]
-    domainDepth: dict[str, int | list[list[int]]]
-
-    def maxima(self) -> dict[str, int]:
-        return {
-            "capability": self.capability["max"],
-            "responsibilities": self.responsibilities.max,
-            "titleLane": self.titleLane.max,
-            "seniorityYoe": self.seniorityYoe.max,
-            "logistics": int(self.logistics["max"]),  # type: ignore[arg-type]
-            "domainDepth": int(self.domainDepth["max"]),  # type: ignore[arg-type]
-        }
-
-
 class LikelihoodRules(BaseModel):
     directMustHaves: dict[str, int]
     atsCoverage: dict[str, int | list[list[int]]]
@@ -167,7 +148,6 @@ class ScoringRules(BaseModel):
     policyVersion: str
     capability: CapabilityRules
     preference: PreferenceRules
-    fit: FitRules
     likelihood: LikelihoodRules
     routing: Routing
     resume: ResumeRules

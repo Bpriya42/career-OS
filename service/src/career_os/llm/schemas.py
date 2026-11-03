@@ -64,28 +64,34 @@ class ModelSoftFlag(BaseModel):
 
 
 class MustHave(BaseModel):
-    requirement: str
+    requirement: str = Field(
+        description="One requirement; alternatives such as 'Python or Java' are one requirement"
+    )
+    importance: Literal["core", "supporting", "preferred"]
+    jdQuote: str = Field(description="The JD line that states this requirement, verbatim")
     label: Literal["Direct", "Transferable", "Unknown", "Missing"]
     provingQuote: str | None = Field(description="Verbatim bullet from a <file> in the system prompt")
     sourceFile: str | None = Field(description="The path attribute of that <file>")
-    gapNote: str
+    gapNote: str = Field(
+        description="For Transferable: the bridge (what was done, how it maps, what is left)"
+    )
 
 
 class Justifications(BaseModel):
-    capability: str
-    responsibilities: str
+    requirements: str
+    centralWork: str
+    scope: str
+    workLane: str
     titleLane: str
-    seniorityYoe: str
     logistics: str
     domainDepth: str
 
 
 class FitBuckets(BaseModel):
-    responsibilities: Literal[
-        "building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"
-    ]
+    centralWork: Literal["direct", "strong_related", "partial", "unsupported"]
+    scope: Literal["comparable", "next_step", "substantial_stretch", "unsupported"]
+    workLane: Literal["building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"]
     titleLane: Literal["exact_target_role", "adjacent_engineering", "generic_engineering", "other"]
-    seniorityYoe: Literal["new_grad_0_2", "yoe_1_3", "yoe_2_4", "yoe_3_5"]
     location: Literal["remote_us_or_target_metro", "hybrid_us", "onsite_us"]
     salary: Literal["at_or_above_target", "between_floor_and_target", "unlisted", "below_floor"]
     sponsorship: Literal["available_or_routine", "unstated"]

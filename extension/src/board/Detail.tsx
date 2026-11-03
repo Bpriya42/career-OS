@@ -2,8 +2,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
 import { fromLocalInput, toLocalInput } from "../popup/logic";
-import type { Contact, ContactIn, ContactList, ContactStatus, JobDetail, JobOut, JobPatch, Meta, WorkMode } from "../types";
-import { ACTION_LABEL, actionsFor, fitBand, flagLabel, runAction, STATUS_LABEL } from "./actions";
+import type {
+  Contact,
+  ContactIn,
+  ContactList,
+  ContactStatus,
+  FitBreakdown,
+  JobDetail,
+  JobOut,
+  JobPatch,
+  Meta,
+  WorkMode,
+} from "../types";
+import { ACTION_LABEL, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
@@ -183,7 +194,9 @@ function Screening({ data, meta, onChanged }: { data: JobDetail; meta: Meta; onC
             {j.laneSecondaryLabel && ` (also ${j.laneSecondaryLabel})`}
           </span>
         )}
-        {j.fitTotal != null && <span className={`chip fit-${fitBand(j.fitTotal, meta)}`}>Fit {j.fitTotal}/100</span>}
+        {j.fitTotal != null && (
+          <span className={`chip fit-${fitBand(j.fitTotal, meta)}`}>{scoreText(j.fitTotal, j.fitHigh)}/100</span>
+        )}
       </div>
       {detail && <div className="notice status-detail">{detail}</div>}
       {j.reviewReasons.length > 0 && (
@@ -254,41 +267,139 @@ function Screening({ data, meta, onChanged }: { data: JobDetail; meta: Meta; onC
         </>
       )}
 
-      {j.fitBreakdown && (
-        <>
-          <h3>Fit breakdown</h3>
-          <table className="history">
-            <thead>
-              <tr>
-                <th>Criterion</th>
-                <th>Points</th>
-                <th>Why</th>
-              </tr>
-            </thead>
-            <tbody>
-              {j.fitBreakdown.criteria.map((c) => (
-                <tr key={c.key}>
-                  <td>{c.label}</td>
-                  <td className="nowrap">
-                    {c.points} / {c.max}
-                  </td>
-                  <td>{c.justification}</td>
-                </tr>
-              ))}
-              <tr>
-                <td>
-                  <strong>Total</strong>
-                </td>
-                <td>
-                  <strong>{j.fitBreakdown.total} / 100</strong>
-                </td>
-                <td />
-              </tr>
-            </tbody>
-          </table>
-        </>
-      )}
+      {j.fitBreakdown?.version === "v2" && <CapabilityView b={j.fitBreakdown} />}
+      {j.fitBreakdown?.version === "v1" && <LegacyFitView b={j.fitBreakdown} />}
     </div>
+  );
+}
+
+const span = (low: number, high: number | null) => (high == null || high === low ? `${low}` : `${low}–${high}`);
+
+function CapabilityView({ b }: { b: FitBreakdown }) {
+  return (
+    <>
+      <h3>Capability</h3>
+      <table className="history">
+        <thead>
+          <tr>
+            <th>Criterion</th>
+            <th>Points</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {b.criteria.map((c) => (
+            <tr key={c.key}>
+              <td>{c.label}</td>
+              <td className="nowrap">
+                {span(c.points, c.high)} / {c.max}
+              </td>
+              <td>{c.justification}</td>
+            </tr>
+          ))}
+          <tr>
+            <td>
+              <strong>Capability</strong>
+            </td>
+            <td className="nowrap">
+              <strong>{span(b.total, b.high)} / 100</strong>
+            </td>
+            <td className="small">
+              {b.insufficient
+                ? "No requirement could be checked against the JD; the range is wide on purpose."
+                : b.high != null && b.high !== b.total
+                  ? "The upper end is uncertainty (Unknown or Unverified evidence), not earned credit."
+                  : ""}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Evidence map</h3>
+      {b.requirements.length === 0 ? (
+        <p className="muted small">No requirements quoted from the JD.</p>
+      ) : (
+        <table className="history">
+          <thead>
+            <tr>
+              <th>Requirement</th>
+              <th>Importance</th>
+              <th>Evidence</th>
+              <th>Proof / gap</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.requirements.map((r, i) => (
+              <tr key={i} className={`evidence-${r.label.toLowerCase()}`}>
+                <td>{r.requirement}</td>
+                <td>{r.importance}</td>
+                <td title={r.note || undefined}>{r.label}</td>
+                <td className="small">
+                  {r.provingQuote && <q>{r.provingQuote}</q>}
+                  {r.gapNote && <div>{r.gapNote}</div>}
+                  {r.note && <div className="muted">{r.note}</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {b.droppedRequirements.length > 0 && (
+        <p className="muted small">Not in the JD, so not scored: {b.droppedRequirements.join("; ")}</p>
+      )}
+
+      <h3>Preferences</h3>
+      <p className="muted small">Shown for choosing between jobs; they never change capability or routing.</p>
+      <table className="history">
+        <tbody>
+          {b.preferences.map((p) => (
+            <tr key={p.key}>
+              <td>{p.label}</td>
+              <td className={`nowrap pref-${p.rating.split(" ")[0].toLowerCase()}`}>{p.rating}</td>
+              <td>{p.justification}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function LegacyFitView({ b }: { b: FitBreakdown }) {
+  return (
+    <>
+      <h3>Fit breakdown</h3>
+      <p className="muted small">Scored under the previous policy.</p>
+      <table className="history">
+        <thead>
+          <tr>
+            <th>Criterion</th>
+            <th>Points</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {b.criteria.map((c) => (
+            <tr key={c.key}>
+              <td>{c.label}</td>
+              <td className="nowrap">
+                {c.points} / {c.max}
+              </td>
+              <td>{c.justification}</td>
+            </tr>
+          ))}
+          <tr>
+            <td>
+              <strong>Total</strong>
+            </td>
+            <td>
+              <strong>{b.total} / 100</strong>
+            </td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+    </>
   );
 }
 

@@ -37,7 +37,7 @@ const meta: Meta = {
     rejected_after_interview: "Rejected after interview",
   },
   rejectionFrom: { applied: "rejected_direct", screening: "rejected_after_screen", interview: "rejected_after_interview" },
-  thresholds: { passCutoff: 60, reviewBandFloor: 50, freshPostingHours: 24 },
+  thresholds: { passCutoff: 75, reviewBandFloor: 55, freshPostingHours: 24 },
 };
 
 const card = (over: Partial<Job>): Job =>
@@ -52,6 +52,7 @@ const card = (over: Partial<Job>): Job =>
     statusDetail: null,
     reviewReasons: [],
     fitTotal: null,
+    fitHigh: null,
     likelihoodBand: null,
     verdict: null,
     referralFirst: false,
@@ -92,9 +93,10 @@ const card = (over: Partial<Job>): Job =>
 const review = card({
   id: 1,
   processingStatus: "needs_review",
-  fitTotal: 55,
-  reviewReasons: ["score_borderline:55"],
-  statusDetail: "borderline 55",
+  fitTotal: 62,
+  fitHigh: 70,
+  reviewReasons: ["score_borderline:62–70"],
+  statusDetail: "capability 62–70",
   softFlags: [{ kind: "salary_below_floor", detail: "Listed max $80,000 < $90,000" }],
   gateResults: [
     { gate: "seniority_title", outcome: "pass", category: "no_match", evidenceLine: null, decidedBy: "code", note: "" },
@@ -108,11 +110,47 @@ const review = card({
     },
   ],
   fitBreakdown: {
-    total: 55,
+    version: "v2",
+    total: 62,
+    high: 70,
+    policyVersion: "scoring-v2",
+    rulesVersion: "abc123def456",
+    insufficient: false,
     criteria: [
-      { key: "capability", label: "Mandatory capability match", points: 15, max: 30, justification: "Half the must-haves proven" },
-      { key: "logistics", label: "Logistics", points: 9, max: 15, justification: "Hybrid in a US metro" },
+      { key: "requirements", label: "Weighted requirement evidence", points: 26, high: 34, max: 50, justification: "Python proven; retrieval unverified" },
+      { key: "centralWork", label: "Central responsibilities", points: 22, high: 22, max: 30, justification: "Strong related examples" },
+      { key: "scope", label: "Scope and independence", points: 14, high: 14, max: 20, justification: "Plausible next step" },
     ],
+    counts: { Direct: 1, Unverified: 1 },
+    requirements: [
+      {
+        requirement: "Build backend services in Python",
+        importance: "core",
+        label: "Direct",
+        jdQuote: "Build backend services in Python",
+        provingQuote: "Built a FastAPI service for 40 users.",
+        proofFile: "ground_truth/Master_Resume.md",
+        gapNote: "",
+        note: "",
+      },
+      {
+        requirement: "Evaluate retrieval quality",
+        importance: "core",
+        label: "Unverified",
+        jdQuote: "Evaluate retrieval quality",
+        provingQuote: null,
+        proofFile: null,
+        gapNote: "",
+        note: "Direct claimed, but the proving quote is not in the fact files",
+      },
+    ],
+    droppedRequirements: ["10+ years of Haskell"],
+    duplicates: 0,
+    preferences: [
+      { key: "salary", label: "Salary", rating: "Outside preference", points: 0, max: 5, justification: "Tops out at $80K" },
+    ],
+    preferenceScore: 0,
+    preferenceMax: 55,
   },
 });
 const failed = card({
@@ -141,8 +179,8 @@ describe("actions come from the stored status", () => {
     expect(actionsFor(good)).toEqual([]);
   });
 
-  it("colours fit by the /meta thresholds", () => {
-    expect([fitBand(60, meta), fitBand(59, meta), fitBand(50, meta), fitBand(49, meta)]).toEqual([
+  it("colours capability by the /meta thresholds", () => {
+    expect([fitBand(75, meta), fitBand(74, meta), fitBand(55, meta), fitBand(54, meta)]).toEqual([
       "pass",
       "review",
       "review",
@@ -200,8 +238,8 @@ describe("board screening UI", () => {
 
     const r = cardFor("Machine Learning Engineer");
     expect(r.textContent).toContain("Needs review");
-    expect(r.textContent).toContain("borderline 55");
-    expect(r.querySelector(".fit-review")?.textContent).toBe("Fit 55");
+    expect(r.textContent).toContain("capability 62–70");
+    expect(r.querySelector(".fit-review")?.textContent).toBe("Capability 62–70");
     expect(r.querySelector(".flag")?.getAttribute("title")).toBe("Listed max $80,000 < $90,000");
     expect(buttons(r)).toEqual(["Approve", "Remove"]);
 
@@ -214,6 +252,7 @@ describe("board screening UI", () => {
     expect(g.textContent).toContain("GATE FAILED: work_authorization — We do not offer sponsorship for this role.");
     expect(buttons(g)).toEqual(["Generate anyway", "Re-screen", "Send to To Apply"]);
 
+    // scored before v2: keeps its old label
     expect(cardFor("AI Engineer").querySelector(".fit-pass")?.textContent).toBe("Fit 78");
   });
 
@@ -232,7 +271,7 @@ describe("board screening UI", () => {
     expect(posted).toEqual(["/jobs/1/approve", "/jobs/1/remove", "/jobs/2/retry", "/jobs/3/override"]);
   });
 
-  it("Screening tab shows gates with quoted lines, flags and the fit breakdown", async () => {
+  it("Screening tab shows gates, flags, the capability range, evidence map and preferences", async () => {
     history.replaceState(null, "", "#job=1");
     await act(async () => root.render(<App />));
     await settle();
@@ -243,9 +282,13 @@ describe("board screening UI", () => {
     expect(s.querySelector("q")?.textContent).toBe("We are unable to sponsor H-1B visas.");
     expect(s.querySelector(".gate-unclear")?.textContent).toBe("unclear");
     expect(s.textContent).toContain("Salary below floor — Listed max $80,000 < $90,000");
-    expect(s.textContent).toContain("Half the must-haves proven");
-    expect(s.textContent).toContain("15 / 30");
-    expect(s.textContent).toContain("55 / 100");
+    expect(s.textContent).toContain("Python proven; retrieval unverified");
+    expect(s.textContent).toContain("26–34 / 50");
+    expect(s.textContent).toContain("62–70 / 100");
+    expect(s.textContent).toContain("not earned credit");
+    expect(s.querySelector(".evidence-unverified")?.textContent).toContain("not in the fact files");
+    expect(s.textContent).toContain("Not in the JD, so not scored: 10+ years of Haskell");
+    expect(s.querySelector(".pref-outside")?.textContent).toBe("Outside preference");
     expect(buttons(s)).toEqual(["Approve", "Remove"]);
   });
 });

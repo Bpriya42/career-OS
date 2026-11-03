@@ -38,7 +38,7 @@ def test_switch_screening_to_openai_and_back(client) -> None:
         ({"provider.screening": "openai", "model.screening": "gpt-unpriced"}, "has no price"),
         ({"provider.screening": "gemini"}, "must be one of anthropic, openai"),
         ({"effort.screening": "extreme"}, "effort.screening must be one of"),
-        ({"fit.reviewBandFloor": 70}, "must be below fit.passCutoff"),
+        ({"fit.reviewBandFloor": 80}, "must be below fit.passCutoff"),
         ({"spend.monthlyCapUsd": -1}, "must be 0 or more"),
         ({"nope": "x"}, "unknown setting: nope"),
     ],

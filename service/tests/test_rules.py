@@ -35,15 +35,6 @@ def test_each_file_validates(name: str, model: type) -> None:
 def test_load_rules() -> None:
     rules = load_rules(RULES_DIR)
     assert isinstance(rules, Rules)
-    assert rules.scoring.fit.maxima() == {
-        "capability": 30,
-        "responsibilities": 15,
-        "titleLane": 15,
-        "seniorityYoe": 15,
-        "logistics": 15,
-        "domainDepth": 10,
-    }
-    assert sum(rules.scoring.fit.maxima().values()) == 100
     assert sum(c.max for c in rules.scoring.resume.criteria) == 100
     cap = rules.scoring.capability
     assert cap.requirements.max + cap.centralWork.max + cap.scope.max == 100

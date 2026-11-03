@@ -90,19 +90,6 @@
       "bySignals": [[3, 10, "Preferred"], [2, 7, "Acceptable"], [1, 4, "Acceptable"], [0, 1, "Acceptable"]]
     }
   },
-  "fit": {
-    "capability":       { "max": 30, "missingCap": 20 },
-    "responsibilities": { "max": 15, "buckets": { "building_shipping_ai": 15, "mostly_building": 11, "half_off_target": 6, "mostly_off_target": 2 } },
-    "titleLane":        { "max": 15, "buckets": { "exact_target_role": 15, "adjacent_engineering": 11, "generic_engineering": 6, "other": 2 } },
-    "seniorityYoe":     { "max": 15, "buckets": { "new_grad_0_2": 15, "yoe_1_3": 13, "yoe_2_4": 8, "yoe_3_5": 4 } },
-    "logistics": {
-      "max": 15,
-      "location": { "remote_us_or_target_metro": 6, "hybrid_us": 5, "onsite_us": 4 },
-      "salary": { "at_or_above_target": 5, "between_floor_and_target": 3, "unlisted": 2, "below_floor": 0 },
-      "sponsorship": { "available_or_routine": 4, "unstated": 2 }
-    },
-    "domainDepth":      { "max": 10, "bySignals": [[3, 10], [2, 7], [1, 4], [0, 1]] }
-  },
   "likelihood": {
     "directMustHaves": { "max": 30 },
     "atsCoverage": { "max": 25, "bands": [[85, 25], [80, 20], [70, 18], [55, 10], [0, 3]] },
@@ -111,7 +98,7 @@
     "competition": { "niche_under_7d": 10, "mid_or_7_21d": 6, "bigtech_or_21d_plus": 2 },
     "bands": [[78, "High"], [55, "Medium"], [32, "Low"], [0, "Long-shot"]]
   },
-  "routing": { "passCutoff": 60, "reviewBandFloor": 50 },
+  "routing": { "passCutoff": 75, "reviewBandFloor": 55 },
   "resume": {
     "sendThreshold": 85,
     "autoFixIfImpactBelow": 14,

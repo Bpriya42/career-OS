@@ -1,6 +1,7 @@
 """Migrations and the repository (plan §8, §19): a stage event on every move, history kept on reopen."""
 
 import sqlite3
+from importlib.resources import files
 
 import pytest
 
@@ -29,9 +30,30 @@ def test_migrations_on_an_empty_file_are_idempotent(cfg) -> None:
         names = [r["name"] for r in conn.execute("SELECT name FROM schema_migrations")]
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert names == ["001_init.sql"]
+    assert names == ["001_init.sql", "002_scoring_v2.sql"]
     assert mode == "wal"
     assert {"jobs", "stage_events", "contacts", "job_contacts", "pipeline_runs", "settings"} <= tables
+
+
+def test_scoring_v2_migration_moves_old_default_cutoffs_only(cfg) -> None:
+    """A database saved before v2 keeps a user-chosen cutoff and moves the old defaults to 75 / 55."""
+    cfg.db_path.parent.mkdir(parents=True, exist_ok=True)
+    init = files("career_os.db.migrations").joinpath("001_init.sql").read_text(encoding="utf-8")
+    with connect(cfg.db_path) as conn:
+        conn.executescript(init)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations"
+            " (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO schema_migrations (name, applied_at) VALUES ('001_init.sql', 'x')")
+        conn.execute("INSERT INTO settings VALUES ('fit.passCutoff', '60'), ('fit.reviewBandFloor', '45')")
+        conn.commit()
+    migrate(cfg.db_path)
+    with connect(cfg.db_path) as conn:
+        values = dict(conn.execute("SELECT key, value FROM settings").fetchall())
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)")}
+    assert values == {"fit.passCutoff": "75", "fit.reviewBandFloor": "45"}
+    assert "fit_high" in cols
 
 
 def test_insert_writes_the_first_stage_event(repo: Repo) -> None:

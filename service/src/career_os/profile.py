@@ -113,5 +113,9 @@ def check_main() -> None:
         *prof.gold,
     ]:
         print(f"ok  {f.rel_path}  ({len(f.text):,} chars)")
-    print("\nrules/scoring.json fit maxima:", rules.scoring.fit.maxima())
-    print("Compare with the Stage 3 table in profile/rules/candidate_archetype.md.")
+    cap = rules.scoring.capability
+    print(
+        f"\nrules/scoring.json {rules.scoring.policyVersion} ({rules.rulesVersion}): capability = "
+        f"requirements {cap.requirements.max} + central work {cap.centralWork.max} + scope {cap.scope.max}"
+    )
+    print("Screening prompts render bucket definitions from rules/scoring.json; the archetype explains them.")

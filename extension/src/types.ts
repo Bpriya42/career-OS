@@ -74,14 +74,51 @@ export interface GateOut {
 export interface FitCriterion {
   key: string;
   label: string;
+  points: number; // v2: low end of the range
+  high: number | null;
+  max: number;
+  justification: string;
+}
+
+export type EvidenceLabel = "Direct" | "Transferable" | "Unverified" | "Unknown" | "Missing";
+export type PreferenceRating = "Preferred" | "Acceptable" | "Unknown" | "Outside preference";
+
+export interface RequirementRow {
+  requirement: string;
+  importance: "core" | "supporting" | "preferred";
+  label: EvidenceLabel;
+  jdQuote: string | null;
+  provingQuote: string | null;
+  proofFile: string | null;
+  gapNote: string;
+  note: string;
+}
+
+export interface PreferenceRow {
+  key: string;
+  label: string;
+  rating: PreferenceRating;
   points: number;
   max: number;
   justification: string;
 }
 
+/** v1: the old combined fit score, kept as history. v2: capability range plus separate preferences. */
 export interface FitBreakdown {
+  version: "v1" | "v2";
   total: number;
   criteria: FitCriterion[];
+  policyVersion: string | null;
+  rulesVersion: string | null;
+  high: number | null;
+  insufficient: boolean;
+  counts: Record<string, number>;
+  requirements: RequirementRow[];
+  droppedRequirements: string[];
+  duplicates: number;
+  preferences: PreferenceRow[];
+  preferenceScore: number | null;
+  preferenceMax: number | null;
 }
 
 export interface JobSummary {
@@ -94,7 +131,8 @@ export interface JobSummary {
   processingStatus: ProcessingStatus;
   statusDetail: string | null;
   reviewReasons: string[];
-  fitTotal: number | null;
+  fitTotal: number | null; // capability, low end of the range (v1 rows: the old fit total)
+  fitHigh: number | null;
   likelihoodBand: string | null;
   verdict: Verdict | null;
   referralFirst: boolean;

@@ -309,7 +309,16 @@
         "type": "object"
       },
       "FitBreakdownOut": {
+        "description": "v1: the old combined fit score (kept as history). v2: capability range plus separate preferences.",
         "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Counts",
+            "type": "object"
+          },
           "criteria": {
             "items": {
               "$ref": "#/components/schemas/FitCriterionOut"
@@ -317,12 +326,110 @@
             "title": "Criteria",
             "type": "array"
           },
+          "droppedRequirements": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Droppedrequirements",
+            "type": "array"
+          },
+          "duplicates": {
+            "default": 0,
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "insufficient": {
+            "default": false,
+            "title": "Insufficient",
+            "type": "boolean"
+          },
+          "policyVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policyversion"
+          },
+          "preferenceMax": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferencemax"
+          },
+          "preferenceScore": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferencescore"
+          },
+          "preferences": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PreferenceOut"
+            },
+            "title": "Preferences",
+            "type": "array"
+          },
+          "requirements": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RequirementOut"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "rulesVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rulesversion"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "version": {
+            "enum": [
+              "v1",
+              "v2"
+            ],
+            "title": "Version",
+            "type": "string"
           }
         },
         "required": [
+          "version",
           "total",
           "criteria"
         ],
@@ -331,6 +438,17 @@
       },
       "FitCriterionOut": {
         "properties": {
+          "high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
           "justification": {
             "title": "Justification",
             "type": "string"
@@ -554,6 +672,17 @@
                 "type": "null"
               }
             ]
+          },
+          "fitHigh": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fithigh"
           },
           "fitTotal": {
             "anyOf": [
@@ -886,6 +1015,7 @@
           "statusDetail",
           "reviewReasons",
           "fitTotal",
+          "fitHigh",
           "likelihoodBand",
           "verdict",
           "referralFirst",
@@ -1366,6 +1496,17 @@
               }
             ]
           },
+          "fitHigh": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fithigh"
+          },
           "fitTotal": {
             "anyOf": [
               {
@@ -1572,6 +1713,7 @@
           "statusDetail",
           "reviewReasons",
           "fitTotal",
+          "fitHigh",
           "likelihoodBand",
           "verdict",
           "referralFirst",
@@ -1842,6 +1984,132 @@
           }
         },
         "title": "NoteBody",
+        "type": "object"
+      },
+      "PreferenceOut": {
+        "properties": {
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "rating": {
+            "enum": [
+              "Preferred",
+              "Acceptable",
+              "Unknown",
+              "Outside preference"
+            ],
+            "title": "Rating",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "rating",
+          "points",
+          "max",
+          "justification"
+        ],
+        "title": "PreferenceOut",
+        "type": "object"
+      },
+      "RequirementOut": {
+        "description": "One row of the checked evidence map (scoring v2).",
+        "properties": {
+          "gapNote": {
+            "title": "Gapnote",
+            "type": "string"
+          },
+          "importance": {
+            "enum": [
+              "core",
+              "supporting",
+              "preferred"
+            ],
+            "title": "Importance",
+            "type": "string"
+          },
+          "jdQuote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jdquote"
+          },
+          "label": {
+            "enum": [
+              "Direct",
+              "Transferable",
+              "Unverified",
+              "Unknown",
+              "Missing"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "proofFile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prooffile"
+          },
+          "provingQuote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provingquote"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement",
+          "importance",
+          "label",
+          "jdQuote",
+          "provingQuote",
+          "proofFile",
+          "gapNote",
+          "note"
+        ],
+        "title": "RequirementOut",
         "type": "object"
       },
       "RunOut": {

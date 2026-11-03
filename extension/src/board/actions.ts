@@ -46,6 +46,12 @@ export function fitBand(fit: number, meta: Meta): "pass" | "review" | "low" {
   return "low";
 }
 
+/** Card/detail chip text: v2 shows the capability range; rows scored before v2 keep "Fit N". */
+export function scoreText(fitTotal: number, fitHigh: number | null): string {
+  if (fitHigh == null) return `Fit ${fitTotal}`;
+  return fitHigh === fitTotal ? `Capability ${fitTotal}` : `Capability ${fitTotal}–${fitHigh}`;
+}
+
 export const FLAG_LABEL: Record<string, string> = {
   salary_below_floor: "Salary below floor",
   posting_stale: "Stale posting",
