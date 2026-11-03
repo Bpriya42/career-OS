@@ -94,14 +94,52 @@ class GateOut(BaseModel):
 class FitCriterionOut(BaseModel):
     key: str
     label: str
+    points: int  # v2: low end of the range
+    high: int | None = None  # v2 only
+    max: int
+    justification: str
+
+
+class RequirementOut(BaseModel):
+    """One row of the checked evidence map (scoring v2)."""
+
+    requirement: str
+    importance: Literal["core", "supporting", "preferred"]
+    label: Literal["Direct", "Transferable", "Unverified", "Unknown", "Missing"]
+    jdQuote: str | None
+    provingQuote: str | None  # only when code found it in a fact file
+    proofFile: str | None
+    gapNote: str
+    note: str
+
+
+class PreferenceOut(BaseModel):
+    key: str
+    label: str
+    rating: Literal["Preferred", "Acceptable", "Unknown", "Outside preference"]
     points: int
     max: int
     justification: str
 
 
 class FitBreakdownOut(BaseModel):
+    """v1: the old combined fit score (kept as history). v2: capability range plus separate preferences."""
+
+    version: Literal["v1", "v2"]
     total: int
     criteria: list[FitCriterionOut]
+    policyVersion: str | None = None
+    rulesVersion: str | None = None
+    high: int | None = None
+    insufficient: bool = False
+    thin: bool = False  # few core/supporting requirements: preferred items were counted at reduced weight
+    counts: dict[str, int] = {}
+    requirements: list[RequirementOut] = []
+    droppedRequirements: list[str] = []
+    duplicates: int = 0
+    preferences: list[PreferenceOut] = []
+    preferenceScore: int | None = None
+    preferenceMax: int | None = None
 
 
 class JobSummary(BaseModel):
@@ -116,7 +154,8 @@ class JobSummary(BaseModel):
     processingStatus: ProcessingStatus
     statusDetail: str | None
     reviewReasons: list[str]
-    fitTotal: int | None
+    fitTotal: int | None  # capability, low end of the range (v1 rows: the old fit total)
+    fitHigh: int | None
     likelihoodBand: str | None
     verdict: Verdict | None
     referralFirst: bool

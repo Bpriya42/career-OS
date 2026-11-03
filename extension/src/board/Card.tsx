@@ -1,6 +1,6 @@
 // One board card (plan §12.6). Shows what the service computed; decides nothing.
 import type { Column, JobSummary, Meta } from "../types";
-import { ACTION_LABEL, type Action, actionsFor, fitBand, flagLabel, STATUS_LABEL } from "./actions";
+import { type Action, actionLabel, actionsFor, fitBand, flagLabel, scoreText, STATUS_LABEL } from "./actions";
 
 interface Props {
   job: JobSummary;
@@ -47,10 +47,12 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
       <div className="chips">
         {job.location && <span className="chip">{job.location}</span>}
         {status && <span className={`chip status-${job.processingStatus}`}>{status}</span>}
-        {job.fitTotal != null && <span className={`chip fit-${fitBand(job.fitTotal, meta)}`}>Fit {job.fitTotal}</span>}
+        {job.fitTotal != null && (
+          <span className={`chip fit-${fitBand(job.fitTotal, meta)}`}>{scoreText(job.fitTotal, job.fitHigh)}</span>
+        )}
         {job.verdict && <span className="chip">{job.verdict}</span>}
         {job.resumeScore != null && <span className="chip">Resume {job.resumeScore}</span>}
-        {job.referralFirst && <span className="chip badge">Get referral first</span>}
+        {job.referralFirst && <span className="chip badge">Referral helpful</span>}
         {job.contactCount > 0 && <span className="chip">{job.contactCount} contact{job.contactCount > 1 ? "s" : ""}</span>}
         {job.rejectionOutcome && <span className="chip">{meta.rejectionOutcomes[job.rejectionOutcome]}</span>}
         {age && <span className={`chip${fresh ? " fresh" : ""}`}>{age.text}</span>}
@@ -70,7 +72,7 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
         <div className="row card-actions" onClick={(e) => e.stopPropagation()}>
           {actions.map((a) => (
             <button key={a} className="link" onClick={() => onAction(a)}>
-              {ACTION_LABEL[a]}
+              {actionLabel(job, a)}
             </button>
           ))}
           {meta.closableFrom.includes(job.column) && (

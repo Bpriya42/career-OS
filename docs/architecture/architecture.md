@@ -554,7 +554,7 @@ Goal (user, 2026-10-29): never auto-remove a job the user could take; never auto
 ```mermaid
 flowchart LR
   JD[JD text] --> M[model reads<br/>category + quoted line]
-  T[title] --> C[code: seniority regex<br/>with exceptions]
+  T[title] --> C[code: seniority regexes<br/>with exceptions]
   M --> MAP[rules/gates.json<br/>category → pass / fail / unclear]
   MAP --> PR{proof rule:<br/>quoted line in JD?}
   PR -- fail, line found --> FAIL[fail]
@@ -562,16 +562,17 @@ flowchart LR
   PR -- unclear, line found --> UNC
   PR -- unclear, no line --> PASS2[pass + flag gate_quote_unverified]
   MAP -- pass --> PASS[pass]
-  C --> FAIL
+  C -- staff / principal / management --> FAIL
+  C -- senior / lead --> UNC
   C --> PASS
   FAIL --> RM[Removed · GATE FAILED · Generate anyway available]
   UNC --> RV[Needs review · no spend]
-  PASS --> NEXT[fit score → routing]
+  PASS --> NEXT[capability range → routing]
 ```
 
 | Gate | Decided by | Fail examples | Unclear examples | Notes |
 |---|---|---|---|---|
-| Seniority title | code ($0) | Senior, Sr., Staff, Principal, Lead, Manager, Director, Head of, VP | — | "Member of Technical Staff" exempt; "III", "L5" etc. only flag `level_above_entry` |
+| Seniority title | code ($0) | Staff, Principal, Manager, Director, Head of, VP | Senior, Sr., Snr, Lead ("Approve and screen" screens it once, ADR 0013) | "Member of Technical Staff" exempt; "III", "L5" etc. only flag `level_above_entry` |
 | Location | model category → table | outside US, remote non-US only | "United States" with conflicting signals; "Americas" | state-restricted US remote passes |
 | Experience required | model numbers → code | hard minimum ≥ 4 years with no alternative met | experience asked without a number (non-entry title) | low end of ranges; "preferred" never fails; internships count if the JD says so |
 | Work authorization | model category → table | citizenship, clearance, ITAR US person, green card only, "no sponsorship now or in the future", "no sponsorship for this role" | "no H-1B", "case by case" | "must be authorized to work" passes |
@@ -777,6 +778,6 @@ The full glossary is in plan §23. Frequent questions:
 
 **Can I run everything on OpenAI?** Yes: set both `provider.*` settings to `openai`, set model IDs and prices. Quality gates are unchanged, so expect differences only in `needs_attention` rates and cost.
 
-**What happens if I edit `candidate_archetype.md`?** The next run reads the new text. If you change a number the code also uses (for example a fit bucket), change `rules/scoring.json` too; `career-os-check-profile` shows both.
+**What happens if I edit `candidate_archetype.md`?** The next run reads the new text. The archetype explains the policy in words; every number and bucket the code uses lives in `rules/scoring.json` and `rules/gates.json`. The screening prompt renders the bucket definitions from `rules/scoring.json` and tells the model they win over older archetype wording, so change a definition there (tests check that the schema, the rules and the prompt agree). `career-os-check-profile` prints the policy and rules versions.
 
 **Where do I start coding?** Plan §0.4 (setup), §0.5 (first change), §14 (phases).

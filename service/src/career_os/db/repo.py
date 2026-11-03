@@ -343,11 +343,20 @@ class Repo:
     # ---------- review actions (FR-18a, D17) ----------
 
     def approve_review(self, job_id: int, at: str) -> None:
-        """Needs review (any reason) → awaiting_generation; the reasons are cleared."""
+        """Needs review → awaiting_generation; the reasons are cleared.
+
+        A senior title held before screening has no score yet: approving it screens the job, once.
+        """
         with connect(self.db_path) as conn:
             n = conn.execute(
-                "UPDATE jobs SET processing_status = 'awaiting_generation', review_reasons = NULL,"
-                " status_detail = NULL, updated_at = ? WHERE id = ? AND processing_status = 'needs_review'",
+                "UPDATE jobs SET review_reasons = NULL, status_detail = NULL, updated_at = ?,"
+                " title_review_approved = CASE WHEN fit_total IS NULL"
+                "   AND review_reasons LIKE '%gate_unclear:seniority_title:%' THEN 1"
+                "   ELSE title_review_approved END,"
+                " processing_status = CASE WHEN fit_total IS NULL"
+                "   AND review_reasons LIKE '%gate_unclear:seniority_title:%' THEN 'awaiting_screening'"
+                "   ELSE 'awaiting_generation' END"
+                " WHERE id = ? AND processing_status = 'needs_review'",
                 (at, job_id),
             ).rowcount
         if n == 0:
@@ -440,7 +449,7 @@ class Repo:
                 (status, error, datetime.now(UTC).isoformat(), run_id),
             )
 
-    def apply_screening(self, job_id: int, *, lane, report, fit, route, at: datetime) -> bool:
+    def apply_screening(self, job_id: int, *, lane, report, score, route, at: datetime) -> bool:
         """Write the whole screening outcome in one transaction (§10.4).
 
         Skipped (returns False) when the job left `screening` meanwhile: the user edited it (re-queued)
@@ -459,27 +468,14 @@ class Repo:
             for g in report.gates
         ]
         flags = [{"kind": f.kind, "detail": f.detail} for f in report.flags]
-        breakdown = None
-        if fit is not None:
-            breakdown = {
-                "total": fit.total,
-                "criteria": [
-                    {
-                        "key": c.key,
-                        "label": c.label,
-                        "points": c.points,
-                        "max": c.max,
-                        "justification": c.justification,
-                    }
-                    for c in fit.criteria
-                ],
-            }
+        breakdown = screening_breakdown(score) if score is not None else None
         sets: dict[str, Any] = {
             "lane_primary": lane.primary,
             "lane_secondary": lane.secondary,
             "gate_results": json.dumps(gates),
             "soft_flags": json.dumps(flags),
-            "fit_total": fit.total if fit is not None else None,
+            "fit_total": score.capability.low if score is not None else None,
+            "fit_high": score.capability.high if score is not None else None,
             "fit_breakdown": json.dumps(breakdown) if breakdown else None,
             "updated_at": ts,
         }
@@ -682,6 +678,69 @@ class Repo:
         return list((same | linked).values())
 
 
+def screening_breakdown(score) -> dict[str, Any]:
+    """The stored scoring v2 record: capability range, the checked evidence map, and preferences."""
+    cap, a, pref = score.capability, score.assessment, score.preferences
+
+    def req(i) -> dict[str, Any]:
+        return {
+            "requirement": i.requirement,
+            "importance": i.importance,
+            "label": i.label,
+            "jdQuote": i.jd_quote,
+            "provingQuote": i.proving_quote if i.proof_file else None,
+            "proofFile": i.proof_file,
+            "gapNote": i.gap_note,
+            "note": i.note,
+        }
+
+    return {
+        "version": "v2",
+        "policyVersion": score.policy_version,
+        "rulesVersion": score.rules_version,
+        "total": cap.low,
+        "high": cap.high,
+        "insufficient": cap.insufficient,
+        "thin": cap.thin,
+        "criteria": [
+            {
+                "key": c.key,
+                "label": c.label,
+                "points": c.low,
+                "high": c.high,
+                "max": c.max,
+                "justification": c.justification,
+            }
+            for c in cap.criteria
+        ],
+        "counts": cap.counts,
+        "requirements": [req(i) for i in a.scored + a.preferred],
+        "droppedRequirements": [d.requirement for d in a.dropped],
+        "duplicates": a.duplicates,
+        "preferences": [
+            {
+                "key": p.key,
+                "label": p.label,
+                "rating": p.rating,
+                "points": p.points,
+                "max": p.max,
+                "justification": p.justification,
+            }
+            for p in pref.items
+        ],
+        "preferenceScore": pref.score,
+        "preferenceMax": pref.max,
+    }
+
+
+def _breakdown(raw: str | None) -> dict[str, Any] | None:
+    """Rows scored before v2 have no version: they keep their old criteria, labelled v1."""
+    b = _json(raw, None)
+    if b is not None:
+        b.setdefault("version", "v1")
+    return b
+
+
 _SUMMARY_SELECT = (
     "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count FROM jobs j"
 )
@@ -699,6 +758,7 @@ def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str,
         "statusDetail": r["status_detail"],
         "reviewReasons": _json(r["review_reasons"], []),
         "fitTotal": r["fit_total"],
+        "fitHigh": r["fit_high"],
         "likelihoodBand": r["likelihood_band"],
         "verdict": r["verdict"],
         "referralFirst": bool(r["referral_first"]),
@@ -729,7 +789,7 @@ def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str,
         "gateOverride": bool(r["gate_override"]),
         "laneSecondaryLabel": lane_labels.get(r["lane_secondary"] or ""),
         "gateResults": _json(r["gate_results"], []),
-        "fitBreakdown": _json(r["fit_breakdown"], None),
+        "fitBreakdown": _breakdown(r["fit_breakdown"]),
         "stem": r["stem"],
         "notes": r["notes"],
         "updatedAt": r["updated_at"],

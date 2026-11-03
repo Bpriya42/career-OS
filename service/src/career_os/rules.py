@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -30,7 +31,8 @@ class LanesRules(BaseModel):
 
 
 class SeniorityTitleRules(BaseModel):
-    regex: str
+    failRegex: str  # removed in code before any model call
+    reviewRegex: str  # held for review in code before any model call; approving it runs screening
     exceptions: list[str]
     levelAboveEntryRegex: str
 
@@ -57,34 +59,64 @@ class GatesRules(BaseModel):
 class Bucketed(BaseModel):
     max: int
     buckets: dict[str, int]
+    descriptions: dict[str, str] = {}
 
 
-class FitRules(BaseModel):
-    capability: dict[str, int]  # {"max": 30, "missingCap": 20}
-    responsibilities: Bucketed
-    titleLane: Bucketed
-    seniorityYoe: Bucketed
-    logistics: dict[str, int | dict[str, int]]
-    domainDepth: dict[str, int | list[list[int]]]
-
-    def maxima(self) -> dict[str, int]:
-        return {
-            "capability": self.capability["max"],
-            "responsibilities": self.responsibilities.max,
-            "titleLane": self.titleLane.max,
-            "seniorityYoe": self.seniorityYoe.max,
-            "logistics": int(self.logistics["max"]),  # type: ignore[arg-type]
-            "domainDepth": int(self.domainDepth["max"]),  # type: ignore[arg-type]
-        }
+Importance = Literal["core", "supporting", "preferred"]
+PreferenceLabel = Literal["Preferred", "Acceptable", "Unknown", "Outside preference"]
 
 
-class LikelihoodRules(BaseModel):
-    directMustHaves: dict[str, int]
-    atsCoverage: dict[str, int | list[list[int]]]
-    seniority: dict[str, int]
-    warmPath: dict[str, int]
-    competition: dict[str, int]
-    bands: list[tuple[int, str]]
+class RequirementRules(BaseModel):
+    max: int
+    weights: dict[Literal["core", "supporting"], int]
+    evidence: dict[Literal["Direct", "Transferable", "Missing"], float]  # Unknown / Unverified give a range
+    thinBelow: int  # fewer scored requirements than this: preferred items count too, at reduced weight
+    preferredWeightWhenThin: float
+    skillAliases: dict[str, list[str]]  # requirement term → proof terms accepted as showing it
+    importanceDescriptions: dict[Importance, str]
+
+
+class CapabilityRules(BaseModel):
+    requirements: RequirementRules
+    centralWork: Bucketed
+    scope: Bucketed
+
+
+class PreferenceBucketed(Bucketed):
+    labels: dict[str, PreferenceLabel]
+
+
+class DomainDepthPreference(BaseModel):
+    max: int
+    bySignals: list[tuple[int, int, PreferenceLabel]]  # (min signals, points, label), highest first
+
+
+class PreferenceRules(BaseModel):
+    workLane: PreferenceBucketed
+    titleLane: PreferenceBucketed
+    location: PreferenceBucketed
+    salary: PreferenceBucketed
+    sponsorship: PreferenceBucketed
+    domainDepth: DomainDepthPreference
+
+
+Access = Literal["cold", "contact_identified", "conversation_active", "referral_committed"]
+Competition = Literal["niche_under_7d", "mid_or_7_21d", "bigtech_or_21d_plus"]
+
+
+class OutlookEvidence(BaseModel):
+    favorableDirectShare: float
+    difficultDirectShare: float
+
+
+class OutlookRules(BaseModel):
+    """Screening outlook: a qualitative read, never a probability and never an input to the verdict."""
+
+    evidence: OutlookEvidence
+    scope: dict[str, int]
+    access: dict[Access, int]
+    competition: dict[Competition, int]
+    bands: list[tuple[int, str]]  # (minimum signal sum, band), highest first
 
 
 class Routing(BaseModel):
@@ -127,8 +159,10 @@ class VerdictRules(BaseModel):
 
 
 class ScoringRules(BaseModel):
-    fit: FitRules
-    likelihood: LikelihoodRules
+    policyVersion: str
+    capability: CapabilityRules
+    preference: PreferenceRules
+    outlook: OutlookRules
     routing: Routing
     resume: ResumeRules
     pageFit: PageFitRules
@@ -170,6 +204,7 @@ class Rules(BaseModel):
     scoring: ScoringRules
     pricing: Pricing
     networking: NetworkingRules
+    rulesVersion: str = ""  # short hash of scoring.json + gates.json, stored with every score
 
 
 def load_rules(rules_dir: Path) -> Rules:
@@ -182,4 +217,12 @@ def load_rules(rules_dir: Path) -> Rules:
         scoring=ScoringRules.model_validate_json(read("scoring.json")),
         pricing=Pricing.model_validate_json(read("pricing.json")),
         networking=NetworkingRules.model_validate_json(read("networking.json")),
+        rulesVersion=rules_version(rules_dir),
     )
+
+
+def rules_version(rules_dir: Path) -> str:
+    h = hashlib.sha256()
+    for name in ("scoring.json", "gates.json"):
+        h.update((rules_dir / name).read_bytes())
+    return h.hexdigest()[:12]

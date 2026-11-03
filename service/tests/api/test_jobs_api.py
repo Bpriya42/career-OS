@@ -67,8 +67,8 @@ def test_meta_comes_from_the_domain(client) -> None:
         "interview": "rejected_after_interview",
     }
     assert m["thresholds"] == {
-        "passCutoff": 60,
-        "reviewBandFloor": 50,
+        "passCutoff": 75,
+        "reviewBandFloor": 55,
         "sendThreshold": 85,
         "freshPostingHours": 24,
     }

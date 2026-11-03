@@ -1,85 +1,11 @@
-"""Fit arithmetic (plan §7.5), routing (§7.7) and keyword coverage (§7.9)."""
-
-from pathlib import Path
+"""Routing on capability (scoring v2, plan §7.7) and keyword coverage (§7.9)."""
 
 import pytest
 
-from career_os.domain.fit import FitInputs, MustHaveCounts, compute_fit, round_half_up
+from career_os.domain.capability import CapabilityBreakdown
 from career_os.domain.gates import GateReport, GateResult, SoftFlag
 from career_os.domain.keywords import KeywordItem, must_have_coverage_pct
-from career_os.domain.routing import route_after_screening
-from career_os.rules import load_rules
-
-FIT = load_rules(Path(__file__).resolve().parents[3] / "rules").scoring.fit
-J = {
-    k: f"why {k}"
-    for k in ("capability", "responsibilities", "titleLane", "seniorityYoe", "logistics", "domainDepth")
-}
-
-
-def inputs(counts=(5, 2, 1, 0), **kw) -> FitInputs:
-    base = dict(
-        must_haves=MustHaveCounts(*counts),
-        responsibilities="building_shipping_ai",
-        title_lane="exact_target_role",
-        seniority_yoe="new_grad_0_2",
-        location="hybrid_us",
-        salary="at_or_above_target",
-        sponsorship="unstated",
-        ai_signal_count=4,
-        justifications=J,
-    )
-    return FitInputs(**(base | kw))
-
-
-def points(b, key: str) -> int:
-    return next(c.points for c in b.criteria if c.key == key)
-
-
-def test_worked_example_is_90() -> None:
-    """Plan §17.2: 30 × (5 + 0.5 × 2) / 8 = 22.5 → 23, logistics 12, total 90."""
-    b = compute_fit(FIT, inputs())
-    assert points(b, "capability") == 23
-    assert points(b, "logistics") == 12
-    assert b.total == 90
-    assert [c.max for c in b.criteria] == [30, 15, 15, 15, 15, 10]
-    assert b.criteria[0].justification == "why capability"
-
-
-def test_round_half_up_not_bankers() -> None:
-    assert round_half_up(22.5) == 23
-    assert round_half_up(2.5) == 3  # round(2.5) == 2
-    assert round_half_up(22.49) == 22
-
-
-def test_missing_caps_capability_at_20() -> None:
-    assert points(compute_fit(FIT, inputs((9, 0, 0, 1))), "capability") == 20  # 27 → capped
-    assert points(compute_fit(FIT, inputs((2, 0, 0, 1))), "capability") == 20  # 20 → unchanged
-    assert points(compute_fit(FIT, inputs((1, 0, 1, 1))), "capability") == 10  # below the cap
-
-
-def test_no_must_haves_scores_zero_capability() -> None:
-    assert points(compute_fit(FIT, inputs((0, 0, 0, 0))), "capability") == 0
-
-
-def test_logistics_capped_at_15() -> None:
-    b = compute_fit(
-        FIT,
-        inputs(
-            location="remote_us_or_target_metro",
-            salary="at_or_above_target",
-            sponsorship="available_or_routine",
-        ),
-    )
-    assert points(b, "logistics") == 15
-
-
-@pytest.mark.parametrize(("signals", "pts"), [(0, 1), (1, 4), (2, 7), (3, 10), (9, 10)])
-def test_domain_depth_by_signals(signals: int, pts: int) -> None:
-    assert points(compute_fit(FIT, inputs(ai_signal_count=signals)), "domainDepth") == pts
-
-
-# ---------- routing (§7.7) ----------
+from career_os.domain.routing import describe_review, route_after_screening
 
 PASS = GateResult("location", "pass", "us_remote", None, "model")
 UNCLEAR = GateResult(
@@ -90,27 +16,51 @@ FAIL = GateResult(
 )
 
 
-def route(fit, gates=(PASS,), hold=()):
-    return route_after_screening(GateReport(list(gates)), fit, list(hold), 60, 50)
+def cap(low, high=None, *, insufficient=False, central_unsupported=False) -> CapabilityBreakdown:
+    return CapabilityBreakdown(low, low if high is None else high, [], {}, insufficient, central_unsupported)
 
 
-def test_golden_02_fit_49_removed_low_score() -> None:
-    r = route(49)
-    assert (r.to, r.reason, r.detail) == ("removed", "low_score", "Fit 49/100 below 50")
+def route(c, gates=(PASS,), hold=()):
+    return route_after_screening(GateReport(list(gates)), c, list(hold), 75, 55)
 
 
-def test_golden_03_fit_50_review_borderline() -> None:
-    r = route(50)
-    assert (r.to, r.review_reasons) == ("review", ["score_borderline:50"])
+def test_golden_02_capability_54_removed_low_score() -> None:
+    r = route(cap(54))
+    assert (r.to, r.reason, r.detail) == ("removed", "low_score", "Capability 54/100 below 55")
 
 
-def test_golden_04_fit_59_review_borderline() -> None:
-    assert route(59).review_reasons == ["score_borderline:59"]
+def test_range_reaching_the_floor_is_not_removed() -> None:
+    r = route(cap(40, 60))
+    assert (r.to, r.review_reasons) == ("review", ["score_borderline:40–60"])
 
 
-def test_golden_05_fit_60_generates() -> None:
-    r = route(60)
-    assert (r.to, r.review_reasons, r.score) == ("generate", [], 60)
+def test_golden_03_capability_55_review_stretch() -> None:
+    r = route(cap(55))
+    assert (r.to, r.review_reasons) == ("review", ["score_borderline:55"])
+
+
+def test_golden_04_capability_74_review_stretch() -> None:
+    assert route(cap(74)).review_reasons == ["score_borderline:74"]
+
+
+def test_golden_05_capability_75_generates() -> None:
+    r = route(cap(75))
+    assert (r.to, r.review_reasons, r.score) == ("generate", [], 75)
+
+
+def test_range_crossing_the_pass_cutoff_reviews() -> None:
+    r = route(cap(70, 80))
+    assert (r.to, r.review_reasons) == ("review", ["score_borderline:70–80"])
+
+
+def test_central_work_unsupported_never_generates() -> None:
+    r = route(cap(80, central_unsupported=True))
+    assert (r.to, r.review_reasons) == ("review", ["central_work_unsupported"])
+
+
+def test_insufficient_requirements_review_and_are_never_removed() -> None:
+    r = route(cap(0, 50, insufficient=True))
+    assert (r.to, r.review_reasons) == ("review", ["insufficient_requirements"])
 
 
 def test_gate_fail_removes_with_exact_text() -> None:
@@ -120,28 +70,35 @@ def test_gate_fail_removes_with_exact_text() -> None:
 
 
 def test_unclear_gate_reviews() -> None:
-    r = route(78, gates=(PASS, UNCLEAR))
+    r = route(cap(88), gates=(PASS, UNCLEAR))
     assert r.review_reasons == ["gate_unclear:work_authorization:We cannot sponsor H-1B."]
 
 
 def test_hold_flag_reviews() -> None:
-    r = route(72, hold=[SoftFlag("salary_below_floor", "Listed max $80,000 < $90,000")])
+    r = route(cap(82), hold=[SoftFlag("salary_below_floor", "Listed max $80,000 < $90,000")])
     assert r.review_reasons == ["hold:salary_below_floor:Listed max $80,000 < $90,000"]
 
 
-def test_golden_24_low_score_beats_unclear_gate() -> None:
-    r = route(44, gates=(PASS, UNCLEAR))
+def test_golden_24_low_capability_beats_unclear_gate() -> None:
+    r = route(cap(44), gates=(PASS, UNCLEAR))
     assert (r.to, r.reason) == ("removed", "low_score")
 
 
 def test_reasons_accumulate_in_order() -> None:
-    r = route(55, gates=(UNCLEAR,), hold=[SoftFlag("salary_below_floor", "d")])
+    r = route(cap(60), gates=(UNCLEAR,), hold=[SoftFlag("salary_below_floor", "d")])
     assert [x.split(":")[0] for x in r.review_reasons] == ["score_borderline", "gate_unclear", "hold"]
 
 
-def test_no_fit_without_gate_failure_is_an_error() -> None:
+def test_no_capability_without_gate_failure_is_an_error() -> None:
     with pytest.raises(ValueError):
         route(None)
+
+
+def test_describe_review_reads_the_new_reasons() -> None:
+    text = describe_review(
+        ["score_borderline:62–70", "insufficient_requirements", "central_work_unsupported"]
+    )
+    assert text == "capability 62–70; no verifiable JD requirements; central work unsupported"
 
 
 # ---------- keyword coverage (§7.9) ----------

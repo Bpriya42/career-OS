@@ -1,26 +1,125 @@
 {
-  "fit": {
-    "capability":       { "max": 30, "missingCap": 20 },
-    "responsibilities": { "max": 15, "buckets": { "building_shipping_ai": 15, "mostly_building": 11, "half_off_target": 6, "mostly_off_target": 2 } },
-    "titleLane":        { "max": 15, "buckets": { "exact_target_role": 15, "adjacent_engineering": 11, "generic_engineering": 6, "other": 2 } },
-    "seniorityYoe":     { "max": 15, "buckets": { "new_grad_0_2": 15, "yoe_1_3": 13, "yoe_2_4": 8, "yoe_3_5": 4 } },
-    "logistics": {
-      "max": 15,
-      "location": { "remote_us_or_target_metro": 6, "hybrid_us": 5, "onsite_us": 4 },
-      "salary": { "at_or_above_target": 5, "between_floor_and_target": 3, "unlisted": 2, "below_floor": 0 },
-      "sponsorship": { "available_or_routine": 4, "unstated": 2 }
+  "policyVersion": "scoring-v2",
+  "capability": {
+    "requirements": {
+      "max": 50,
+      "weights": { "core": 3, "supporting": 1 },
+      "evidence": { "Direct": 1.0, "Transferable": 0.7, "Missing": 0.0 },
+      "thinBelow": 3,
+      "preferredWeightWhenThin": 0.5,
+      "skillAliases": {
+        "ai": ["llm", "nlp", "gpt", "genai", "agent", "rag", "ml", "machine", "pytorch"],
+        "ml": ["machine", "learning", "nlp", "pytorch", "tensorflow", "scikit", "model", "classifier", "clustering", "lora", "fine-tuning", "cnn", "mllib"],
+        "llm": ["gpt", "openai", "langchain", "langgraph", "llamaindex", "rag", "agent", "prompt"],
+        "python": ["pyspark", "pytorch", "pandas", "numpy", "fastapi", "django", "flask", "jupyter", "scikit"],
+        "javascript": ["typescript", "node", "node.js", "react", "vue", "angular"],
+        "front": ["react", "vue", "angular", "html", "css", "typescript", "javascript", "frontend"],
+        "frontend": ["react", "vue", "angular", "html", "css", "typescript", "javascript"],
+        "cloud": ["aws", "gcp", "azure", "lambda", "s3", "serverless", "vertex"],
+        "git": ["github", "gitlab", "bitbucket", "pr", "pr-based"],
+        "sql": ["postgres", "postgresql", "mysql", "sqlite", "supabase", "bigquery"],
+        "database": ["postgres", "postgresql", "mysql", "sqlite", "supabase", "sql", "mongodb", "dynamodb"],
+        "test": ["pytest", "jest", "postman", "testing"],
+        "ci": ["github", "actions", "jenkins", "pipeline"],
+        "observability": ["logging", "monitoring", "dashboards", "tracing"],
+        "authentication": ["auth0", "mfa", "oauth", "sso", "jwt", "identity", "login"],
+        "authorization": ["auth0", "oauth", "rbac", "permissions", "identity"],
+        "collaborate": ["stakeholders", "cross-functional", "client", "partnered", "meetings"],
+        "collaboration": ["stakeholders", "cross-functional", "client", "partnered", "meetings"]
+      },
+      "importanceDescriptions": {
+        "core": "A required bullet that describes a duty of the role (what the person builds, runs or evaluates) or names the role's main programming language.",
+        "supporting": "A required bullet that names a specific tool, framework, platform or practice, or a soft skill.",
+        "preferred": "Any bullet under a Preferred / Nice to have / Bonus / Plus heading, or worded as preferred. Recorded as a strength, never as a gap."
+      }
     },
-    "domainDepth":      { "max": 10, "bySignals": [[3, 10], [2, 7], [1, 4], [0, 1]] }
+    "centralWork": {
+      "max": 30,
+      "buckets": { "direct": 30, "strong_related": 22, "partial": 12, "unsupported": 0 },
+      "descriptions": {
+        "direct": "Two or more fact-file bullets show the same kind of work as the role's main duties (the same kind of system built, run or evaluated), and most core requirements are Direct.",
+        "strong_related": "Exactly one bullet shows that kind of work, or several show it in a different stack or domain; most core requirements are Direct or Transferable.",
+        "partial": "Bullets show only some of the main duties; several core requirements are Unknown or Missing.",
+        "unsupported": "No bullet shows the main duties."
+      }
+    },
+    "scope": {
+      "max": 20,
+      "buckets": { "comparable": 20, "next_step": 14, "substantial_stretch": 7, "unsupported": 0 },
+      "descriptions": {
+        "comparable": "The JD asks for 0-2 years (or new grad / entry level / I) and does not ask the person to own, lead or architect a system on their own.",
+        "next_step": "The JD asks for 2-3 years, or for end-to-end ownership of a feature or service with a team around it.",
+        "substantial_stretch": "The JD asks for 3+ years, or for owning or architecting a system alone, mentoring others, or being the main expert.",
+        "unsupported": "The JD asks the person to lead people or a team, or to set technical direction for others."
+      }
+    }
   },
-  "likelihood": {
-    "directMustHaves": { "max": 30 },
-    "atsCoverage": { "max": 25, "bands": [[85, 25], [80, 20], [70, 18], [55, 10], [0, 3]] },
-    "seniority": { "in_band": 15, "slight_stretch": 9, "clear_stretch": 3 },
-    "warmPath": { "referral_committed": 20, "contact_replied": 14, "identified_not_contacted": 7, "nobody": 0 },
-    "competition": { "niche_under_7d": 10, "mid_or_7_21d": 6, "bigtech_or_21d_plus": 2 },
-    "bands": [[78, "High"], [55, "Medium"], [32, "Low"], [0, "Long-shot"]]
+  "preference": {
+    "workLane": {
+      "max": 15,
+      "buckets": { "building_shipping_ai": 15, "mostly_building": 11, "half_off_target": 6, "mostly_off_target": 2 },
+      "labels": { "building_shipping_ai": "Preferred", "mostly_building": "Preferred", "half_off_target": "Acceptable", "mostly_off_target": "Outside preference" },
+      "descriptions": {
+        "building_shipping_ai": "Day to day is building and shipping AI systems.",
+        "mostly_building": "Mostly building software, with some adjacent work.",
+        "half_off_target": "About half the role is off target (heavy ops, data labeling, pure analytics).",
+        "mostly_off_target": "Mostly off target: not building software."
+      }
+    },
+    "titleLane": {
+      "max": 15,
+      "buckets": { "exact_target_role": 15, "adjacent_engineering": 11, "generic_engineering": 6, "other": 2 },
+      "labels": { "exact_target_role": "Preferred", "adjacent_engineering": "Preferred", "generic_engineering": "Acceptable", "other": "Acceptable" },
+      "descriptions": {
+        "exact_target_role": "Title matches a target role exactly.",
+        "adjacent_engineering": "Adjacent engineering title that maps to a lane (e.g. Member of Technical Staff, Software Engineer, ML).",
+        "generic_engineering": "Generic software, backend or full-stack engineering title.",
+        "other": "Any other title."
+      }
+    },
+    "location": {
+      "max": 6,
+      "buckets": { "remote_us_or_target_metro": 6, "hybrid_us": 5, "onsite_us": 4 },
+      "labels": { "remote_us_or_target_metro": "Preferred", "hybrid_us": "Acceptable", "onsite_us": "Acceptable" },
+      "descriptions": {
+        "remote_us_or_target_metro": "Remote in the US, or in a target metro.",
+        "hybrid_us": "Hybrid in the US.",
+        "onsite_us": "Onsite in the US."
+      }
+    },
+    "salary": {
+      "max": 5,
+      "buckets": { "at_or_above_target": 5, "between_floor_and_target": 3, "unlisted": 2, "below_floor": 0 },
+      "labels": { "at_or_above_target": "Preferred", "between_floor_and_target": "Acceptable", "unlisted": "Unknown", "below_floor": "Outside preference" },
+      "descriptions": {
+        "at_or_above_target": "Listed salary reaches the target.",
+        "between_floor_and_target": "Listed salary reaches the floor but not the target.",
+        "unlisted": "No salary listed.",
+        "below_floor": "Listed salary tops out below the floor."
+      }
+    },
+    "sponsorship": {
+      "max": 4,
+      "buckets": { "available_or_routine": 4, "unstated": 2 },
+      "labels": { "available_or_routine": "Preferred", "unstated": "Unknown" },
+      "descriptions": {
+        "available_or_routine": "Sponsorship explicitly available or clearly routine.",
+        "unstated": "Sponsorship not mentioned."
+      }
+    },
+    "domainDepth": {
+      "max": 10,
+      "bySignals": [[3, 10, "Preferred"], [2, 7, "Acceptable"], [1, 4, "Acceptable"], [0, 1, "Acceptable"]]
+    }
   },
-  "routing": { "passCutoff": 60, "reviewBandFloor": 50 },
+  "outlook": {
+    "evidence": { "favorableDirectShare": 0.75, "difficultDirectShare": 0.4 },
+    "scope": { "comparable": 1, "next_step": 0, "substantial_stretch": -1, "unsupported": -2 },
+    "access": { "referral_committed": 1, "conversation_active": 1, "contact_identified": 0, "cold": 0 },
+    "competition": { "niche_under_7d": 1, "mid_or_7_21d": 0, "bigtech_or_21d_plus": -1 },
+    "bands": [[2, "favorable"], [0, "mixed"], [-99, "difficult"]]
+  },
+  "routing": { "passCutoff": 75, "reviewBandFloor": 55 },
   "resume": {
     "sendThreshold": 85,
     "autoFixIfImpactBelow": 14,

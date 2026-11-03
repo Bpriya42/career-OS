@@ -32,14 +32,15 @@ NOW = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
 @pytest.mark.parametrize(
     ("title", "outcome", "flagged"),
     [
-        ("Senior Software Engineer", "fail", False),
-        ("Sr. ML Engineer", "fail", False),
+        ("Senior Software Engineer", "unclear", False),
+        ("Sr. ML Engineer", "unclear", False),
         ("Staff AI Engineer", "fail", False),
-        ("Tech Lead, Platform", "fail", False),
+        ("Senior Staff Engineer", "fail", False),
+        ("Tech Lead, Platform", "unclear", False),
         ("Engineering Manager", "fail", False),
         ("Head of Applied AI", "fail", False),
         ("Member of Technical Staff", "pass", False),
-        ("Senior Member of Technical Staff", "fail", False),
+        ("Senior Member of Technical Staff", "unclear", False),
         ("Leadership Development Engineer", "pass", False),
         ("Software Engineer III", "pass", True),
         ("Software Engineer II", "pass", False),
@@ -51,15 +52,19 @@ def test_seniority_title_table(title: str, outcome: str, flagged: bool) -> None:
     assert g.outcome == outcome
     assert g.decided_by == "code"
     assert [f.kind for f in flags] == (["level_above_entry"] if flagged else [])
-    if outcome == "fail":
+    if outcome != "pass":
         assert g.evidence_line == title
 
 
-@pytest.mark.parametrize(
-    "title", ["Snr Data Engineer", "Principal Engineer", "Director of AI", "VP Engineering"]
-)
+@pytest.mark.parametrize("title", ["Principal Engineer", "Director of AI", "VP Engineering"])
 def test_seniority_other_terms_fail(title: str) -> None:
     assert seniority_title_gate(GATES, title)[0].outcome == "fail"
+
+
+@pytest.mark.parametrize(("title", "term"), [("Snr Data Engineer", "snr"), ("Lead ML Engineer", "lead")])
+def test_senior_and_lead_titles_are_held_for_review(title: str, term: str) -> None:
+    g, _ = seniority_title_gate(GATES, title)
+    assert (g.outcome, g.category, g.decided_by) == ("unclear", f"title_review:{term}", "code")
 
 
 @pytest.mark.parametrize(

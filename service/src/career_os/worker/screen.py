@@ -1,8 +1,15 @@
 """Screening (plan §10.4): code gates first ($0), then one cheap model call, then code decides."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from career_os.domain.fit import FitInputs, MustHaveCounts, compute_fit
+from career_os.domain.capability import (
+    Assessment,
+    CapabilityBreakdown,
+    Requirement,
+    assess_requirements,
+    compute_capability,
+)
 from career_os.domain.gates import (
     GateReport,
     GateResult,
@@ -17,8 +24,13 @@ from career_os.domain.gates import (
 )
 from career_os.domain.lanes import classify_lane
 from career_os.domain.models import Job
-from career_os.domain.routing import route_after_screening
-from career_os.domain.verify import verify_quote
+from career_os.domain.preferences import (
+    PreferenceInputs,
+    PreferenceSummary,
+    compute_preferences,
+    salary_bucket,
+)
+from career_os.domain.routing import route_after_screening, route_title_gate
 from career_os.llm.client import Llm
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import ExperienceReading, LocationReading, ScreeningResult, WorkAuthReading
@@ -45,10 +57,16 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
         pass_cutoff, review_floor = int(settings["fit.passCutoff"]), int(settings["fit.reviewBandFloor"])
         lane = classify_lane(rules.lanes, job.title, job.signals)
         title_gate, title_flags = seniority_title_gate(rules.gates, job.title)
-        if not title_gate.passed:
+        senior = title_gate.outcome == "unclear"
+        if senior and repo.get_job(job_id)["title_review_approved"]:
+            title_gate = GateResult(
+                "seniority_title", "pass", title_gate.category, job.title, "code", "approved by user"
+            )
+            title_flags.append(SoftFlag("senior_title", f"Approved for screening: {job.title}"))
+        if not title_gate.passed:  # removed, or held for review, before any model call
             report = GateReport([title_gate], title_flags)
-            route = route_after_screening(report, None, [], pass_cutoff, review_floor)
-            repo.apply_screening(job_id, lane=lane, report=report, fit=None, route=route, at=now)
+            route = route_title_gate(title_gate)
+            repo.apply_screening(job_id, lane=lane, report=report, score=None, route=route, at=now)
             return
 
         profile = load_profile(cfg.profile_dir, rules.lanes)
@@ -64,7 +82,9 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
                 run_id=run_id,
                 purpose="screening",
                 system_text=system_text,
-                user=screening_prompt(job, lane, profile.settings, labels.__getitem__),
+                user=screening_prompt(
+                    job, lane, profile.settings, labels.__getitem__, rules.scoring, senior_title=senior
+                ),
                 schema=ScreeningResult,
             ).model_dump(mode="json"),
         )
@@ -115,51 +135,65 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
             flags.append(sd)
         report = GateReport(checked, flags)
 
-        # evidence → fit
+        # evidence → capability; preferences beside it, never in it
         fact_files = {
             profile.master.rel_path: profile.master.text,
             **{profile.lanes[k].rel_path: profile.lanes[k].text for k in lanes},
         }
-        counts = {"Direct": 0, "Transferable": 0, "Unknown": 0, "Missing": 0}
-        for mh in res.mustHaves:
-            label = mh.label
-            if (
-                label in ("Direct", "Transferable")
-                and verify_quote(mh.provingQuote, mh.sourceFile, fact_files) is None
-            ):
-                label = "Unknown"
-            counts[label] += 1
-        fit = compute_fit(rules.scoring.fit, inputs_from(res, counts, job, profile.settings))
-
-        route = route_after_screening(report, fit.total, holds(rules.gates, flags), pass_cutoff, review_floor)
-        repo.apply_screening(job_id, lane=lane, report=report, fit=fit, route=route, at=now)
+        score = score_screening(rules, res, job, profile.settings, fact_files)
+        route = route_after_screening(
+            report, score.capability, holds(rules.gates, flags), pass_cutoff, review_floor
+        )
+        repo.apply_screening(job_id, lane=lane, report=report, score=score, route=route, at=now)
 
     run_guarded(ctx, body)
 
 
-def inputs_from(res: ScreeningResult, counts: dict[str, int], job: Job, s: ProfileSettings) -> FitInputs:
-    """Buckets from the model; salary from code when the job has a structured USD salary."""
-    salary = res.fit.salary
-    top = job.salaryMax or job.salaryMin
-    if top is not None and (job.salaryCurrency or "USD") == "USD":
-        if top >= s.salaryTargetUsd:
-            salary = "at_or_above_target"
-        elif top >= s.salaryFloorUsd:
-            salary = "between_floor_and_target"
-        else:
-            salary = "below_floor"
-    return FitInputs(
-        must_haves=MustHaveCounts(
-            counts["Direct"], counts["Transferable"], counts["Unknown"], counts["Missing"]
+@dataclass(frozen=True)
+class ScreeningScore:
+    capability: CapabilityBreakdown
+    assessment: Assessment
+    preferences: PreferenceSummary
+    policy_version: str
+    rules_version: str
+
+
+def score_screening(
+    rules, res: ScreeningResult, job: Job, s: ProfileSettings, fact_files: dict[str, str]
+) -> ScreeningScore:
+    """Buckets and labels from the model; every quote checked and every point added by code."""
+    reqs = [
+        Requirement(m.requirement, m.importance, m.label, m.jdQuote, m.provingQuote, m.sourceFile, m.gapNote)
+        for m in res.mustHaves
+    ]
+    assessment = assess_requirements(
+        reqs, job.jdText, fact_files, rules.scoring.capability.requirements.skillAliases
+    )
+    j = res.fit.justifications.model_dump()
+    capability = compute_capability(
+        rules.scoring.capability, assessment, res.fit.centralWork, res.fit.scope, j
+    )
+    salary = salary_bucket(
+        res.fit.salary,
+        job.salaryMax or job.salaryMin,
+        job.salaryCurrency,
+        s.salaryFloorUsd,
+        s.salaryTargetUsd,
+    )
+    preferences = compute_preferences(
+        rules.scoring.preference,
+        PreferenceInputs(
+            work_lane=res.fit.workLane,
+            title_lane=res.fit.titleLane,
+            location=res.fit.location,
+            salary=salary,
+            sponsorship=res.fit.sponsorship,
+            ai_signal_count=len(res.fit.aiSignals),
+            justifications=j,
         ),
-        responsibilities=res.fit.responsibilities,
-        title_lane=res.fit.titleLane,
-        seniority_yoe=res.fit.seniorityYoe,
-        location=res.fit.location,
-        salary=salary,
-        sponsorship=res.fit.sponsorship,
-        ai_signal_count=len(res.fit.aiSignals),
-        justifications=res.fit.justifications.model_dump(),
+    )
+    return ScreeningScore(
+        capability, assessment, preferences, rules.scoring.policyVersion, rules.rulesVersion
     )
 
 

@@ -64,33 +64,43 @@ class ModelSoftFlag(BaseModel):
 
 
 class MustHave(BaseModel):
-    requirement: str
-    label: Literal["Direct", "Transferable", "Unknown", "Missing"]
+    """Field order is the order the model writes them: the evidence comes before the label it supports."""
+
+    requirement: str = Field(
+        description="One requirement per JD bullet; alternatives such as 'Python or Java' are one requirement"
+    )
+    jdQuote: str = Field(description="The JD line that states this requirement, verbatim")
+    importance: Literal["core", "supporting", "preferred"]
     provingQuote: str | None = Field(description="Verbatim bullet from a <file> in the system prompt")
     sourceFile: str | None = Field(description="The path attribute of that <file>")
-    gapNote: str
+    gapNote: str = Field(
+        description="For Transferable: the bridge (what was done, how it maps, what is left)"
+    )
+    label: Literal["Direct", "Transferable", "Unknown", "Missing"]
 
 
 class Justifications(BaseModel):
-    capability: str
-    responsibilities: str
+    requirements: str
+    centralWork: str
+    scope: str
+    workLane: str
     titleLane: str
-    seniorityYoe: str
     logistics: str
     domainDepth: str
 
 
 class FitBuckets(BaseModel):
-    responsibilities: Literal[
-        "building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"
-    ]
+    """Justifications first, so each bucket is chosen after its reason is written."""
+
+    justifications: Justifications
+    centralWork: Literal["direct", "strong_related", "partial", "unsupported"]
+    scope: Literal["comparable", "next_step", "substantial_stretch", "unsupported"]
+    workLane: Literal["building_shipping_ai", "mostly_building", "half_off_target", "mostly_off_target"]
     titleLane: Literal["exact_target_role", "adjacent_engineering", "generic_engineering", "other"]
-    seniorityYoe: Literal["new_grad_0_2", "yoe_1_3", "yoe_2_4", "yoe_3_5"]
     location: Literal["remote_us_or_target_metro", "hybrid_us", "onsite_us"]
     salary: Literal["at_or_above_target", "between_floor_and_target", "unlisted", "below_floor"]
     sponsorship: Literal["available_or_routine", "unstated"]
     aiSignals: list[str] = Field(description="Named tools/models/systems in the JD, not the word AI")
-    justifications: Justifications
 
 
 class ScreeningResult(BaseModel):

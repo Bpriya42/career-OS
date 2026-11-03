@@ -40,6 +40,13 @@ RemovalReason = Literal["gate_failed", "low_score", "manual_borderline", "manual
 Source = Literal["linkedin", "greenhouse", "lever", "ashby", "workday", "jsonld", "manual", "jobradar"]
 WorkMode = Literal["remote", "hybrid", "onsite", "unknown"]
 EvidenceLabel = Literal["Direct", "Transferable", "Unknown", "Missing"]
-Verdict = Literal["Apply now", "Apply after resume fix", "Apply only with referral", "Skip"]
+Verdict = Literal[
+    "Apply now",
+    "Apply as a stretch",
+    "Apply after a specific fix",
+    "Verify before applying",
+    "Keep as backup",
+    "Skip",
+]
 ContactStatus = Literal["not_contacted", "messaged", "replied", "referral_committed"]
 GateName = Literal["location", "seniority_title", "experience_required", "work_authorization"]

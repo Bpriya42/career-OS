@@ -1,6 +1,6 @@
 # 0008 — Whole-word seniority title gate
 
-**Status:** Accepted
+**Status:** Accepted; Senior / Sr. / Snr / Lead now go to review — see 0013
 **Date:** 2026-10-29
 
 ## Context

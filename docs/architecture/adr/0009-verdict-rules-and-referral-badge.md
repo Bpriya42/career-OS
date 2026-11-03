@@ -1,6 +1,6 @@
 # 0009 — Verdict rules and referral badge
 
-**Status:** Accepted
+**Status:** Superseded by 0015
 **Date:** 2026-10-29
 
 ## Context

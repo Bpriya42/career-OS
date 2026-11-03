@@ -12,6 +12,7 @@ def normalise(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).translate(_QUOTES)
     s = re.sub(r"^\s*[-*•◦]\s*", "", s, flags=re.MULTILINE)  # list markers
     s = re.sub(r"\*\*|__|`", "", s)  # markdown emphasis
+    s = re.sub(r"\\([^\w\s])", r"\1", s)  # markdown escapes: "\>90%" in a fact file is ">90%"
     return re.sub(r"\s+", " ", s).strip().lower()
 
 

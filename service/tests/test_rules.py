@@ -35,16 +35,21 @@ def test_each_file_validates(name: str, model: type) -> None:
 def test_load_rules() -> None:
     rules = load_rules(RULES_DIR)
     assert isinstance(rules, Rules)
-    assert rules.scoring.fit.maxima() == {
-        "capability": 30,
-        "responsibilities": 15,
-        "titleLane": 15,
-        "seniorityYoe": 15,
-        "logistics": 15,
-        "domainDepth": 10,
-    }
-    assert sum(rules.scoring.fit.maxima().values()) == 100
     assert sum(c.max for c in rules.scoring.resume.criteria) == 100
+    cap = rules.scoring.capability
+    assert cap.requirements.max + cap.centralWork.max + cap.scope.max == 100
+    assert len(rules.rulesVersion) == 12
+
+
+def test_every_bucket_has_a_description_and_a_rating() -> None:
+    s = load_rules(RULES_DIR).scoring
+    for table in (s.capability.centralWork, s.capability.scope):
+        assert set(table.descriptions) == set(table.buckets)
+        assert table.max == max(table.buckets.values())
+    for key in ("workLane", "titleLane", "location", "salary", "sponsorship"):
+        table = getattr(s.preference, key)
+        assert set(table.descriptions) == set(table.buckets) == set(table.labels), key
+        assert table.max == max(table.buckets.values()), key
 
 
 def test_lane_tables_are_consistent() -> None:

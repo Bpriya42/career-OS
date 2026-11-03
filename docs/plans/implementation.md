@@ -200,9 +200,10 @@ These close the brief's open questions (§12, §C.4). D3, D5, D7, D8, D9, D13 an
 | D10 | Google Sheet (Q3) | Not touched. No import in v1. | — |
 | D11 | JobRadar (Q4) | Out of scope. `source` enum reserves `jobradar`. | — |
 | D12 | Duplicate roles at one company (Q10) | Warn only when the URL matches, or company + title + location match after normalisation (FR-5). Similar titles at the same company are allowed and shown as "Also at {company}: N cards". | — |
-| D13 | Seniority-gate reading | Whole-word match (§7.4): "Lead Engineer" and "Sr. Engineer" fail, "Leadership Development Engineer" passes. | 0008 |
-| D14 | Verdict rules (user, 2026-10-29) | Posted within 24 hours → **Apply now**, message people afterwards. Older than 24 hours → big tech / high-profile AI lab needs a referral first unless one is committed; other companies need a referral only when likelihood is Low and no contact has replied. Skip (Long-shot or 2+ Missing) still wins over everything. Full order in §7.6. | 0009 |
-| D15 | Referral verdict on the card | "Apply only with referral" does **not** hold the job back: the resume is generated and the card reaches To Apply with a **Get referral first** badge, the recommended first move and the kit's outreach hook. | 0009 |
+| D13 | Seniority-gate reading | Whole-word match (§7.4). **Updated 2026-11-03:** Senior / Sr. / Snr / Lead hold the job for review before any model call ("Approve and screen" screens it once); Staff / Principal / management titles still fail. "Leadership Development Engineer" passes. | 0008, 0013 |
+| D14 | Verdict rules (user, 2026-10-29) | Posted within 24 hours → **Apply now**, message people afterwards. Older than 24 hours → big tech / high-profile AI lab needs a referral first unless one is committed; other companies need a referral only when likelihood is Low and no contact has replied. Skip (Long-shot or 2+ Missing) still wins over everything. Full order in §7.6. **Superseded 2026-11-03 by D22.** | 0009 |
+| D15 | Referral verdict on the card | "Apply only with referral" does **not** hold the job back: the resume is generated and the card reaches To Apply with a **Get referral first** badge, the recommended first move and the kit's outreach hook. **Superseded 2026-11-03 by D22:** the badge now reads **Referral helpful** and never reflects a block. | 0009 |
+| D22 | Scoring v2 (user, 2026-11-03) | Capability /100 (requirements 50, central work 30, scope 20) as a range; preferences rated separately and never route; routing ≥ 75 generate, 55–74 or a range crossing a cutoff review, < 55 removed; six verdicts with access as a badge and a qualitative outlook. Sponsorship gates unchanged. | 0014, 0015 |
 | D17 | Gate strictness (user, 2026-10-29) | Three outcomes per gate: pass / fail / **unclear**. Unclear holds the job for review (no spend). The model classifies, `rules/gates.json` maps category → outcome, and a fail needs a JD line that code finds in the JD (§6.2). "Member of Technical Staff" is exempt from the seniority gate. Gate failures can be overridden with **Generate anyway**. | 0011 |
 | D18 | Sponsorship wording (user) | Fail: citizenship, clearance, ITAR US person, green card only, "no sponsorship now or in the future", "no sponsorship for this role". Review: "no H-1B", "case by case". Pass: "must be authorized to work", silent. | 0011 |
 | D19 | Hold flags (user) | Only `salary_below_floor` holds a 60+ job for review; other soft flags are informational. | 0011 |
@@ -995,6 +996,8 @@ Never remove a job. Shown as icons on the card. Flags listed in `softFlags.holdF
 
 ### 6.3 `rules/scoring.json`
 
+> **Superseded by scoring v2 (2026-11-03).** `rules/scoring.json` now has `policyVersion`, `capability`, `preference` and `outlook` sections; the `fit` and `likelihood` blocks are gone and routing is 75 / 55 (ADR 0014, 0015). The committed file is the source of truth. The block below is kept as the v1 record.
+
 ```json
 {
   "fit": {
@@ -1568,6 +1571,8 @@ The matching Pydantic models (`SeniorityTitleRules`, `ExperienceRules`, `SoftFla
 
 ### 7.5 Fit score arithmetic (`domain/fit.py`, literal)
 
+> **Superseded by scoring v2 (2026-11-03).** `domain/fit.py` was replaced by `domain/capability.py` (weighted, quote-checked requirements with Unknown/Unverified ranges) and `domain/preferences.py` (ADR 0014). The block below is kept as the v1 record.
+
 ```python
 from dataclasses import dataclass
 
@@ -1643,6 +1648,8 @@ def round_half_up(x: float) -> int:
 ```
 
 ### 7.6 Likelihood and verdict (`domain/likelihood.py`, literal)
+
+> **Superseded by scoring v2 (2026-11-03).** `domain/likelihood.py` implements the six-way verdict, the qualitative screening outlook and access from contacts; there is no referral, access or freshness input to the verdict (ADR 0015). The block below is kept as the v1 record.
 
 ```python
 from dataclasses import dataclass
@@ -1739,6 +1746,8 @@ def first_move(rules: NetworkingRules, company_type: str, fresh: bool) -> FirstM
 ```
 
 ### 7.7 Routing (`domain/routing.py`, literal)
+
+> **Superseded by scoring v2 (2026-11-03).** `route_after_screening` takes the capability range: high < floor removes (unless nothing was checkable), low < pass cutoff, unsupported central work or no checkable requirement reviews; `route_title_gate` handles the code-only title gate (ADR 0013, 0014). The block below is kept as the v1 record.
 
 Order matters. Removal by gate comes first (cheapest, clearest), then the score floor, then everything that needs the user's eyes, then generation.
 

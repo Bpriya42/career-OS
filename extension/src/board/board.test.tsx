@@ -52,6 +52,7 @@ const card = (over: Partial<JobSummary>): JobSummary =>
     statusDetail: null,
     reviewReasons: [],
     fitTotal: null,
+    fitHigh: null,
     likelihoodBand: null,
     verdict: null,
     referralFirst: false,
