@@ -701,6 +701,7 @@ def screening_breakdown(score) -> dict[str, Any]:
         "total": cap.low,
         "high": cap.high,
         "insufficient": cap.insufficient,
+        "thin": cap.thin,
         "criteria": [
             {
                 "key": c.key,

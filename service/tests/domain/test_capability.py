@@ -2,11 +2,14 @@
 
 from pathlib import Path
 
+import pytest
+
 from career_os.domain.capability import (
     Requirement,
     assess_requirements,
     compute_capability,
     round_half_up,
+    shares_a_skill_term,
 )
 from career_os.rules import load_rules
 
@@ -78,7 +81,11 @@ def test_transferable_earns_0_7() -> None:
 
 
 def test_preferred_and_duplicates_do_not_change_the_score() -> None:
-    base = [req("Build backend services in Python"), req("Evaluate retrieval quality", "Missing")]
+    base = [
+        req("Build backend services in Python"),
+        req("Evaluate retrieval quality", "Missing"),
+        req("Experience with Kubernetes", "Missing", "supporting"),
+    ]
     _, plain = score(base)
     extra = [
         *base,
@@ -140,3 +147,52 @@ def test_central_unsupported_is_reported() -> None:
 def test_round_half_up() -> None:
     assert round_half_up(42.5) == 43
     assert round_half_up(22.5) == 23
+
+
+def test_thin_requirements_count_preferred_items_at_reduced_weight() -> None:
+    """A JD that lists almost everything as preferred is not judged on one line alone."""
+    reqs = [
+        req("Build backend services in Python"),
+        req("Experience with Kubernetes", "Missing", "preferred"),
+        req("Experience with Terraform", "Missing", "preferred"),
+    ]
+    _, c = score(reqs)
+    # W = 3 + 0.5 + 0.5 = 4, E = 3 → 37.5 → 38
+    assert c.thin
+    assert c.criteria[0].low == 38
+    assert c.counts["Missing"] == 2
+
+
+def test_enough_requirements_keep_preferred_items_out() -> None:
+    reqs = [
+        req("Build backend services in Python"),
+        req("Evaluate retrieval quality"),
+        req("Experience with Terraform", "Missing", "supporting"),
+        req("Nice to have: Rust", "Missing", "preferred"),
+    ]
+    _, c = score(reqs)
+    assert not c.thin
+    assert c.counts["Missing"] == 1
+
+
+def test_direct_proof_must_mention_the_skill() -> None:
+    a, _ = score([req("Experience with Kubernetes")])  # PROOF is about a FastAPI service
+    assert a.scored[0].label == "Unverified"
+    assert "does not mention this skill" in a.scored[0].note
+
+
+@pytest.mark.parametrize(
+    ("requirement", "proof", "ok"),
+    [
+        ("Experience with Kubernetes", "Ran services on Kubernetes clusters.", True),
+        ("Front-end work in ReactJS", "Built a dashboard in React and TypeScript.", True),
+        ("Cloud platforms", "Shipped a serverless service on AWS Lambda and S3.", True),
+        ("Version control (Git)", "Merged changes through PR-based workflows.", True),
+        ("Automated tests", "Added pytest suites to the API.", True),
+        ("Version control (Git)", "Met weekly with client stakeholders.", False),
+        ("Proficient in Java", "Built React apps in JavaScript.", False),
+        ("Strong experience building software", "Anything at all.", True),  # no specific skill to check
+    ],
+)
+def test_shares_a_skill_term(requirement: str, proof: str, ok: bool) -> None:
+    assert shares_a_skill_term(requirement, proof, CAP.requirements.skillAliases) is ok

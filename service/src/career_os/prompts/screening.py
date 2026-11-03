@@ -76,7 +76,7 @@ def screening_prompt(
 
 ROLE: {job.title} at {job.company}
 Location: {job.location or "Not specified"} | Arrangement: {job.workMode}
-Salary: {fmt_salary(job)}
+Salary: {fmt_salary(job)} (candidate floor ${settings.salaryFloorUsd:,}, target ${settings.salaryTargetUsd:,})
 Employment type: {job.employmentType or "Not specified"}
 Key signals: {job.signals or "None noted"}
 Lane (auto-classified): {lane_label(lane.primary)}{secondary}
@@ -98,9 +98,10 @@ Candidate work-authorisation facts (current, from the candidate): {settings.work
 {importance_guide(scoring)}
      Eligibility facts (authorisation, location, enrollment) are gates above, never requirements here.
    - label: Direct (a specific bullet proves it), Transferable (adjacent work a reasonable reviewer accepts), Unknown (the files neither prove nor rule it out), Missing (not done and cannot honestly be claimed). Missing resume wording alone is not Missing if the fact files show the experience.
-   - provingQuote: a verbatim bullet from a <file> in the system prompt, with its sourceFile. Required for Direct and Transferable; code checks it and treats an unfound quote as unverified.
+   - provingQuote: a verbatim bullet from a <file> in the system prompt, with its sourceFile. Required for Direct and Transferable; code checks it and treats an unfound quote as unverified. For Direct, pick the bullet that names the skill itself (the tool, language or practice); a bullet that does not mention it is treated as unverified.
    - gapNote: for Transferable, name the bridge: what the candidate did, how it maps, what is left to learn. For Missing or Unknown, the gap.
 4. BUCKETS: choose exactly one bucket for each, with a one-line justification each (justifications.requirements summarises the evidence map; justifications.logistics covers location, salary and sponsorship). Do not compute totals; the system does the arithmetic.
 {bucket_guide(scoring)}
+   salary: read the JD text as well as the Salary field above; a pay range stated anywhere in the JD counts as listed (compare its top with the candidate's floor and target).
    aiSignals: named tools, models or systems in the JD (not the word "AI").
 """  # noqa: E501

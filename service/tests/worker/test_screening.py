@@ -65,6 +65,7 @@ HIGH = dict(
 )
 CORE = "2+ years of experience building ML systems in Python"
 SUPPORTING = "Experience with PyTorch"
+SKILLS_LINE = "Python, TypeScript, FastAPI, React, PostgreSQL, Airflow, PyTorch, LangGraph, Docker"
 INVENTED = "Led a team of five engineers shipping a robotics platform to production."
 
 
@@ -100,7 +101,7 @@ def result(
 ) -> ScreeningResult:
     musts = [
         must(CORE, "core", core),
-        must(SUPPORTING, "supporting", supporting, INVENTED if invented_supporting else QUOTE),
+        must(SUPPORTING, "supporting", supporting, INVENTED if invented_supporting else SKILLS_LINE),
         *(extra or []),
     ]
     return ScreeningResult.model_validate(

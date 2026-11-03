@@ -166,7 +166,9 @@ def score_screening(
         Requirement(m.requirement, m.importance, m.label, m.jdQuote, m.provingQuote, m.sourceFile, m.gapNote)
         for m in res.mustHaves
     ]
-    assessment = assess_requirements(reqs, job.jdText, fact_files)
+    assessment = assess_requirements(
+        reqs, job.jdText, fact_files, rules.scoring.capability.requirements.skillAliases
+    )
     j = res.fit.justifications.model_dump()
     capability = compute_capability(
         rules.scoring.capability, assessment, res.fit.centralWork, res.fit.scope, j

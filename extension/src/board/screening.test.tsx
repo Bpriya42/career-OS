@@ -116,6 +116,7 @@ const review = card({
     policyVersion: "scoring-v2",
     rulesVersion: "abc123def456",
     insufficient: false,
+    thin: false,
     criteria: [
       { key: "requirements", label: "Weighted requirement evidence", points: 26, high: 34, max: 50, justification: "Python proven; retrieval unverified" },
       { key: "centralWork", label: "Central responsibilities", points: 22, high: 22, max: 30, justification: "Strong related examples" },

@@ -118,6 +118,7 @@ export interface FitBreakdown {
   rulesVersion: string | null;
   high: number | null;
   insufficient: boolean;
+  thin: boolean;
   counts: Record<string, number>;
   requirements: RequirementRow[];
   droppedRequirements: string[];

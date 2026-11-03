@@ -70,6 +70,9 @@ class RequirementRules(BaseModel):
     max: int
     weights: dict[Literal["core", "supporting"], int]
     evidence: dict[Literal["Direct", "Transferable", "Missing"], float]  # Unknown / Unverified give a range
+    thinBelow: int  # fewer scored requirements than this: preferred items count too, at reduced weight
+    preferredWeightWhenThin: float
+    skillAliases: dict[str, list[str]]  # requirement term → proof terms accepted as showing it
     importanceDescriptions: dict[Importance, str]
 
 

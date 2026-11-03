@@ -344,6 +344,11 @@ function CapabilityView({ b }: { b: FitBreakdown }) {
           </tbody>
         </table>
       )}
+      {b.thin && (
+        <p className="muted small">
+          This JD lists few firm requirements, so its preferred items were counted too, at reduced weight.
+        </p>
+      )}
       {b.droppedRequirements.length > 0 && (
         <p className="muted small">Not in the JD, so not scored: {b.droppedRequirements.join("; ")}</p>
       )}

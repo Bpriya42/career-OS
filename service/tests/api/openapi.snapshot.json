@@ -415,6 +415,11 @@
             ],
             "title": "Rulesversion"
           },
+          "thin": {
+            "default": false,
+            "title": "Thin",
+            "type": "boolean"
+          },
           "total": {
             "title": "Total",
             "type": "integer"

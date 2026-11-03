@@ -132,6 +132,7 @@ class FitBreakdownOut(BaseModel):
     rulesVersion: str | None = None
     high: int | None = None
     insufficient: bool = False
+    thin: bool = False  # few core/supporting requirements: preferred items were counted at reduced weight
     counts: dict[str, int] = {}
     requirements: list[RequirementOut] = []
     droppedRequirements: list[str] = []
