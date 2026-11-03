@@ -1,4 +1,7 @@
-// Board page (plan §12). Placeholder until Phase 1.
+// Board page (plan §12.6).
 import { createRoot } from "react-dom/client";
+import "../ui.css";
+import "./board.css";
+import { App } from "./App";
 
-createRoot(document.getElementById("root")!).render(<p>career-OS board — coming in Phase 1.</p>);
+createRoot(document.getElementById("root")!).render(<App />);
