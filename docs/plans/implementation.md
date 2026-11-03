@@ -3264,7 +3264,8 @@ import re
 import unicodedata
 
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-"})
-_NUM = re.compile(r"~?\d[\d,.]*\s*%?")
+# A number must end in a digit, so sentence punctuation after it ("by 40." / "in 2024,") is not part of it.
+_NUM = re.compile(r"~?\d(?:[\d,.]*\d)?\s*%?")
 
 
 def normalise(s: str) -> str:
@@ -3289,6 +3290,8 @@ def numbers_preserved(resume_text: str, source_quote: str) -> list[str]:
     src = {n.replace(" ", "") for n in _NUM.findall(source_quote)}
     return [n for n in (x.replace(" ", "") for x in _NUM.findall(resume_text)) if n not in src]
 ```
+
+Phase 2 change: the original `_NUM` (`~?\d[\d,.]*\s*%?`) swallowed trailing sentence punctuation, so "in 2024," read as `2024,` and failed against a source line with "2024 ". Numbers now must end in a digit.
 
 `files` contains only the fact sources loaded in this run (Master + matched lane files). Effects:
 - Evidence map / keyword map: a `Direct` or `Transferable` label whose quote fails → relabelled `Unknown` with gap note "quote not found in ground truth"; a COVERED keyword that fails → MISSING.
