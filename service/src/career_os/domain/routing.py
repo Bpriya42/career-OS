@@ -39,3 +39,23 @@ def route_after_screening(
     if reasons:
         return Route("review", score=fit_total, review_reasons=reasons)
     return Route("generate", score=fit_total)
+
+
+def describe_review(reasons: list[str]) -> str:
+    """The card's one-line `status_detail` for a review (plan §20): "borderline 55; salary below floor: …"."""
+    parts: list[str] = []
+    for r in reasons:
+        kind, _, rest = r.partition(":")
+        if kind == "score_borderline":
+            parts.append(f"borderline {rest}")
+        elif kind == "gate_unclear":
+            gate, _, line = rest.partition(":")
+            parts.append(
+                f"{gate.replace('_', ' ')} unclear: {line}" if line else f"{gate.replace('_', ' ')} unclear"
+            )
+        elif kind == "hold":
+            flag, _, detail = rest.partition(":")
+            parts.append(f"{flag.replace('_', ' ')}: {detail}" if detail else flag.replace("_", " "))
+        else:
+            parts.append(r)
+    return "; ".join(parts)

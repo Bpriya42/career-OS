@@ -2999,6 +2999,20 @@ def run_screening(cfg, rules, repo, job_id: int) -> None:
 
 `inputs_from` builds `FitInputs` from the buckets, overriding `salary` with code when the job has structured salary (compare `salaryMax or salaryMin` with `salaryTargetUsd` / `salaryFloorUsd`). `repo.apply_screening` writes everything in one transaction: lane, `gate_results`, `soft_flags`, fit, `review_reasons`, column/status per the route, and a `stage_events` row (actor `system`) when the route is Removed.
 
+**Phase 2 implementation notes** (where the code differs from the literal blocks above, and why):
+
+- `run_screening(cfg, rules, repo, job_id, llm=None)`: the optional `llm` lets tests inject a stub provider. The title-gate removal goes through `route_after_screening` like every other route, so its text is built in one place.
+- `screening_prompt(job, lane, settings, lane_label)` (§16.2) receives the `Job` API model, so it reads `job.workMode`, `job.employmentType` and `job.jdText` (camelCase); `lane_label` is a lookup built from `rules/lanes.json`. `fmt_salary` prints "Not listed", one amount, or a range with the currency.
+- Empty JD (§6.2.2): code forces the three model gates to `silent` whatever the model returned, and adds the informational flag `no_jd_text` ("No JD text — screened on title only").
+- `repo.apply_screening(...)` returns `False` and writes nothing when the job left `screening` while the call ran (the user edited the JD, which re-queues it, or moved the card). A stale result never overwrites the user's change.
+- `needs_review` sets `status_detail` from `domain.routing.describe_review` ("borderline 55", "work authorization unclear: <line>", "salary below floor: <detail>").
+- Retry of a failed screening starts a new run; the one-call screening has no earlier step outputs worth carrying over. Generation (Phase 3) will carry outputs forward.
+- The worker dispatches the screening lane only. Jobs routed to generation wait in `awaiting_generation` until Phase 3 adds `run_generation` to `worker/loop.py`.
+- Errors: `llm/client.py` defines `LlmError` (carries `usage` when tokens were spent, so refused and truncated calls are still billed) with subclasses `ModelRefused`, `ApiKeyMissing` ("API key not set") and `ProviderUnavailable` ("Anthropic error 529: overloaded", built from the error *type* only, since the body can echo the request). The façade prefixes the purpose ("screening: model declined (…)", "screening: response did not match schema") except for the last two, which are already full sentences (§20). `run_guarded` treats every `LlmError` like `ModelRefused`, and reports a Pydantic `ValidationError` by error count only, because its message echoes the data (profile values or model output).
+- The façade checks the model's price before calling, not after: the plan's `record` raised only once the call had been paid for.
+- `research` is not on the providers or the façade yet; it arrives with the research step in Phase 3.
+- API additions: `Job.gateResults`, `Job.fitBreakdown`, `Job.laneSecondaryLabel`; `removalReason`/`removalDetail` moved to `JobSummary` so Removed cards show the reason; `POST /jobs/{id}/approve|remove|override|retry|rescreen` and `GET /spend` as in §9.4.
+
 `ScreeningResult` (`llm/schemas.py`, literal):
 
 ```python

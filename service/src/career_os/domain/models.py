@@ -5,6 +5,7 @@ Field names are camelCase because these models are the JSON contract with the ex
 """
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
 
@@ -12,6 +13,7 @@ from career_os.domain.types import (
     ClosedOutcome,
     Column,
     ContactStatus,
+    GateName,
     ProcessingStatus,
     RejectionOutcome,
     Source,
@@ -78,6 +80,30 @@ class SoftFlagOut(BaseModel):
     detail: str
 
 
+class GateOut(BaseModel):
+    """One gate as screening decided it (plan §6.2); `evidenceLine` is the verified JD line."""
+
+    gate: GateName
+    outcome: Literal["pass", "fail", "unclear"]
+    category: str
+    evidenceLine: str | None
+    decidedBy: Literal["code", "model"]
+    note: str
+
+
+class FitCriterionOut(BaseModel):
+    key: str
+    label: str
+    points: int
+    max: int
+    justification: str
+
+
+class FitBreakdownOut(BaseModel):
+    total: int
+    criteria: list[FitCriterionOut]
+
+
 class JobSummary(BaseModel):
     """One board card (§18.2)."""
 
@@ -105,6 +131,8 @@ class JobSummary(BaseModel):
     sameCompanyCount: int  # other open cards at this company: "Also at {company}: N cards" (D12)
     rejectionOutcome: RejectionOutcome | None
     closedOutcome: ClosedOutcome | None
+    removalReason: str | None
+    removalDetail: str | None  # e.g. "GATE FAILED: work_authorization — <JD line>"
 
 
 class Job(JobSummary):
@@ -121,9 +149,10 @@ class Job(JobSummary):
     employmentType: str
     rejectedFrom: Column | None
     closedAt: datetime | None
-    removalReason: str | None
-    removalDetail: str | None
     gateOverride: bool
+    laneSecondaryLabel: str | None
+    gateResults: list[GateOut]
+    fitBreakdown: FitBreakdownOut | None
     stem: str | None
     notes: str
     updatedAt: datetime

@@ -59,6 +59,31 @@ export interface SoftFlag {
   detail: string;
 }
 
+export type GateName = "location" | "seniority_title" | "experience_required" | "work_authorization";
+
+/** One gate as screening decided it (plan §6.2); `evidenceLine` is the JD line code found in the JD. */
+export interface GateOut {
+  gate: GateName;
+  outcome: "pass" | "fail" | "unclear";
+  category: string;
+  evidenceLine: string | null;
+  decidedBy: "code" | "model";
+  note: string;
+}
+
+export interface FitCriterion {
+  key: string;
+  label: string;
+  points: number;
+  max: number;
+  justification: string;
+}
+
+export interface FitBreakdown {
+  total: number;
+  criteria: FitCriterion[];
+}
+
 export interface JobSummary {
   id: number;
   title: string;
@@ -84,6 +109,8 @@ export interface JobSummary {
   sameCompanyCount: number;
   rejectionOutcome: RejectionOutcome | null;
   closedOutcome: ClosedOutcome | null;
+  removalReason: string | null;
+  removalDetail: string | null;
 }
 
 export interface Job extends JobSummary {
@@ -98,9 +125,10 @@ export interface Job extends JobSummary {
   employmentType: string;
   rejectedFrom: Column | null;
   closedAt: string | null;
-  removalReason: string | null;
-  removalDetail: string | null;
   gateOverride: boolean;
+  laneSecondaryLabel: string | null;
+  gateResults: GateOut[];
+  fitBreakdown: FitBreakdown | null;
   stem: string | null;
   notes: string;
   updatedAt: string;
@@ -177,6 +205,17 @@ export interface MoveBody {
   to?: Column;
   closedOutcome?: ClosedOutcome;
   note?: string;
+}
+
+export interface NoteBody {
+  note?: string;
+}
+
+/** GET /spend: this calendar month (UTC) against the cap. */
+export interface Spend {
+  monthUsd: number;
+  capUsd: number;
+  calls: number;
 }
 
 export interface ContactList {

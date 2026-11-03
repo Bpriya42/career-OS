@@ -1,19 +1,50 @@
 """Pipeline worker (plan §9.6).
 
-Phase 1 stub: app.py starts it, so it exists, but it dispatches nothing. Screening and generation
-arrive in Phase 2 and replace this body with the dispatch loop from the plan.
+Lanes run independently so a long generation never blocks screening. Phase 2 dispatches screening only:
+jobs routed to generation wait in `awaiting_generation` until Phase 3 adds `run_generation` here.
 """
 
 import asyncio
+import contextlib
+import logging
+
+from career_os.worker.screen import run_screening
+
+log = logging.getLogger("career_os.worker")
 
 
 class Worker:
     def __init__(self, cfg, rules, repo):
         self.cfg, self.rules, self.repo = cfg, rules, repo
         self._stop = asyncio.Event()
+        self._busy = {"screening": False}
+        self._tasks: set[asyncio.Task] = set()  # keep references so running tasks are not collected
 
     def stop(self) -> None:
         self._stop.set()
 
     async def run_forever(self) -> None:
-        await self._stop.wait()
+        while not self._stop.is_set():
+            self._dispatch("screening", "awaiting_screening", run_screening)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), timeout=2.0)
+
+    def _dispatch(self, lane: str, status: str, fn) -> None:
+        if self._busy[lane]:
+            return
+        job_id = self.repo.next_job_id(status)  # oldest captured_at with that status
+        if job_id is None:
+            return
+        self._busy[lane] = True
+
+        async def go():
+            try:
+                await asyncio.to_thread(fn, self.cfg, self.rules, self.repo, job_id)
+            except Exception:  # fn records its own failure; this is a last resort
+                log.exception("unhandled error in %s for job %s", lane, job_id)
+            finally:
+                self._busy[lane] = False
+
+        task = asyncio.create_task(go())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)

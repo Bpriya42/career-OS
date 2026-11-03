@@ -121,3 +121,97 @@ def move(job_id: int, body: MoveBody, request: Request) -> JobOut:
 
 def _404():
     raise HTTPException(404, "job not found")
+
+
+class NoteBody(BaseModel):
+    note: str | None = None
+
+
+@router.post("/{job_id}/approve", responses={409: {"description": "the job is no longer awaiting review"}})
+def approve(job_id: int, request: Request) -> JobOut:
+    """FR-18a: needs_review (any reason) → awaiting_generation."""
+    repo = request.app.state.repo
+    repo.get_job(job_id) or _404()
+    try:
+        repo.approve_review(job_id, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/remove", responses={409: {"description": "the card moved since it was read"}})
+def remove(job_id: int, body: NoteBody, request: Request) -> JobOut:
+    """A card waiting for review → Removed (`manual_borderline`); any other removable card → `manual`."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    src: Column = job["column_key"]
+    if job["closed_outcome"] is not None or not can_move(src, "removed"):
+        raise HTTPException(422, f"cannot remove a card in {src}")
+    reason = "manual_borderline" if job["processing_status"] == "needs_review" else "manual"
+    try:
+        repo.move_job(
+            job_id,
+            src,
+            "removed",
+            actor="user",
+            rejection_outcome=None,
+            note=body.note,
+            at=datetime.now(UTC).isoformat(),
+            reason=reason,
+        )
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/override", responses={409: {"description": "the card moved since it was read"}})
+def override(job_id: int, body: NoteBody, request: Request) -> JobOut:
+    """Generate anyway (D17): only for Removed cards with reason `gate_failed`."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    if job["column_key"] != "removed" or job["removal_reason"] != "gate_failed":
+        raise HTTPException(422, "Generate anyway is only for cards removed by a gate")
+    try:
+        repo.override_gate(job_id, body.note, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/retry", responses={409: {"description": "the job changed since it was read"}})
+def retry(job_id: int, request: Request) -> JobOut:
+    """From screening_failed / generation_failed / spend_cap_reached / needs_attention."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    target = repo.retry_target(job_id)
+    if target is None:
+        raise HTTPException(422, f"nothing to retry in status {job['processing_status']}")
+    try:
+        repo.retry(job_id, job["processing_status"], target, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    log.info("job %s retry → %s", job_id, target)
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/rescreen", responses={409: {"description": "the card moved since it was read"}})
+def rescreen(job_id: int, request: Request) -> JobOut:
+    """FR-18: Removed → Queue, awaiting_screening."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    if job["column_key"] != "removed":
+        raise HTTPException(422, "only Removed cards can be re-screened")
+    try:
+        repo.move_job(
+            job_id,
+            "removed",
+            "queue",
+            actor="user",
+            rejection_outcome=None,
+            note=None,
+            at=datetime.now(UTC).isoformat(),
+            reason="rescreen",
+        )
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))

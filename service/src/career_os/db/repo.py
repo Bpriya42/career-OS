@@ -21,6 +21,7 @@ from career_os.domain.models import (
     RunOut,
     StageEvent,
 )
+from career_os.domain.routing import describe_review
 from career_os.rules import Rules
 
 
@@ -329,6 +330,224 @@ class Repo:
                 (status, detail, datetime.now(UTC).isoformat(), job_id),
             )
 
+    # ---------- review actions (FR-18a, D17) ----------
+
+    def approve_review(self, job_id: int, at: str) -> None:
+        """Needs review (any reason) → awaiting_generation; the reasons are cleared."""
+        with connect(self.db_path) as conn:
+            n = conn.execute(
+                "UPDATE jobs SET processing_status = 'awaiting_generation', review_reasons = NULL,"
+                " status_detail = NULL, updated_at = ? WHERE id = ? AND processing_status = 'needs_review'",
+                (at, job_id),
+            ).rowcount
+        if n == 0:
+            raise ConcurrentChange(f"job {job_id} is not awaiting review")
+
+    def override_gate(self, job_id: int, note: str | None, at: str) -> None:
+        """Generate anyway: Removed (gate_failed) → Queue, awaiting_generation, gate_override = 1."""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute(
+                "SELECT column_key, removal_reason FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if cur is None or cur["column_key"] != "removed" or cur["removal_reason"] != "gate_failed":
+                raise ConcurrentChange(f"job {job_id} is not removed by a gate")
+            conn.execute(
+                "UPDATE jobs SET column_key = 'queue', processing_status = 'awaiting_generation',"
+                " status_detail = NULL, review_reasons = NULL, gate_override = 1, updated_at = ?"
+                " WHERE id = ?",
+                (at, job_id),
+            )
+            conn.execute(
+                "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason, note)"
+                " VALUES (?, 'removed', 'queue', ?, 'user', 'gate_override', ?)",
+                (job_id, at, note),
+            )
+
+    def retry_target(self, job_id: int) -> str | None:
+        """The status Retry returns a failed job to (plan §9.4), or None when Retry does not apply."""
+        job = self.get_job(job_id)
+        if job is None:
+            return None
+        status = job["processing_status"]
+        if status == "screening_failed":
+            return "awaiting_screening"
+        if status in ("generation_failed", "needs_attention"):
+            return "awaiting_generation"
+        if status == "spend_cap_reached":
+            with connect(self.db_path) as conn:
+                run = conn.execute(
+                    "SELECT kind FROM pipeline_runs WHERE job_id = ? ORDER BY id DESC LIMIT 1", (job_id,)
+                ).fetchone()
+            return "awaiting_generation" if run and run["kind"] != "screening" else "awaiting_screening"
+        return None
+
+    def retry(self, job_id: int, from_status: str, to_status: str, at: str) -> None:
+        with connect(self.db_path) as conn:
+            n = conn.execute(
+                "UPDATE jobs SET processing_status = ?, status_detail = NULL, updated_at = ?"
+                " WHERE id = ? AND processing_status = ?",
+                (to_status, at, job_id, from_status),
+            ).rowcount
+        if n == 0:
+            raise ConcurrentChange(f"job {job_id} changed; reload and retry")
+
+    # ---------- pipeline runs (§9.6) ----------
+
+    def start_run(self, job_id: int, kind: str) -> int:
+        with connect(self.db_path) as conn:
+            run_id = conn.execute(
+                "INSERT INTO pipeline_runs (job_id, kind, status, started_at) VALUES (?, ?, 'running', ?)",
+                (job_id, kind, datetime.now(UTC).isoformat()),
+            ).lastrowid
+        assert run_id is not None
+        return run_id
+
+    def set_run_step(self, run_id: int, step: str) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE pipeline_runs SET step = ? WHERE id = ?", (step, run_id))
+
+    def get_run_outputs(self, run_id: int) -> dict[str, Any]:
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT outputs FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        return _json(row["outputs"] if row else None, {})
+
+    def save_run_outputs(self, run_id: int, outputs: dict[str, Any]) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE pipeline_runs SET outputs = ? WHERE id = ?", (json.dumps(outputs), run_id))
+
+    def save_profile_hashes(self, run_id: int, opened: dict[str, str]) -> None:
+        with connect(self.db_path) as conn, transaction(conn):
+            row = conn.execute("SELECT profile_hashes FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+            merged = _json(row["profile_hashes"] if row else None, {}) | opened
+            conn.execute(
+                "UPDATE pipeline_runs SET profile_hashes = ? WHERE id = ?", (json.dumps(merged), run_id)
+            )
+
+    def finish_run(self, run_id: int, status: str, error: str | None = None) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE pipeline_runs SET status = ?, error = ?, finished_at = ? WHERE id = ?",
+                (status, error, datetime.now(UTC).isoformat(), run_id),
+            )
+
+    def apply_screening(self, job_id: int, *, lane, report, fit, route, at: datetime) -> bool:
+        """Write the whole screening outcome in one transaction (§10.4).
+
+        Skipped (returns False) when the job left `screening` meanwhile: the user edited it (re-queued)
+        or moved it, and a stale result must not overwrite that.
+        """
+        ts = at.isoformat()
+        gates = [
+            {
+                "gate": g.gate,
+                "outcome": g.outcome,
+                "category": g.category,
+                "evidenceLine": g.evidence_line,
+                "decidedBy": g.decided_by,
+                "note": g.note,
+            }
+            for g in report.gates
+        ]
+        flags = [{"kind": f.kind, "detail": f.detail} for f in report.flags]
+        breakdown = None
+        if fit is not None:
+            breakdown = {
+                "total": fit.total,
+                "criteria": [
+                    {
+                        "key": c.key,
+                        "label": c.label,
+                        "points": c.points,
+                        "max": c.max,
+                        "justification": c.justification,
+                    }
+                    for c in fit.criteria
+                ],
+            }
+        sets: dict[str, Any] = {
+            "lane_primary": lane.primary,
+            "lane_secondary": lane.secondary,
+            "gate_results": json.dumps(gates),
+            "soft_flags": json.dumps(flags),
+            "fit_total": fit.total if fit is not None else None,
+            "fit_breakdown": json.dumps(breakdown) if breakdown else None,
+            "updated_at": ts,
+        }
+        if route.to == "removed":
+            sets |= {
+                "column_key": "removed",
+                "processing_status": "none",
+                "status_detail": None,
+                "review_reasons": None,
+                "removal_reason": route.reason,
+                "removal_detail": route.detail,
+            }
+        elif route.to == "review":
+            sets |= {
+                "processing_status": "needs_review",
+                "status_detail": describe_review(route.review_reasons),
+                "review_reasons": json.dumps(route.review_reasons),
+            }
+        else:
+            sets |= {
+                "processing_status": "awaiting_generation",
+                "status_detail": None,
+                "review_reasons": None,
+            }
+        cols = ", ".join(f"{k} = ?" for k in sets)
+        with connect(self.db_path) as conn, transaction(conn):
+            n = conn.execute(
+                f"UPDATE jobs SET {cols}"
+                " WHERE id = ? AND processing_status = 'screening' AND column_key = 'queue'",
+                (*sets.values(), job_id),
+            ).rowcount
+            if n and route.to == "removed":
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason, note)"
+                    " VALUES (?, 'queue', 'removed', ?, 'system', ?, ?)",
+                    (job_id, ts, route.reason, route.detail),
+                )
+        return bool(n)
+
+    # ---------- spend (§10.1a) ----------
+
+    def insert_llm_call(
+        self, run_id, provider: str, model: str, purpose: str, usage, cost: float, stop_reason, at: str
+    ) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO llm_calls (run_id, provider, model, purpose, input_tokens, output_tokens,"
+                " cache_read_tokens, cache_write_tokens, web_searches, cost_usd, stop_reason, at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    provider,
+                    model,
+                    purpose,
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cache_read_tokens,
+                    usage.cache_write_tokens,
+                    usage.web_searches,
+                    cost,
+                    stop_reason,
+                    at,
+                ),
+            )
+
+    def month_spend(self, now: datetime | None = None) -> tuple[float, int]:
+        """(USD, calls) since the first of the current month, UTC."""
+        start = (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS n FROM llm_calls WHERE at >= ?",
+                (start.isoformat(),),
+            ).fetchone()
+        return float(row["usd"]), int(row["n"])
+
+    def month_spend_usd(self) -> float:
+        return self.month_spend()[0]
+
     # ---------- start-up ----------
 
     def fail_orphaned_runs(self) -> None:
@@ -490,6 +709,9 @@ def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str,
         "removalReason": r["removal_reason"],
         "removalDetail": r["removal_detail"],
         "gateOverride": bool(r["gate_override"]),
+        "laneSecondaryLabel": lane_labels.get(r["lane_secondary"] or ""),
+        "gateResults": _json(r["gate_results"], []),
+        "fitBreakdown": _json(r["fit_breakdown"], None),
         "stem": r["stem"],
         "notes": r["notes"],
         "updatedAt": r["updated_at"],
