@@ -34,8 +34,9 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
     job = repo.get_job_model(job_id)  # JobDraft + db fields
     if job is None:
         return
+    if not repo.claim(job_id, "awaiting_screening", "screening"):
+        return  # another worker took it, or the user moved it meanwhile
     run_id = repo.start_run(job_id, "screening")
-    repo.set_status(job_id, "screening")
     ctx = RunContext(repo, run_id, job_id, failed_status="screening_failed")
 
     def body() -> None:

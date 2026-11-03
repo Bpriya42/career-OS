@@ -323,6 +323,16 @@ class Repo:
                 (job_id, src, src, at, outcome, note),
             )
 
+    def claim(self, job_id: int, from_status: str, to_status: str) -> bool:
+        """Move a job from one status to the next only if it is still there: one worker per job."""
+        with connect(self.db_path) as conn:
+            n = conn.execute(
+                "UPDATE jobs SET processing_status = ?, status_detail = NULL, updated_at = ?"
+                " WHERE id = ? AND processing_status = ?",
+                (to_status, datetime.now(UTC).isoformat(), job_id, from_status),
+            ).rowcount
+        return n == 1
+
     def set_status(self, job_id: int, status: str, detail: str | None = None) -> None:
         with connect(self.db_path) as conn:
             conn.execute(

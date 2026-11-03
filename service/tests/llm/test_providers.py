@@ -138,3 +138,20 @@ def test_openai_request_shape_and_cached_tokens(monkeypatch) -> None:
     res.output_parsed = None
     with pytest.raises(ModelRefused):
         call(p)
+
+
+def test_anthropic_400_shows_the_api_reason(ant) -> None:
+    p, use = ant
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    err = anthropic.APIStatusError(
+        "bad",
+        response=httpx.Response(400, request=req),
+        body={
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": "output_format: bad schema"},
+        },
+    )
+    use(err)
+    with pytest.raises(ProviderUnavailable) as e:
+        call(p)
+    assert str(e.value) == "Anthropic error 400: invalid request — output_format: bad schema"

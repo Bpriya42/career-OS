@@ -57,8 +57,12 @@ def _usage(u) -> Usage:
 
 
 def _reason(e: anthropic.APIStatusError) -> str:
-    """The error type only ("overloaded_error" → "overloaded"); the body could echo the request."""
+    """ "overloaded" for server-side errors; for a rejected request (400/404/413/422) the API's message
+    too, which names the bad parameter or model, cut to 300 characters."""
     body = e.body if isinstance(e.body, dict) else {}
     err = body.get("error") if isinstance(body.get("error"), dict) else {}
-    kind = str(err.get("type") or "request failed")
-    return kind.removesuffix("_error").replace("_", " ")
+    kind = str(err.get("type") or "request failed").removesuffix("_error").replace("_", " ")
+    message = " ".join(str(err.get("message") or "").split())
+    if e.status_code in (400, 404, 413, 422) and message:
+        return f"{kind} — {message[:300]}"
+    return kind

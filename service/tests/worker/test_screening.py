@@ -696,3 +696,15 @@ def test_screening_uses_openai_after_the_switch(client, cfg, monkeypatch) -> Non
         pytest.approx((6000 * p.input + 900 * p.output + 5000 * p.cacheRead) / 1e6),
         1,
     )
+
+
+def test_a_job_is_screened_once_even_with_two_workers(cfg, rules, repo) -> None:
+    """Two service copies may both see the job as awaiting; only the first claim runs it."""
+    repo.ensure_default_settings(rules)
+    job_id = _job(repo)
+    assert repo.claim(job_id, "awaiting_screening", "screening") is True  # the other copy got there first
+    provider = StubProvider(RuntimeError("model must not be called"))
+    llm = Llm(repo, rules.pricing, repo.settings)
+    llm._providers["anthropic"] = provider
+    run_screening(cfg, rules, repo, job_id, llm=llm)
+    assert provider.calls == [] and repo.job_runs(job_id) == []
