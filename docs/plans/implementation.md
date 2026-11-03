@@ -3605,6 +3605,7 @@ export default defineConfig({
 
 ```ts
 import type { JobDraft } from "../types";
+import { htmlToText } from "./text";
 
 export function fromJsonLd(doc: Document): Omit<JobDraft, "source"> | null {
   for (const s of doc.querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"]')) {
@@ -3615,19 +3616,21 @@ export function fromJsonLd(doc: Document): Omit<JobDraft, "source"> | null {
     if (!jp) continue;
     const addr = [jp.jobLocation].flat()[0]?.address ?? {};
     const salary = jp.baseSalary?.value ?? {};
-    const tmp = doc.createElement("div");
-    tmp.innerHTML = String(jp.description ?? "");
+    const posted = jp.datePosted ? new Date(jp.datePosted) : null;
     return {
       title: String(jp.title ?? "").trim(),
       company: String(jp.hiringOrganization?.name ?? "").trim(),
-      location: [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(Boolean).join(", "),
+      location: [addr.addressLocality, addr.addressRegion, addr.addressCountry]
+        .map((p) => (typeof p === "object" && p ? p.name : p))
+        .filter(Boolean)
+        .join(", "),
       workMode: jp.jobLocationType === "TELECOMMUTE" ? "remote" : "unknown",
       url: location.href,
-      jdText: (tmp.innerText || tmp.textContent || "").trim(),
+      jdText: htmlToText(String(jp.description ?? "")),
       salaryMin: num(salary.minValue ?? salary.value),
       salaryMax: num(salary.maxValue ?? salary.value),
       salaryCurrency: jp.baseSalary?.currency ?? null,
-      postedAt: jp.datePosted ? new Date(jp.datePosted).toISOString() : null,
+      postedAt: posted && !isNaN(posted.getTime()) ? posted.toISOString() : null,
       postedAtDateOnly: /^\d{4}-\d{2}-\d{2}$/.test(String(jp.datePosted ?? "")),
       signals: [jp.skills, jp.occupationalCategory].flat().filter(Boolean).join(", "),
       employmentType: [jp.employmentType].flat().filter(Boolean).join(", "),
@@ -3642,13 +3645,15 @@ const num = (v: unknown): number | null => {
 };
 ```
 
+Phase 1 changes to the original literal, each from a realistic page: the description goes through `htmlToText` (`content/text.ts`), which parses with `DOMParser` (inert: nothing in the description runs or loads), decodes a second time when the ATS escaped the HTML (Greenhouse sends `&lt;p&gt;`), and keeps paragraph breaks and `- ` bullets; `addressCountry` may be a `Country` object, so its `name` is used; an unparseable `datePosted` gives `postedAt: null` instead of throwing.
+
 **LinkedIn (D7): no extractor in v1.** On a LinkedIn job page the popup falls back to manual add: the user pastes the JD and the title/company, and `source` is `manual`. LinkedIn pages rarely expose JSON-LD to logged-in users and their DOM changes often, which is why it was dropped. `norm_url` still normalises LinkedIn URLs (§7.11) so a pasted LinkedIn link deduplicates correctly. A LinkedIn extractor can be added later behind its own ADR.
 
 `greenhouse.ts`, `lever.ts`, `ashby.ts`: call `fromJsonLd(document)` first (all three usually publish `JobPosting`), then fill gaps:
 - Greenhouse: title `h1.app-title` or `h1`, company `.company-name`, location `.location`, JD `#content` or `.job__description`.
 - Lever: title `.posting-headline h2`, location `.posting-categories .location`, work mode `.posting-categories .workplaceTypes`, JD `[data-qa="job-description"]` plus `.section-wrapper` lists. Company from the first URL path segment.
 - Ashby: everything from JSON-LD; JD fallback `[class*="_descriptionText"]`.
-Each sets `source`. Workday and unknown sites: `fromJsonLd` with `source: "jsonld"` (or `"workday"` when the host ends in `myworkdayjobs.com`); if nothing is found, an empty draft with `url` and `title = document.title` for manual completion.
+Each sets `source`. Workday and unknown sites: `fromJsonLd` with `source: "jsonld"` (or `"workday"` when the host ends in `myworkdayjobs.com`); if nothing is found, an empty draft with `url` and `title = document.title` for manual completion (source `manual`, or `workday` on Workday). LinkedIn always gets an empty `manual` draft (D7), even if the page has JSON-LD.
 
 ### 12.5 Capture flow (popup)
 
