@@ -21,7 +21,7 @@ class OpenAIProvider:
 
     def __init__(self) -> None:
         if not os.environ.get("OPENAI_API_KEY"):
-            raise ApiKeyMissing("API key not set")
+            raise ApiKeyMissing("API key not set (OPENAI_API_KEY)")
         self.client = OpenAI(max_retries=3, timeout=600.0)  # reads OPENAI_API_KEY
 
     def structured(
@@ -49,10 +49,13 @@ class OpenAIProvider:
 
 def _usage(res, web_searches: int = 0) -> Usage:
     u = res.usage
-    cached = getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0
+    details = getattr(u, "input_tokens_details", None)
+    cached = getattr(details, "cached_tokens", 0) or 0
+    written = getattr(details, "cache_write_tokens", 0) or 0
     return Usage(
-        input_tokens=u.input_tokens - cached,
+        input_tokens=u.input_tokens - cached - written,  # input_tokens includes cache reads and writes
         output_tokens=u.output_tokens,
         cache_read_tokens=cached,
+        cache_write_tokens=written,
         web_searches=web_searches,
     )

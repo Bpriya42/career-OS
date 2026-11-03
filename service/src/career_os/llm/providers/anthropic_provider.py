@@ -15,7 +15,7 @@ class AnthropicProvider:
 
     def __init__(self) -> None:
         if not os.environ.get("ANTHROPIC_API_KEY"):
-            raise ApiKeyMissing("API key not set")
+            raise ApiKeyMissing("API key not set (ANTHROPIC_API_KEY)")
         self.client = anthropic.Anthropic(max_retries=3, timeout=600.0)
 
     def structured(

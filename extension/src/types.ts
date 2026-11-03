@@ -237,6 +237,16 @@ export interface Health {
   ok: boolean;
   profile: string;
   latex: string;
-  apiKey: boolean;
+  apiKey: boolean; // ANTHROPIC_API_KEY set
+  openaiKey: boolean; // OPENAI_API_KEY set
   rules: string;
+}
+
+export type Provider = "anthropic" | "openai";
+
+/** GET/PATCH /settings. `models` lists the priced model IDs per provider (rules/pricing.json). */
+export interface SettingsOut {
+  values: Record<string, string>;
+  models: Record<Provider, string[]>;
+  keys: Record<Provider, boolean>;
 }

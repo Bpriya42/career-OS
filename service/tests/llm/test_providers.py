@@ -108,9 +108,9 @@ def test_anthropic_status_error_names_only_the_error_type(ant) -> None:
 def test_missing_keys(monkeypatch) -> None:
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ApiKeyMissing, match="API key not set"):
+    with pytest.raises(ApiKeyMissing, match=r"API key not set \(ANTHROPIC_API_KEY\)"):
         AnthropicProvider()
-    with pytest.raises(ApiKeyMissing, match="API key not set"):
+    with pytest.raises(ApiKeyMissing, match=r"API key not set \(OPENAI_API_KEY\)"):
         OpenAIProvider()
 
 
@@ -122,13 +122,16 @@ def test_openai_request_shape_and_cached_tokens(monkeypatch) -> None:
         status="completed",
         output_parsed=Out(answer="ok"),
         usage=SimpleNamespace(
-            input_tokens=1000, output_tokens=50, input_tokens_details=SimpleNamespace(cached_tokens=800)
+            input_tokens=1000,
+            output_tokens=50,
+            input_tokens_details=SimpleNamespace(cached_tokens=800, cache_write_tokens=150),
         ),
     )
     p.client = SimpleNamespace(responses=SimpleNamespace(parse=lambda **kw: sent.append(kw) or res))
     parsed, usage, _ = call(p)
     assert parsed == Out(answer="ok")
-    assert (usage.input_tokens, usage.cache_read_tokens) == (200, 800)  # OpenAI input includes cached
+    # OpenAI's input_tokens include cache reads and writes; each is billed at its own rate
+    assert (usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (50, 800, 150)
     assert sent[0]["text_format"] is Out and sent[0]["reasoning"] == {"effort": "low"}
     assert sent[0]["input"][0] == {"role": "system", "content": "SYS"}
 

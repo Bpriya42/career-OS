@@ -572,6 +572,14 @@ class Repo:
         with connect(self.db_path) as conn:
             return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
 
+    def update_settings(self, changes: dict[str, str]) -> None:
+        with connect(self.db_path) as conn, transaction(conn):
+            conn.executemany(
+                "INSERT INTO settings (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                list(changes.items()),
+            )
+
     def ensure_default_settings(self, rules: Rules) -> None:
         s = rules.scoring
         defaults = {

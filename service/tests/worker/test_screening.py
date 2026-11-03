@@ -520,8 +520,11 @@ def test_missing_api_key_fails_visibly(cfg, rules, repo, monkeypatch) -> None:
     )
     run_screening(cfg, rules, repo, job_id)  # the real Llm and AnthropicProvider: fails before any request
     job = repo.get_job_model(job_id)
-    assert (job.processingStatus, job.statusDetail) == ("screening_failed", "API key not set")
-    assert repo.job_runs(job_id)[-1].error == "API key not set"
+    assert (job.processingStatus, job.statusDetail) == (
+        "screening_failed",
+        "API key not set (ANTHROPIC_API_KEY)",
+    )
+    assert repo.job_runs(job_id)[-1].error == "API key not set (ANTHROPIC_API_KEY)"
 
 
 def test_retry_after_failure_requeues_screening(api, monkeypatch) -> None:
@@ -643,5 +646,53 @@ def test_captured_job_ends_visible_without_api_key(cfg, monkeypatch) -> None:
             if job["processingStatus"] not in ("awaiting_screening", "screening"):
                 break
             time.sleep(0.1)
-        assert (job["processingStatus"], job["statusDetail"]) == ("screening_failed", "API key not set")
+        assert (job["processingStatus"], job["statusDetail"]) == (
+            "screening_failed",
+            "API key not set (ANTHROPIC_API_KEY)",
+        )
         assert c.post(f"/jobs/{job_id}/retry").json()["job"]["processingStatus"] == "awaiting_screening"
+
+
+# ---------- screening follows the switch ----------
+
+
+def _job(repo) -> int:
+    draft = JobDraft(title="ML Engineer", company="Acme Robotics", jdText="Remote (US).", source="manual")
+    return repo.insert_job(draft, datetime.now(UTC).isoformat())
+
+
+def test_screening_uses_openai_after_the_switch(client, cfg, monkeypatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    repo, rules = client.app.state.repo, client.app.state.rules
+    client.patch("/settings", json={"provider.screening": "openai", "model.screening": "gpt-6-luna"})
+
+    job_id = _job(repo)
+    run_screening(cfg, rules, repo, job_id)  # real façade, real OpenAIProvider: no key
+    job = repo.get_job_model(job_id)
+    assert (job.processingStatus, job.statusDetail) == (
+        "screening_failed",
+        "API key not set (OPENAI_API_KEY)",
+    )
+
+    class Stub:
+        name = "openai"
+
+        def __init__(self) -> None:
+            self.models: list[str] = []
+
+        def structured(self, **kw):
+            self.models.append(kw["model"])
+            return result(30, **HIGH, wa=("silent", None)), Usage(6000, 900, 5000), "end_turn"
+
+    stub = Stub()
+    llm = Llm(repo, rules.pricing, repo.settings)
+    llm._providers["openai"] = stub
+    job_id = _job(repo)
+    run_screening(cfg, rules, repo, job_id, llm=llm)
+    assert stub.models == ["gpt-6-luna"]
+    assert repo.get_job_model(job_id).processingStatus in ("awaiting_generation", "needs_review")
+    p = rules.pricing.models["gpt-6-luna"]
+    assert repo.month_spend() == (
+        pytest.approx((6000 * p.input + 900 * p.output + 5000 * p.cacheRead) / 1e6),
+        1,
+    )

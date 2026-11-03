@@ -1059,11 +1059,16 @@ Prices per million tokens (cached 2026-10-06; confirm against the Anthropic pric
 {
   "models": {
     "claude-haiku-5-5": { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
-    "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 }
+    "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 },
+    "gpt-6-luna":       { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
+    "gpt-6.1-terra":    { "input": 1.00, "output": 5.00, "cacheRead": 0.05, "cacheWrite5m": 1.25 },
+    "gpt-6.1-sol":      { "input": 2.00, "output": 10.00, "cacheRead": 0.10, "cacheWrite5m": 2.50 }
   },
-  "webSearchPer1000": { "anthropic": 10.00, "openai": 0.00 }
+  "webSearchPer1000": { "anthropic": 10.00, "openai": 10.00 }
 }
 ```
+
+OpenAI prices added 2026-11-03 from developers.openai.com/api/docs/pricing (Standard tier, prompts under 272K tokens). For OpenAI, `cacheWrite5m` holds the "30m write" price (1.25× input); `input_tokens` in OpenAI usage includes cache reads and writes, which the provider subtracts before pricing.
 
 Haiku cache prices are derived with the standard 0.1× / 1.25× multipliers. Verify; if the page differs, change the JSON only. When switching a step to OpenAI (D21), add that model's prices here and replace the `openai` web-search price with the current figure; the client refuses to run a model with no price.
 
@@ -2652,6 +2657,8 @@ Settings (in the `settings` table, editable on the Settings page):
 | `model.generation` | `claude-opus-5-5` | any model ID of the chosen provider |
 | `effort.screening` / `effort.generation` | `low` / `high` | `low`, `medium`, `high` (mapped per provider) |
 
+**Brought forward from Phase 5.2 (user request, 2026-11-03):** `GET /settings` returns the editable values, the priced model IDs per provider and which keys are set; `PATCH /settings` validates the merged result (`domain/settings.py`) and saves it at once. The extension Options page has a **Models** section: provider, model (only priced models) and effort per step, plus "Use Anthropic / OpenAI for everything". Switching takes effect on the next model call; failed jobs re-run with Retry.
+
 Switching a step to OpenAI requires setting its model ID too; `PATCH /settings` rejects `provider.* = openai` while the matching `model.*` still names a Claude model, and vice versa (prefix check: `claude-` ↔ anything else). No OpenAI model ID is defaulted in this plan: pick a current one from OpenAI's model list when switching, and add its prices to `rules/pricing.json`.
 
 `.env` gains `OPENAI_API_KEY=` (empty unless used). `pyproject.toml` gains the `openai` package (ADR 0012). `/health` reports which keys are present.
@@ -4225,7 +4232,7 @@ What the user sees on a card, why, and what to do. `status_detail` strings are e
 | Status / message | Cause | User action |
 |---|---|---|
 | `awaiting_screening` | new or edited job | wait (≤ ~1 min) |
-| `screening_failed` · "API key not set" | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` missing for the configured provider | set it in `.env`, restart, Retry |
+| `screening_failed` · "API key not set (ANTHROPIC_API_KEY)" or "… (OPENAI_API_KEY)" | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` missing for the configured provider | set it in `.env`, restart, Retry |
 | `screening_failed` · "Anthropic error 529: overloaded" (or any API error after retries) | provider outage / rate limit | Retry later |
 | `screening_failed` · "screening: response did not match schema" | model output invalid | Retry; if repeated, check the prompt/schema |
 | `needs_review` · "borderline 55" | fit 50–59 | Approve or Remove |

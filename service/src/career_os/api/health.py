@@ -14,7 +14,8 @@ class Health(BaseModel):
     ok: bool
     profile: str  # "ok" or what is wrong (never file contents)
     latex: str  # path + first line of `pdflatex --version`, or "not found"
-    apiKey: bool
+    apiKey: bool  # ANTHROPIC_API_KEY set
+    openaiKey: bool  # OPENAI_API_KEY set
     rules: str
 
 
@@ -54,5 +55,6 @@ def health(request: Request) -> Health:
         profile=_profile_status(request),
         latex=_latex_status(cfg.latex_bin),
         apiKey=cfg.api_key_set,
+        openaiKey=cfg.openai_key_set,
         rules="ok",  # invalid rules stop the service at start-up
     )
