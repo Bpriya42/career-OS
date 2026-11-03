@@ -61,9 +61,12 @@ def seniority_title_gate(rules: GatesRules, title: str) -> tuple[GateResult, lis
     rest = t
     for x in rules.seniorityTitle.exceptions:
         rest = rest.replace(x, " ")
-    hit = re.search(rules.seniorityTitle.regex, rest)
+    hit = re.search(rules.seniorityTitle.failRegex, rest)
     if hit:
         return GateResult("seniority_title", "fail", f"title_match:{hit.group(1)}", title, "code"), flags
+    hit = re.search(rules.seniorityTitle.reviewRegex, rest)
+    if hit:
+        return GateResult("seniority_title", "unclear", f"title_review:{hit.group(1)}", title, "code"), flags
     note = "title exception" if rest != t else ""
     return GateResult("seniority_title", "pass", "no_match", None, "code", note), flags
 

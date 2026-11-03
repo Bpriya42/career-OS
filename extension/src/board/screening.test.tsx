@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, JobSummary, Meta } from "../types";
-import { actionsFor, fitBand } from "./actions";
+import { actionLabel, actionsFor, fitBand } from "./actions";
 import { App } from "./App";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -177,6 +177,13 @@ describe("actions come from the stored status", () => {
     expect(actionsFor(gateRemoved)).toEqual(["override"]);
     expect(actionsFor(card({ column: "removed", processingStatus: "none", removalReason: "low_score" }))).toEqual([]);
     expect(actionsFor(good)).toEqual([]);
+  });
+
+  it("labels Approve on a senior title as screening it", () => {
+    const senior = { reviewReasons: ["gate_unclear:seniority_title:Senior ML Engineer"] };
+    expect(actionLabel(senior, "approve")).toBe("Approve and screen");
+    expect(actionLabel({ reviewReasons: ["score_borderline:62–70"] }, "approve")).toBe("Approve");
+    expect(actionLabel(senior, "remove")).toBe("Remove");
   });
 
   it("colours capability by the /meta thresholds", () => {

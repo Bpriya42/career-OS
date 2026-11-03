@@ -30,7 +30,7 @@ from career_os.domain.preferences import (
     compute_preferences,
     salary_bucket,
 )
-from career_os.domain.routing import route_after_screening
+from career_os.domain.routing import route_after_screening, route_title_gate
 from career_os.llm.client import Llm
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import ExperienceReading, LocationReading, ScreeningResult, WorkAuthReading
@@ -57,9 +57,15 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
         pass_cutoff, review_floor = int(settings["fit.passCutoff"]), int(settings["fit.reviewBandFloor"])
         lane = classify_lane(rules.lanes, job.title, job.signals)
         title_gate, title_flags = seniority_title_gate(rules.gates, job.title)
-        if not title_gate.passed:
+        senior = title_gate.outcome == "unclear"
+        if senior and repo.get_job(job_id)["title_review_approved"]:
+            title_gate = GateResult(
+                "seniority_title", "pass", title_gate.category, job.title, "code", "approved by user"
+            )
+            title_flags.append(SoftFlag("senior_title", f"Approved for screening: {job.title}"))
+        if not title_gate.passed:  # removed, or held for review, before any model call
             report = GateReport([title_gate], title_flags)
-            route = route_after_screening(report, None, [], pass_cutoff, review_floor)
+            route = route_title_gate(title_gate)
             repo.apply_screening(job_id, lane=lane, report=report, score=None, route=route, at=now)
             return
 
@@ -76,7 +82,9 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
                 run_id=run_id,
                 purpose="screening",
                 system_text=system_text,
-                user=screening_prompt(job, lane, profile.settings, labels.__getitem__, rules.scoring),
+                user=screening_prompt(
+                    job, lane, profile.settings, labels.__getitem__, rules.scoring, senior_title=senior
+                ),
                 schema=ScreeningResult,
             ).model_dump(mode="json"),
         )

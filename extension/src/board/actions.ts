@@ -11,6 +11,14 @@ export const ACTION_LABEL: Record<Action, string> = {
   override: "Generate anyway",
 };
 
+/** Button text; approving a senior title held before screening runs screening rather than generation. */
+export function actionLabel(job: Pick<JobSummary, "reviewReasons">, a: Action): string {
+  if (a === "approve" && job.reviewReasons.some((r) => r.startsWith("gate_unclear:seniority_title:"))) {
+    return "Approve and screen";
+  }
+  return ACTION_LABEL[a];
+}
+
 const RETRYABLE: ProcessingStatus[] = ["screening_failed", "generation_failed", "spend_cap_reached", "needs_attention"];
 
 /** Which actions to offer for a card, from what the service stored on it. */
@@ -54,6 +62,7 @@ export function scoreText(fitTotal: number, fitHigh: number | null): string {
 
 export const FLAG_LABEL: Record<string, string> = {
   salary_below_floor: "Salary below floor",
+  senior_title: "Senior title",
   posting_stale: "Stale posting",
   contract_part_time_unpaid: "Contract / part-time",
   single_person_ai_team: "One-person AI team",

@@ -1,6 +1,6 @@
 // One board card (plan §12.6). Shows what the service computed; decides nothing.
 import type { Column, JobSummary, Meta } from "../types";
-import { ACTION_LABEL, type Action, actionsFor, fitBand, flagLabel, scoreText, STATUS_LABEL } from "./actions";
+import { type Action, actionLabel, actionsFor, fitBand, flagLabel, scoreText, STATUS_LABEL } from "./actions";
 
 interface Props {
   job: JobSummary;
@@ -72,7 +72,7 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
         <div className="row card-actions" onClick={(e) => e.stopPropagation()}>
           {actions.map((a) => (
             <button key={a} className="link" onClick={() => onAction(a)}>
-              {ACTION_LABEL[a]}
+              {actionLabel(job, a)}
             </button>
           ))}
           {meta.closableFrom.includes(job.column) && (

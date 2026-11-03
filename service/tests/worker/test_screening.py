@@ -194,15 +194,24 @@ def gate(job, name: str):
 # ---------- golden 1: seniority title in code, $0 ----------
 
 
-def test_golden_01_senior_title_removed_without_model_call(screen, repo) -> None:
-    job, provider = screen(title="Senior ML Engineer")
+def test_golden_01_staff_title_removed_without_model_call(screen, repo) -> None:
+    job, provider = screen(title="Staff ML Engineer")
     assert provider.calls == []
     assert (job.column, job.processingStatus) == ("removed", "none")
     assert job.removalReason == "gate_failed"
-    assert job.removalDetail == "GATE FAILED: seniority_title — Senior ML Engineer"
+    assert job.removalDetail == "GATE FAILED: seniority_title — Staff ML Engineer"
     assert repo.month_spend() == (0.0, 0)
     ev = repo.stage_events(job.id)[-1]
     assert (ev.fromColumn, ev.toColumn, ev.actor, ev.reason) == ("queue", "removed", "system", "gate_failed")
+
+
+def test_golden_01_senior_title_held_for_review_without_model_call(screen, repo) -> None:
+    job, provider = screen(title="Senior ML Engineer")
+    assert provider.calls == []
+    assert (job.column, job.processingStatus, job.fitTotal) == ("queue", "needs_review", None)
+    assert job.reviewReasons == ["gate_unclear:seniority_title:Senior ML Engineer"]
+    assert job.statusDetail == "senior title, approve to screen: Senior ML Engineer"
+    assert repo.month_spend() == (0.0, 0)
 
 
 def test_golden_01_member_of_technical_staff_passes(screen) -> None:
@@ -311,6 +320,28 @@ def test_golden_06_remove_a_64_card(api) -> None:
     assert (job["column"], job["removalReason"]) == ("removed", "manual_borderline")
     events = client.get(f"/jobs/{job_id}").json()["stageEvents"]
     assert (events[-1]["toColumn"], events[-1]["reason"]) == ("removed", "manual_borderline")
+
+
+def test_approving_a_senior_title_screens_it_once(api, cfg) -> None:
+    client, go = api
+    app = client.app
+    job_id = go(result(**HIGH), title="Senior ML Engineer")
+    assert client.get(f"/jobs/{job_id}").json()["job"]["processingStatus"] == "needs_review"
+
+    job = client.post(f"/jobs/{job_id}/approve").json()["job"]
+    assert (job["processingStatus"], job["reviewReasons"]) == ("awaiting_screening", [])
+
+    provider = StubProvider(result(**HIGH))
+    llm = Llm(app.state.repo, app.state.rules.pricing, app.state.repo.settings)
+    llm._providers["anthropic"] = provider
+    run_screening(cfg, app.state.rules, app.state.repo, job_id, llm=llm)
+    job = client.get(f"/jobs/{job_id}").json()["job"]
+    assert len(provider.calls) == 1
+    assert "The title is senior" in provider.calls[0]["user"]
+    title = next(g for g in job["gateResults"] if g["gate"] == "seniority_title")
+    assert (title["outcome"], title["note"]) == ("pass", "approved by user")
+    assert "senior_title" in [f["kind"] for f in job["softFlags"]]
+    assert (job["fitTotal"], job["processingStatus"]) == (100, "awaiting_generation")
 
 
 def test_remove_of_a_card_not_in_review_is_manual(api) -> None:

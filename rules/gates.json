@@ -1,6 +1,7 @@
 {
   "seniorityTitle": {
-    "regex": "\\b(senior|sr\\.?|snr|staff|principal|lead|manager|director|head of|vp)\\b",
+    "failRegex": "\\b(staff|principal|manager|director|head of|vp)\\b",
+    "reviewRegex": "\\b(senior|sr\\.?|snr|lead)\\b",
     "exceptions": ["member of technical staff", "technical staff"],
     "levelAboveEntryRegex": "\\b(iii|iv|v|l[5-9]|e[5-9]|ic[4-9]|level [4-9])\\b"
   },

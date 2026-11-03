@@ -31,7 +31,8 @@ class LanesRules(BaseModel):
 
 
 class SeniorityTitleRules(BaseModel):
-    regex: str
+    failRegex: str  # removed in code before any model call
+    reviewRegex: str  # held for review in code before any model call; approving it runs screening
     exceptions: list[str]
     levelAboveEntryRegex: str
 

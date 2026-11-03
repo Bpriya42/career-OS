@@ -343,11 +343,20 @@ class Repo:
     # ---------- review actions (FR-18a, D17) ----------
 
     def approve_review(self, job_id: int, at: str) -> None:
-        """Needs review (any reason) → awaiting_generation; the reasons are cleared."""
+        """Needs review → awaiting_generation; the reasons are cleared.
+
+        A senior title held before screening has no score yet: approving it screens the job, once.
+        """
         with connect(self.db_path) as conn:
             n = conn.execute(
-                "UPDATE jobs SET processing_status = 'awaiting_generation', review_reasons = NULL,"
-                " status_detail = NULL, updated_at = ? WHERE id = ? AND processing_status = 'needs_review'",
+                "UPDATE jobs SET review_reasons = NULL, status_detail = NULL, updated_at = ?,"
+                " title_review_approved = CASE WHEN fit_total IS NULL"
+                "   AND review_reasons LIKE '%gate_unclear:seniority_title:%' THEN 1"
+                "   ELSE title_review_approved END,"
+                " processing_status = CASE WHEN fit_total IS NULL"
+                "   AND review_reasons LIKE '%gate_unclear:seniority_title:%' THEN 'awaiting_screening'"
+                "   ELSE 'awaiting_generation' END"
+                " WHERE id = ? AND processing_status = 'needs_review'",
                 (at, job_id),
             ).rowcount
         if n == 0:

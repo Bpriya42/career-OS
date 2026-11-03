@@ -14,7 +14,7 @@ import type {
   Meta,
   WorkMode,
 } from "../types";
-import { ACTION_LABEL, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
+import { actionLabel, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
@@ -218,7 +218,7 @@ function Screening({ data, meta, onChanged }: { data: JobDetail; meta: Meta; onC
                 if (!err) onChanged();
               }}
             >
-              {ACTION_LABEL[a]}
+              {actionLabel(j, a)}
             </button>
           ))}
         </div>

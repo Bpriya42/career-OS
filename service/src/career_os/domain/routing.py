@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from career_os.domain.capability import CapabilityBreakdown
-from career_os.domain.gates import GateReport, SoftFlag
+from career_os.domain.gates import GateReport, GateResult, SoftFlag
 
 
 @dataclass(frozen=True)
@@ -58,6 +58,15 @@ def route_after_screening(
     return Route("generate", score=cap.low)
 
 
+def route_title_gate(g: GateResult) -> Route:
+    """The seniority-title gate runs in code before any spend: a fail removes, unclear holds for review."""
+    if g.outcome == "fail":
+        return Route(
+            "removed", reason="gate_failed", detail=f"GATE FAILED: {g.gate} — {g.evidence_line or ''}"
+        )
+    return Route("review", review_reasons=[f"gate_unclear:{g.gate}:{g.evidence_line or ''}"])
+
+
 def describe_review(reasons: list[str]) -> str:
     """The card's one-line `status_detail` for a review (plan §20): "capability 55–70; salary …"."""
     parts: list[str] = []
@@ -69,6 +78,8 @@ def describe_review(reasons: list[str]) -> str:
             parts.append("no verifiable JD requirements")
         elif kind == "central_work_unsupported":
             parts.append("central work unsupported")
+        elif kind == "gate_unclear" and rest.startswith("seniority_title:"):
+            parts.append(f"senior title, approve to screen: {rest.partition(':')[2]}")
         elif kind == "gate_unclear":
             gate, _, line = rest.partition(":")
             parts.append(

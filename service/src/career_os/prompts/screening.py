@@ -61,8 +61,17 @@ def screening_prompt(
     settings: ProfileSettings,
     lane_label: Callable[[str], str],
     scoring: ScoringRules,
+    *,
+    senior_title: bool = False,
 ) -> str:
     secondary = f" (secondary: {lane_label(lane.secondary)})" if lane.secondary else ""
+    senior = (
+        "\nThe title is senior; the candidate asked to screen it anyway. "
+        "Judge scope from the responsibilities, not the title, and choose substantial_stretch "
+        "or unsupported when they demand ownership the fact files do not show.\n"
+        if senior_title
+        else ""
+    )
     return f"""Screen this role. Return only the requested JSON. The scoring definitions below come from the system's rules; where candidate_archetype.md describes scoring differently, these definitions win.
 
 ROLE: {job.title} at {job.company}
@@ -74,7 +83,7 @@ Lane (auto-classified): {lane_label(lane.primary)}{secondary}
 Candidate work-authorisation facts (current, from the candidate): {settings.workAuthorization.notes}
 
 {jd_block(job.jdText)}
-
+{senior}
 1. GATES. Classify what the JD says; do not decide pass or fail yourself.
    - location: pick one category; quote the exact JD line (null only for silent). If the stated country conflicts with other signals (currency, office tags), use us_listed_conflicting_signals.
    - experience: minYears = the low end of the required range; isHardMinimum is false for "preferred", "ideally", "nice to have"; alternativeMet is true only if the JD offers an alternative path (e.g. "or MS + 2 years", "or equivalent") that the ground-truth files show the candidate meets; quote the line.
