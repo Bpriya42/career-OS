@@ -1,1 +1,202 @@
-"""JobDraft and API models (plan §7.2)."""
+"""JobDraft (what capture sends, plan §7.2) and the API response models (§9.4, §18).
+
+Field names are camelCase because these models are the JSON contract with the extension
+(`extension/src/types.ts` mirrors them by hand; `tests/api/test_openapi_contract.py` snapshots them).
+"""
+
+from datetime import datetime
+
+from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
+
+from career_os.domain.types import (
+    ClosedOutcome,
+    Column,
+    ContactStatus,
+    ProcessingStatus,
+    RejectionOutcome,
+    Source,
+    Verdict,
+    WorkMode,
+)
+from career_os.rules import FirstMove
+
+
+class JobDraft(BaseModel):
+    title: str = Field(min_length=1)
+    company: str = Field(min_length=1)
+    location: str = ""
+    workMode: WorkMode = "unknown"
+    url: AnyHttpUrl | None = None
+    jdText: str = ""
+    salaryMin: int | None = Field(default=None, gt=0)
+    salaryMax: int | None = Field(default=None, gt=0)
+    salaryCurrency: str | None = Field(default=None, min_length=3, max_length=3)
+    postedAt: datetime | None = None  # manual entry allowed (FR-3)
+    postedAtDateOnly: bool = False  # page gave a date with no time (D14 freshness rule)
+    signals: str = ""  # "key signals": feeds lane classification
+    source: Source
+    employmentType: str = ""
+
+    @field_validator("title", "company", "location", "signals", "employmentType")
+    @classmethod
+    def strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class JobCreate(JobDraft):
+    """`POST /jobs` body: a draft plus `force` to save past a duplicate warning (FR-5)."""
+
+    force: bool = False
+
+
+class JobPatch(BaseModel):
+    """`PATCH /jobs/{id}`: any subset of the draft fields plus notes (FR-3). Source is fixed at capture."""
+
+    title: str | None = Field(default=None, min_length=1)
+    company: str | None = Field(default=None, min_length=1)
+    location: str | None = None
+    workMode: WorkMode | None = None
+    url: AnyHttpUrl | None = None
+    jdText: str | None = None
+    salaryMin: int | None = Field(default=None, gt=0)
+    salaryMax: int | None = Field(default=None, gt=0)
+    salaryCurrency: str | None = Field(default=None, min_length=3, max_length=3)
+    postedAt: datetime | None = None
+    postedAtDateOnly: bool | None = None
+    signals: str | None = None
+    employmentType: str | None = None
+    notes: str | None = None
+
+    @field_validator("title", "company", "location", "signals", "employmentType")
+    @classmethod
+    def strip(cls, v: str | None) -> str | None:
+        return v.strip() if v is not None else None
+
+
+class SoftFlagOut(BaseModel):
+    kind: str
+    detail: str
+
+
+class JobSummary(BaseModel):
+    """One board card (§18.2)."""
+
+    id: int
+    title: str
+    company: str
+    location: str
+    workMode: WorkMode
+    column: Column
+    processingStatus: ProcessingStatus
+    statusDetail: str | None
+    reviewReasons: list[str]
+    fitTotal: int | None
+    likelihoodBand: str | None
+    verdict: Verdict | None
+    referralFirst: bool
+    firstMove: FirstMove | None
+    resumeScore: int | None
+    truthfulness: str | None
+    softFlags: list[SoftFlagOut]
+    postedAt: datetime | None
+    capturedAt: datetime
+    contactCount: int
+    laneLabel: str | None
+    sameCompanyCount: int  # other open cards at this company: "Also at {company}: N cards" (D12)
+    rejectionOutcome: RejectionOutcome | None
+    closedOutcome: ClosedOutcome | None
+
+
+class Job(JobSummary):
+    """Everything the detail view shows about one job."""
+
+    url: str
+    jdText: str
+    salaryMin: int | None
+    salaryMax: int | None
+    salaryCurrency: str | None
+    postedAtDateOnly: bool
+    signals: str
+    source: Source
+    employmentType: str
+    rejectedFrom: Column | None
+    closedAt: datetime | None
+    removalReason: str | None
+    removalDetail: str | None
+    gateOverride: bool
+    stem: str | None
+    notes: str
+    updatedAt: datetime
+
+
+class StageEvent(BaseModel):
+    id: int
+    fromColumn: Column | None
+    toColumn: Column
+    at: datetime
+    actor: str
+    rejectionOutcome: RejectionOutcome | None
+    closedOutcome: ClosedOutcome | None
+    reason: str | None
+    note: str | None
+
+
+class ContactIn(BaseModel):
+    name: str = Field(min_length=1)
+    title: str = ""
+    company: str = ""
+    profileUrl: str = ""
+    notes: str = ""
+    status: ContactStatus = "not_contacted"
+
+    @field_validator("name", "title", "company", "profileUrl")
+    @classmethod
+    def strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class ContactPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
+    title: str | None = None
+    company: str | None = None
+    profileUrl: str | None = None
+    notes: str | None = None
+    status: ContactStatus | None = None
+
+
+class Contact(BaseModel):
+    id: int
+    name: str
+    title: str
+    company: str
+    profileUrl: str
+    notes: str
+    status: ContactStatus
+    createdAt: datetime
+    updatedAt: datetime
+
+
+class ArtifactOut(BaseModel):
+    id: int
+    kind: str
+    version: int
+    origin: str
+    createdAt: datetime
+
+
+class RunOut(BaseModel):
+    id: int
+    kind: str
+    step: str | None
+    status: str
+    error: str | None
+    startedAt: datetime
+    finishedAt: datetime | None
+
+
+class JobDetail(BaseModel):
+    job: Job
+    stageEvents: list[StageEvent]
+    contacts: list[Contact]
+    artifacts: list[ArtifactOut]
+    runs: list[RunOut]

@@ -1824,7 +1824,8 @@ Rules:
 - Moving to `rejected` stores `rejection_outcome` and `rejected_from` on the job **and** on the stage event. Neither is overwritten later. Reopening a rejected card clears the job's current `rejection_outcome` but keeps the stage event, so the funnel counts history (brief §6.2).
 - `removed → to_apply` ("send anyway") is only allowed when the job already has a resume whose last run finished `ready`; otherwise the API returns 422 and the UI offers "Re-screen" (`removed → queue`, `awaiting_screening`).
 - Every move, manual or system, inserts a `stage_events` row with a timestamp (FR-16).
-- `GET /meta` returns `COLUMNS`, `COLUMN_LABEL`, `MANUAL_TRANSITIONS` and `CLOSABLE_FROM`; the extension uses them to validate drag-and-drop before calling the API.
+- `GET /meta` returns `COLUMNS`, `COLUMN_LABEL`, `MANUAL_TRANSITIONS` and `CLOSABLE_FROM`; the extension uses them to validate drag-and-drop before calling the API. It also returns `rejectionFrom` (the outcome `derive_rejection_outcome` gives for each column that can reach Rejected) and labels for rejection and closed outcomes, so the rejection dialog shows the derived outcome without holding the rule.
+- **Close** (D9) keeps `column_key` and sets `closed_outcome`/`closed_at`; the stage event has `from_column = to_column =` the column and `closed_outcome` set. A closed card refuses further moves (422).
 
 ### 7.9 Keyword coverage (`domain/keywords.py`, literal)
 
@@ -1880,7 +1881,8 @@ The date is the generation date in UTC, as in Prompts.html. If `data/application
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-TRACKING = re.compile(r"^(utm_|ref|trk|refId|trackingId|src)", re.IGNORECASE)
+# gh_src and lever-* are the trackers Greenhouse and Lever append to shared links (plan §7.11).
+TRACKING = re.compile(r"^(utm_|ref|trk|refId|trackingId|src|gh_src|lever-)", re.IGNORECASE)
 
 
 def norm_url(u: str | None) -> str:
@@ -1903,6 +1905,8 @@ def _norm(s: str) -> str:
 def dup_key(company: str, title: str, location: str) -> str:
     return f"{_norm(company)}|{_norm(title)}|{_norm(location)}"
 ```
+
+`gh_src` (Greenhouse) and `lever-source`/`lever-origin` (Lever) were added in Phase 1: without them the same posting shared from LinkedIn or a newsletter was not detected as a duplicate. `gh_jid` is **not** tracking: company career pages that embed Greenhouse use it to identify the job.
 
 ---
 
@@ -2226,7 +2230,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     cfg = cfg or load_config()
     rules = load_rules(cfg.rules_dir)                       # invalid rules → exception → process exits
     migrate(cfg.db_path)
-    repo = Repo(cfg.db_path)
+    repo = Repo(cfg.db_path, {k: v.label for k, v in rules.lanes.lanes.items()})   # lane labels for cards
     repo.ensure_default_settings(rules)
     repo.fail_orphaned_runs()                               # 'running' → failed("service restarted")
 
@@ -2274,6 +2278,8 @@ if __name__ == "__main__":
 ```
 
 `host="127.0.0.1"` is fixed in code, not configurable.
+
+Phase 1 additions to the literal core: `create_app` adds a `logging.Filter` to `uvicorn.access` that drops the query string (`?q=` can carry search text), and `worker/loop.py` is a stub `Worker` whose `run_forever()` waits for `stop()` until Phase 2 replaces it with §9.6. Routes return the Pydantic models from `domain/models.py` (`repo.get_job_model`), not `sqlite3.Row`, which is not JSON-serialisable.
 
 ### 9.3 Auth (`career_os/api/auth.py`, literal)
 
@@ -3599,6 +3605,7 @@ export default defineConfig({
 
 ```ts
 import type { JobDraft } from "../types";
+import { htmlToText } from "./text";
 
 export function fromJsonLd(doc: Document): Omit<JobDraft, "source"> | null {
   for (const s of doc.querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"]')) {
@@ -3609,19 +3616,21 @@ export function fromJsonLd(doc: Document): Omit<JobDraft, "source"> | null {
     if (!jp) continue;
     const addr = [jp.jobLocation].flat()[0]?.address ?? {};
     const salary = jp.baseSalary?.value ?? {};
-    const tmp = doc.createElement("div");
-    tmp.innerHTML = String(jp.description ?? "");
+    const posted = jp.datePosted ? new Date(jp.datePosted) : null;
     return {
       title: String(jp.title ?? "").trim(),
       company: String(jp.hiringOrganization?.name ?? "").trim(),
-      location: [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(Boolean).join(", "),
+      location: [addr.addressLocality, addr.addressRegion, addr.addressCountry]
+        .map((p) => (typeof p === "object" && p ? p.name : p))
+        .filter(Boolean)
+        .join(", "),
       workMode: jp.jobLocationType === "TELECOMMUTE" ? "remote" : "unknown",
       url: location.href,
-      jdText: (tmp.innerText || tmp.textContent || "").trim(),
+      jdText: htmlToText(String(jp.description ?? "")),
       salaryMin: num(salary.minValue ?? salary.value),
       salaryMax: num(salary.maxValue ?? salary.value),
       salaryCurrency: jp.baseSalary?.currency ?? null,
-      postedAt: jp.datePosted ? new Date(jp.datePosted).toISOString() : null,
+      postedAt: posted && !isNaN(posted.getTime()) ? posted.toISOString() : null,
       postedAtDateOnly: /^\d{4}-\d{2}-\d{2}$/.test(String(jp.datePosted ?? "")),
       signals: [jp.skills, jp.occupationalCategory].flat().filter(Boolean).join(", "),
       employmentType: [jp.employmentType].flat().filter(Boolean).join(", "),
@@ -3636,13 +3645,15 @@ const num = (v: unknown): number | null => {
 };
 ```
 
+Phase 1 changes to the original literal, each from a realistic page: the description goes through `htmlToText` (`content/text.ts`), which parses with `DOMParser` (inert: nothing in the description runs or loads), decodes a second time when the ATS escaped the HTML (Greenhouse sends `&lt;p&gt;`), and keeps paragraph breaks and `- ` bullets; `addressCountry` may be a `Country` object, so its `name` is used; an unparseable `datePosted` gives `postedAt: null` instead of throwing.
+
 **LinkedIn (D7): no extractor in v1.** On a LinkedIn job page the popup falls back to manual add: the user pastes the JD and the title/company, and `source` is `manual`. LinkedIn pages rarely expose JSON-LD to logged-in users and their DOM changes often, which is why it was dropped. `norm_url` still normalises LinkedIn URLs (§7.11) so a pasted LinkedIn link deduplicates correctly. A LinkedIn extractor can be added later behind its own ADR.
 
 `greenhouse.ts`, `lever.ts`, `ashby.ts`: call `fromJsonLd(document)` first (all three usually publish `JobPosting`), then fill gaps:
 - Greenhouse: title `h1.app-title` or `h1`, company `.company-name`, location `.location`, JD `#content` or `.job__description`.
 - Lever: title `.posting-headline h2`, location `.posting-categories .location`, work mode `.posting-categories .workplaceTypes`, JD `[data-qa="job-description"]` plus `.section-wrapper` lists. Company from the first URL path segment.
 - Ashby: everything from JSON-LD; JD fallback `[class*="_descriptionText"]`.
-Each sets `source`. Workday and unknown sites: `fromJsonLd` with `source: "jsonld"` (or `"workday"` when the host ends in `myworkdayjobs.com`); if nothing is found, an empty draft with `url` and `title = document.title` for manual completion.
+Each sets `source`. Workday and unknown sites: `fromJsonLd` with `source: "jsonld"` (or `"workday"` when the host ends in `myworkdayjobs.com`); if nothing is found, an empty draft with `url` and `title = document.title` for manual completion (source `manual`, or `workday` on Workday). LinkedIn always gets an empty `manual` draft (D7), even if the page has JSON-LD.
 
 ### 12.5 Capture flow (popup)
 
@@ -4173,6 +4184,10 @@ def move_job(self, job_id: int, src: str, dst: str, *, actor: str, rejection_out
             sets |= {"rejection_outcome": None, "rejected_from": None}
         if dst != "queue":
             sets["processing_status"] = "none" if dst != "to_apply" else "ready"
+        else:                                                                  # re-screen / re-run (§7.8, FR-18)
+            sets |= {"processing_status": "awaiting_screening", "status_detail": None, "review_reasons": None}
+        if dst == "removed":                                                   # API passes reason="manual"
+            sets |= {"removal_reason": reason, "removal_detail": note}
         cols = ", ".join(f"{k} = ?" for k in sets)
         conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
         conn.execute(

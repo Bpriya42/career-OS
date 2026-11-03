@@ -1,0 +1,203 @@
+// Hand-written mirror of the service's API models (service/src/career_os/domain/models.py, api/*.py).
+// tests/api/test_openapi_contract.py snapshots /openapi.json: when it changes, update this file too.
+
+export type Column = "queue" | "to_apply" | "applied" | "screening" | "interview" | "rejected" | "removed";
+
+export type ProcessingStatus =
+  | "awaiting_screening"
+  | "screening"
+  | "screening_failed"
+  | "needs_review"
+  | "awaiting_generation"
+  | "generating"
+  | "generation_failed"
+  | "needs_attention"
+  | "spend_cap_reached"
+  | "ready"
+  | "none";
+
+export type RejectionOutcome = "rejected_direct" | "rejected_after_screen" | "rejected_after_interview";
+export type ClosedOutcome = "accepted" | "withdrew" | "closed_business_needs";
+export type Source = "linkedin" | "greenhouse" | "lever" | "ashby" | "workday" | "jsonld" | "manual" | "jobradar";
+export type WorkMode = "remote" | "hybrid" | "onsite" | "unknown";
+export type Verdict = "Apply now" | "Apply after resume fix" | "Apply only with referral" | "Skip";
+export type ContactStatus = "not_contacted" | "messaged" | "replied" | "referral_committed";
+
+/** What capture sends (POST /jobs). Dates are ISO-8601 strings. */
+export interface JobDraft {
+  title: string;
+  company: string;
+  location: string;
+  workMode: WorkMode;
+  url: string | null;
+  jdText: string;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryCurrency: string | null;
+  postedAt: string | null;
+  postedAtDateOnly: boolean;
+  signals: string;
+  source: Source;
+  employmentType: string;
+}
+
+export interface JobCreate extends JobDraft {
+  force?: boolean;
+}
+
+export type JobPatch = Partial<Omit<JobDraft, "source">> & { notes?: string };
+
+export interface FirstMove {
+  companyType: "seed_series_a" | "growth" | "big_tech" | "other";
+  freshness: "any" | "fresh" | "old";
+  move: string;
+  frame: string;
+}
+
+export interface SoftFlag {
+  kind: string;
+  detail: string;
+}
+
+export interface JobSummary {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  workMode: WorkMode;
+  column: Column;
+  processingStatus: ProcessingStatus;
+  statusDetail: string | null;
+  reviewReasons: string[];
+  fitTotal: number | null;
+  likelihoodBand: string | null;
+  verdict: Verdict | null;
+  referralFirst: boolean;
+  firstMove: FirstMove | null;
+  resumeScore: number | null;
+  truthfulness: string | null;
+  softFlags: SoftFlag[];
+  postedAt: string | null;
+  capturedAt: string;
+  contactCount: number;
+  laneLabel: string | null;
+  sameCompanyCount: number;
+  rejectionOutcome: RejectionOutcome | null;
+  closedOutcome: ClosedOutcome | null;
+}
+
+export interface Job extends JobSummary {
+  url: string;
+  jdText: string;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  salaryCurrency: string | null;
+  postedAtDateOnly: boolean;
+  signals: string;
+  source: Source;
+  employmentType: string;
+  rejectedFrom: Column | null;
+  closedAt: string | null;
+  removalReason: string | null;
+  removalDetail: string | null;
+  gateOverride: boolean;
+  stem: string | null;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface StageEvent {
+  id: number;
+  fromColumn: Column | null;
+  toColumn: Column;
+  at: string;
+  actor: string;
+  rejectionOutcome: RejectionOutcome | null;
+  closedOutcome: ClosedOutcome | null;
+  reason: string | null;
+  note: string | null;
+}
+
+export interface ContactIn {
+  name: string;
+  title: string;
+  company: string;
+  profileUrl: string;
+  notes: string;
+  status: ContactStatus;
+}
+
+export interface Contact extends ContactIn {
+  id: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtifactOut {
+  id: number;
+  kind: string;
+  version: number;
+  origin: string;
+  createdAt: string;
+}
+
+export interface RunOut {
+  id: number;
+  kind: string;
+  step: string | null;
+  status: string;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface JobDetail {
+  job: Job;
+  stageEvents: StageEvent[];
+  contacts: Contact[];
+  artifacts: ArtifactOut[];
+  runs: RunOut[];
+}
+
+export interface JobOut {
+  job: Job;
+}
+
+export interface JobList {
+  jobs: JobSummary[];
+}
+
+/** POST /jobs answers 409 with this when the job is already on the board (FR-5). */
+export interface Duplicates {
+  detail: "duplicate";
+  duplicates: JobSummary[];
+}
+
+export interface MoveBody {
+  to?: Column;
+  closedOutcome?: ClosedOutcome;
+  note?: string;
+}
+
+export interface ContactList {
+  contacts: Contact[];
+}
+
+export interface Meta {
+  columns: Column[];
+  labels: Record<Column, string>;
+  transitions: Record<Column, Column[]>;
+  closableFrom: Column[];
+  closedOutcomes: Record<ClosedOutcome, string>;
+  rejectionOutcomes: Record<RejectionOutcome, string>;
+  rejectionFrom: Partial<Record<Column, RejectionOutcome>>;
+  thresholds: Record<string, number>;
+}
+
+export interface Health {
+  ok: boolean;
+  profile: string;
+  latex: string;
+  apiKey: boolean;
+  rules: string;
+}

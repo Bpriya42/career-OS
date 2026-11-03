@@ -1,1 +1,123 @@
-"""Job routes (plan §9.4)."""
+"""Jobs: capture, board, detail, edit, move and close (plan §9.4, FR-1…FR-5, FR-16…FR-18)."""
+
+import logging
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from career_os.db.repo import ConcurrentChange
+from career_os.domain.board import CLOSABLE_FROM, can_move, derive_rejection_outcome
+from career_os.domain.dedupe import dup_key, norm_url
+from career_os.domain.models import Job, JobCreate, JobDetail, JobDraft, JobPatch, JobSummary
+from career_os.domain.types import ClosedOutcome, Column
+
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+log = logging.getLogger("career_os.api")
+
+
+class JobOut(BaseModel):
+    job: Job
+
+
+class JobList(BaseModel):
+    jobs: list[JobSummary]
+
+
+class Duplicates(BaseModel):
+    detail: str
+    duplicates: list[JobSummary]
+
+
+class MoveBody(BaseModel):
+    to: Column | None = None
+    closedOutcome: ClosedOutcome | None = None
+    note: str | None = None
+
+
+@router.post("", status_code=201, response_model=JobOut, responses={409: {"model": Duplicates}})
+def create(body: JobCreate, request: Request) -> JobOut | JSONResponse:
+    repo = request.app.state.repo
+    draft = JobDraft.model_validate(body.model_dump(exclude={"force"}))
+    if not body.force:
+        url = str(draft.url) if draft.url else ""
+        dups = repo.find_duplicates(norm_url(url), dup_key(draft.company, draft.title, draft.location))
+        if dups:
+            content = Duplicates(detail="duplicate", duplicates=dups)
+            return JSONResponse(status_code=409, content=jsonable_encoder(content))
+    job_id = repo.insert_job(draft, datetime.now(UTC).isoformat())
+    log.info("job %s captured", job_id)
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.get("")
+def list_jobs(request: Request, column: Column | None = None, q: str | None = None) -> JobList:
+    return JobList(jobs=request.app.state.repo.list_jobs(column, q))
+
+
+@router.get("/{job_id}")
+def get(job_id: int, request: Request) -> JobDetail:
+    repo = request.app.state.repo
+    job = repo.get_job_model(job_id) or _404()
+    return JobDetail(
+        job=job,
+        stageEvents=repo.stage_events(job_id),
+        contacts=repo.contacts_for_job(job_id),
+        artifacts=repo.job_artifacts(job_id),
+        runs=repo.job_runs(job_id),
+    )
+
+
+@router.patch("/{job_id}")
+def patch(job_id: int, body: JobPatch, request: Request) -> JobOut:
+    repo = request.app.state.repo
+    repo.get_job(job_id) or _404()
+    try:
+        repo.update_job_fields(job_id, body, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/move", responses={409: {"description": "the card moved since it was read"}})
+def move(job_id: int, body: MoveBody, request: Request) -> JobOut:
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    src: Column = job["column_key"]
+    now = datetime.now(UTC).isoformat()
+    if job["closed_outcome"] is not None:
+        raise HTTPException(422, "card is closed")
+
+    try:
+        if body.closedOutcome:
+            if src not in CLOSABLE_FROM:
+                raise HTTPException(422, f"cannot close a card in {src}")
+            repo.close_job(job_id, src, body.closedOutcome, body.note, now)
+            return JobOut(job=repo.get_job_model(job_id))
+
+        if body.to is None or not can_move(src, body.to):
+            raise HTTPException(422, f"move {src} → {body.to} is not allowed")
+        if src == "removed" and body.to == "to_apply" and not repo.has_ready_resume(job_id):
+            raise HTTPException(422, "no ready resume; use Re-screen")
+
+        outcome = derive_rejection_outcome(src) if body.to == "rejected" else None
+        reason = "manual" if body.to == "removed" else None
+        repo.move_job(
+            job_id,
+            src,
+            body.to,
+            actor="user",
+            rejection_outcome=outcome,
+            note=body.note,
+            at=now,
+            reason=reason,
+        )
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+def _404():
+    raise HTTPException(404, "job not found")
