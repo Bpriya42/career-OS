@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -57,6 +58,42 @@ class GatesRules(BaseModel):
 class Bucketed(BaseModel):
     max: int
     buckets: dict[str, int]
+    descriptions: dict[str, str] = {}
+
+
+Importance = Literal["core", "supporting", "preferred"]
+PreferenceLabel = Literal["Preferred", "Acceptable", "Unknown", "Outside preference"]
+
+
+class RequirementRules(BaseModel):
+    max: int
+    weights: dict[Literal["core", "supporting"], int]
+    evidence: dict[Literal["Direct", "Transferable", "Missing"], float]  # Unknown / Unverified give a range
+    importanceDescriptions: dict[Importance, str]
+
+
+class CapabilityRules(BaseModel):
+    requirements: RequirementRules
+    centralWork: Bucketed
+    scope: Bucketed
+
+
+class PreferenceBucketed(Bucketed):
+    labels: dict[str, PreferenceLabel]
+
+
+class DomainDepthPreference(BaseModel):
+    max: int
+    bySignals: list[tuple[int, int, PreferenceLabel]]  # (min signals, points, label), highest first
+
+
+class PreferenceRules(BaseModel):
+    workLane: PreferenceBucketed
+    titleLane: PreferenceBucketed
+    location: PreferenceBucketed
+    salary: PreferenceBucketed
+    sponsorship: PreferenceBucketed
+    domainDepth: DomainDepthPreference
 
 
 class FitRules(BaseModel):
@@ -127,6 +164,9 @@ class VerdictRules(BaseModel):
 
 
 class ScoringRules(BaseModel):
+    policyVersion: str
+    capability: CapabilityRules
+    preference: PreferenceRules
     fit: FitRules
     likelihood: LikelihoodRules
     routing: Routing
@@ -170,6 +210,7 @@ class Rules(BaseModel):
     scoring: ScoringRules
     pricing: Pricing
     networking: NetworkingRules
+    rulesVersion: str = ""  # short hash of scoring.json + gates.json, stored with every score
 
 
 def load_rules(rules_dir: Path) -> Rules:
@@ -182,4 +223,12 @@ def load_rules(rules_dir: Path) -> Rules:
         scoring=ScoringRules.model_validate_json(read("scoring.json")),
         pricing=Pricing.model_validate_json(read("pricing.json")),
         networking=NetworkingRules.model_validate_json(read("networking.json")),
+        rulesVersion=rules_version(rules_dir),
     )
+
+
+def rules_version(rules_dir: Path) -> str:
+    h = hashlib.sha256()
+    for name in ("scoring.json", "gates.json"):
+        h.update((rules_dir / name).read_bytes())
+    return h.hexdigest()[:12]

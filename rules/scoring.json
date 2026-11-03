@@ -1,4 +1,95 @@
 {
+  "policyVersion": "scoring-v2",
+  "capability": {
+    "requirements": {
+      "max": 50,
+      "weights": { "core": 3, "supporting": 1 },
+      "evidence": { "Direct": 1.0, "Transferable": 0.7, "Missing": 0.0 },
+      "importanceDescriptions": {
+        "core": "Central work the person must perform, e.g. building backend services, evaluating retrieval quality, operating production infrastructure.",
+        "supporting": "An implementation detail that supports the work, e.g. a named framework where a credible equivalent exists.",
+        "preferred": "A nice-to-have (preferred, bonus, plus). Recorded as a strength, never as a gap."
+      }
+    },
+    "centralWork": {
+      "max": 30,
+      "buckets": { "direct": 30, "strong_related": 22, "partial": 12, "unsupported": 0 },
+      "descriptions": {
+        "direct": "The fact files show direct examples of the central work of this role.",
+        "strong_related": "Strong related examples and a clear learning path to the central work.",
+        "partial": "Partial overlap; the candidate would need substantial support.",
+        "unsupported": "Nothing in the fact files supports the central work."
+      }
+    },
+    "scope": {
+      "max": 20,
+      "buckets": { "comparable": 20, "next_step": 14, "substantial_stretch": 7, "unsupported": 0 },
+      "descriptions": {
+        "comparable": "The candidate has worked at comparable scope and independence.",
+        "next_step": "A plausible next step with normal support.",
+        "substantial_stretch": "A substantial stretch in scope, ownership or years.",
+        "unsupported": "Major ownership or leadership expectations the fact files do not support."
+      }
+    }
+  },
+  "preference": {
+    "workLane": {
+      "max": 15,
+      "buckets": { "building_shipping_ai": 15, "mostly_building": 11, "half_off_target": 6, "mostly_off_target": 2 },
+      "labels": { "building_shipping_ai": "Preferred", "mostly_building": "Preferred", "half_off_target": "Acceptable", "mostly_off_target": "Outside preference" },
+      "descriptions": {
+        "building_shipping_ai": "Day to day is building and shipping AI systems.",
+        "mostly_building": "Mostly building software, with some adjacent work.",
+        "half_off_target": "About half the role is off target (heavy ops, data labeling, pure analytics).",
+        "mostly_off_target": "Mostly off target: not building software."
+      }
+    },
+    "titleLane": {
+      "max": 15,
+      "buckets": { "exact_target_role": 15, "adjacent_engineering": 11, "generic_engineering": 6, "other": 2 },
+      "labels": { "exact_target_role": "Preferred", "adjacent_engineering": "Preferred", "generic_engineering": "Acceptable", "other": "Acceptable" },
+      "descriptions": {
+        "exact_target_role": "Title matches a target role exactly.",
+        "adjacent_engineering": "Adjacent engineering title that maps to a lane (e.g. Member of Technical Staff, Software Engineer, ML).",
+        "generic_engineering": "Generic software, backend or full-stack engineering title.",
+        "other": "Any other title."
+      }
+    },
+    "location": {
+      "max": 6,
+      "buckets": { "remote_us_or_target_metro": 6, "hybrid_us": 5, "onsite_us": 4 },
+      "labels": { "remote_us_or_target_metro": "Preferred", "hybrid_us": "Acceptable", "onsite_us": "Acceptable" },
+      "descriptions": {
+        "remote_us_or_target_metro": "Remote in the US, or in a target metro.",
+        "hybrid_us": "Hybrid in the US.",
+        "onsite_us": "Onsite in the US."
+      }
+    },
+    "salary": {
+      "max": 5,
+      "buckets": { "at_or_above_target": 5, "between_floor_and_target": 3, "unlisted": 2, "below_floor": 0 },
+      "labels": { "at_or_above_target": "Preferred", "between_floor_and_target": "Acceptable", "unlisted": "Unknown", "below_floor": "Outside preference" },
+      "descriptions": {
+        "at_or_above_target": "Listed salary reaches the target.",
+        "between_floor_and_target": "Listed salary reaches the floor but not the target.",
+        "unlisted": "No salary listed.",
+        "below_floor": "Listed salary tops out below the floor."
+      }
+    },
+    "sponsorship": {
+      "max": 4,
+      "buckets": { "available_or_routine": 4, "unstated": 2 },
+      "labels": { "available_or_routine": "Preferred", "unstated": "Unknown" },
+      "descriptions": {
+        "available_or_routine": "Sponsorship explicitly available or clearly routine.",
+        "unstated": "Sponsorship not mentioned."
+      }
+    },
+    "domainDepth": {
+      "max": 10,
+      "bySignals": [[3, 10, "Preferred"], [2, 7, "Acceptable"], [1, 4, "Acceptable"], [0, 1, "Acceptable"]]
+    }
+  },
   "fit": {
     "capability":       { "max": 30, "missingCap": 20 },
     "responsibilities": { "max": 15, "buckets": { "building_shipping_ai": 15, "mostly_building": 11, "half_off_target": 6, "mostly_off_target": 2 } },
