@@ -12,6 +12,10 @@ from career_os.llm.client import LlmError, SpendCapReached
 log = logging.getLogger("career_os.worker")
 
 
+class StepFailed(Exception):
+    """A step cannot go on, for a reason already written as a plain sentence for the user (§20)."""
+
+
 class RunContext:
     def __init__(self, repo, run_id: int, job_id: int, failed_status: str):
         self.repo, self.run_id, self.job_id, self.failed_status = repo, run_id, job_id, failed_status
@@ -40,6 +44,8 @@ def run_guarded(ctx: RunContext, body: Callable[[], None]) -> None:
         ctx.repo.finish_run(ctx.run_id, "succeeded")
     except SpendCapReached as e:
         _fail(ctx, "paused", "spend_cap_reached", str(e))
+    except StepFailed as e:
+        _fail(ctx, "failed", ctx.failed_status, str(e))
     except LatexUnavailable as e:  # already a plain sentence: "pdflatex not found — set LATEX_BIN"
         _fail(ctx, "failed", ctx.failed_status, str(e))
     except LlmError as e:  # refusal, missing key, provider error, bad output: already a plain sentence (§20)

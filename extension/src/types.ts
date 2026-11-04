@@ -294,6 +294,15 @@ export interface ResumeEditOut {
   failures: string[];
 }
 
+export type ResumeSection = "EDUCATION" | "EXPERIENCE" | "PROJECTS" | "PUBLICATION" | "SKILLS";
+
+/** POST /jobs/{id}/regenerate (FR-15). */
+export interface RegenerateBody {
+  scope: "all" | "section";
+  section?: ResumeSection;
+  confirmOverwrite?: boolean;
+}
+
 /** 409 from the resume routes: a stale baseVersion, or a confirmation the user must give. */
 export interface Conflict {
   detail: string;

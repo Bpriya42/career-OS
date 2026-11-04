@@ -1,9 +1,10 @@
 // Resume editor (plan §12.6, D8): the LaTeX source in a plain monospace <textarea>, "Recompile & re-score"
 // → PUT /jobs/{id}/resume. The service compiles, re-checks truthfulness and re-scores; this shows the result.
+// Regenerate (FR-15): whole resume or one section; a manual edit is replaced only after the user confirms.
 import { useState } from "react";
 import { apiBlob } from "../api";
 import { callService, errorText } from "../messages";
-import type { Conflict, ResumeEditOut } from "../types";
+import type { Conflict, JobOut, RegenerateBody, ResumeEditOut, ResumeSection } from "../types";
 
 interface Props {
   jobId: number;
@@ -125,6 +126,66 @@ export function ResumeEditor({ jobId, version, onSaved }: Props) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+const SECTIONS: ResumeSection[] = ["EXPERIENCE", "PROJECTS", "SKILLS", "EDUCATION", "PUBLICATION"];
+
+export function Regenerate({ jobId, onQueued }: { jobId: number; onQueued: () => void }) {
+  const [section, setSection] = useState<ResumeSection>("EXPERIENCE");
+  const [pending, setPending] = useState<{ body: RegenerateBody; detail: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (body: RegenerateBody) => {
+    setBusy(true);
+    setError(null);
+    const r = await callService<JobOut | Conflict>({ path: `/jobs/${jobId}/regenerate`, method: "POST", body });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    if ("job" in r.data) {
+      setPending(null);
+      onQueued();
+    } else if (r.data.needsConfirm === true) setPending({ body, detail: r.data.detail });
+    else setError(r.data.detail);
+  };
+
+  return (
+    <div className="regenerate">
+      <h3>Regenerate</h3>
+      {!pending && (
+        <div className="row">
+          <button disabled={busy} onClick={() => send({ scope: "all", confirmOverwrite: false })}>
+            Regenerate whole resume
+          </button>
+          <select value={section} onChange={(e) => setSection(e.target.value as ResumeSection)}>
+            {SECTIONS.map((s) => (
+              <option key={s} value={s}>
+                {s[0] + s.slice(1).toLowerCase()}
+              </option>
+            ))}
+          </select>
+          <button disabled={busy} onClick={() => send({ scope: "section", section, confirmOverwrite: false })}>
+            Regenerate section
+          </button>
+        </div>
+      )}
+      {pending && (
+        // FR-15: the only path that sends confirmOverwrite: true is this explicit click.
+        <div className="notice warn confirm-overwrite">
+          <p>{pending.detail}</p>
+          <div className="row">
+            <button className="primary" disabled={busy} onClick={() => send({ ...pending.body, confirmOverwrite: true })}>
+              Replace my edit
+            </button>
+            <button disabled={busy} onClick={() => setPending(null)}>
+              Keep my edit
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <div className="notice error">{error}</div>}
     </div>
   );
 }

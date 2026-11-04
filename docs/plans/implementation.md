@@ -2334,7 +2334,7 @@ All JSON. Every route except `/health` requires `Authorization: Bearer <token>`.
 | `POST /jobs/{id}/rescreen` | | `{ job }` | Removed → Queue, `awaiting_screening` (FR-18) |
 | `GET /jobs/{id}/artifacts/{kind}` | `?version=` | file (`FileResponse`) | `kind`: kit, tex, pdf, scorecard. Without `?version=`: the current (highest) version, sent with `Cache-Control: no-store` so the board never previews or downloads a cached older copy |
 | `PUT /jobs/{id}/resume` | `{ tex, baseVersion, confirmPreamble? }` | `{ version, compile, scorecard, warnings, failures }` | FR-12/14. 409 if `baseVersion` is stale, or `{ needsConfirm: "preamble", warnings }` when the preamble differs and `confirmPreamble` is not set; 422 when it does not compile (nothing saved) |
-| `POST /jobs/{id}/regenerate` | `{ scope: "all" \| "section", section?, confirmOverwrite }` | `{ job }` | FR-15. 409 `{ needsConfirm: true }` when current tex is a manual edit and not confirmed |
+| `POST /jobs/{id}/regenerate` | `{ scope: "all" \| "section", section?, confirmOverwrite }` | `{ job }` | FR-15. 409 `{ needsConfirm: true }` when current tex is a manual edit and not confirmed; 409 while generating; 422 outside Queue/To Apply, before any generation, or for a section the resume does not have. Moves a To Apply card to Queue (stage event `regenerate:<scope>`) and sets `awaiting_generation` |
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | | | FR-7 |
 | `POST /jobs/{id}/contacts` | `{ contactId }` or a new contact | `{ contacts }` | FR-8; recomputes likelihood (§9.5) |
 | `GET /funnel` | `?from=&to=&source=&lane=&company=` | `FunnelReport` | FR-19/20 |
@@ -3533,6 +3533,14 @@ Implementation notes (Phase 4, `worker/resume_edit.py`, `api/resume.py`):
 - Step 5 matches each line verbatim (`verify_quote`), then as a contiguous run of one ground-truth line's words (short entry headings such as a project name are under `verify_quote`'s 12-character minimum), then by the ≥ 0.85 `difflib` fallback; a fuzzy match must also keep every number (architecture §11 rule 4). The model audit always runs; its failures are added to the list.
 - Step 7's banner is `jobs.status_detail` on a card whose status stays `ready`; a passing edit clears it. A Queue card in `needs_attention` whose edit is truthful and at or above the threshold moves to To Apply (stage event reason `manual_edit`). Generation records the tex it keeps on a Truthfulness FAIL or a failed page fit, so that resume can be edited (§20 "edit the resume").
 - One edit per job at a time (a second concurrent one is a 409), and none while the job is generating.
+
+### 11.5a Regenerate (FR-15)
+
+`POST /jobs/{id}/regenerate` records the request in `jobs.regenerate_request` (`'all'` or a section name; migration `004_regenerate_request.sql`) and queues the job. The worker (`run_generation`):
+- **Never replaces a manual edit it was not asked to.** If the current tex has `origin = manual_edit` and there is no request (Retry, or a re-screen after a JD edit, sent the job here), it stops before any model call or file change: `needs_attention` · "Resume was edited by hand; use Regenerate to replace it". The API asks for `confirmOverwrite` before it sets a request over a manual edit, and the board sends `confirmOverwrite: true` only from the explicit **Replace my edit** click.
+- **Whole** (`'all'`): a normal generation run. Before it writes anything, the current kit, tex, PDF and scorecard move into `.versions/`. New artifacts have `origin = regenerated`.
+- **Section**: a `regenerate_section` run. It reuses the research and kit outputs of the newest generation run (no research or kit call), moves only tex, PDF and scorecard into `.versions/` (the kit stays current), asks the model (`prompts/regenerate.py`, schema `ResumeFix`) to rewrite only that section of the current tex with a claim for every line, then runs the same Stage 0 + one truth fix, page fit, scoring with one auto-fix, and finalize as a full generation.
+- The request is cleared when the run succeeds (including `needs_attention` outcomes); it stays while the run is failed or paused so Retry continues the same request, carrying completed steps over.
 
 ### 11.6 Verifying the toolchain (before Phase 3)
 

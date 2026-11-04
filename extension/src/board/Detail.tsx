@@ -17,7 +17,7 @@ import type {
 } from "../types";
 import { actionLabel, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
-import { ResumeEditor } from "./ResumeEditor";
+import { Regenerate, ResumeEditor } from "./ResumeEditor";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
 type Tab = (typeof TABS)[number];
@@ -645,6 +645,7 @@ function Resume({ data, onChanged }: { data: JobDetail; onChanged: () => void })
   const pdf = useArtifact(j.id, "pdf", latestVersion(data, "pdf"), "url");
   const card = useArtifact(j.id, "scorecard", latestVersion(data, "scorecard"), "text");
   const tex = latestVersion(data, "tex");
+  const busy = j.processingStatus === "generating" || j.processingStatus === "awaiting_generation";
   if (!has(data, "pdf") && !has(data, "scorecard") && tex == null)
     return <p className="muted">No resume yet{j.processingStatus === "generating" ? ": generating…" : "."}</p>;
   return (
@@ -660,8 +661,9 @@ function Resume({ data, onChanged }: { data: JobDetail; onChanged: () => void })
         </div>
       )}
       {pdf.value && <iframe className="pdf" title="Resume PDF" src={pdf.value} />}
-      {tex != null && !["generating", "awaiting_generation"].includes(j.processingStatus) && (
-        <ResumeEditor key={`${j.id}`} jobId={j.id} version={tex} onSaved={onChanged} />
+      {tex != null && !busy && <ResumeEditor key={`${j.id}`} jobId={j.id} version={tex} onSaved={onChanged} />}
+      {j.stem && !busy && (j.column === "queue" || j.column === "to_apply") && (
+        <Regenerate jobId={j.id} onQueued={onChanged} />
       )}
       {card.value && <pre className="artifact scorecard">{card.value}</pre>}
     </div>

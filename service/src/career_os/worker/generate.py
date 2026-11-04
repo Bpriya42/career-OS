@@ -5,7 +5,6 @@ Retry resumes at the failed step and reuses earlier outputs without paying for t
 stored raw; every check on them is code and is simply re-run on Retry.
 """
 
-import hashlib
 import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -50,6 +49,7 @@ from career_os.prompts.audit import audit_prompt
 from career_os.prompts.fit_edit import fit_edit_prompt
 from career_os.prompts.fix import autofix_prompt, truth_fix_prompt
 from career_os.prompts.kit import kit_prompt
+from career_os.prompts.regenerate import section_prompt
 from career_os.prompts.research import research_prompt
 from career_os.prompts.resume import resume_prompt
 from career_os.prompts.scoring import scoring_prompt
@@ -57,7 +57,8 @@ from career_os.render.kit import KitView, render_kit
 from career_os.render.scorecard import format_points, render_scorecard, render_with_autofix, scorecard_total
 from career_os.worker.card import refresh_card
 from career_os.worker.screen import model_gates, score_evidence
-from career_os.worker.steps import RunContext, run_guarded
+from career_os.worker.steps import RunContext, StepFailed, run_guarded
+from career_os.worker.versions import ALL_KINDS, RESUME_KINDS, archive_current, record
 
 COMPETITION_LABEL = {
     "niche_under_7d": "niche company, posted under 7 days ago",
@@ -85,6 +86,10 @@ class Gen:
     stem: str
     now: datetime
     compiler: Compiler | None = None  # tests inject a fake pdflatex
+    origin: str = "generated"  # "regenerated" when the user asked for it (FR-15)
+
+
+MANUAL_EDIT_KEPT = "Resume was edited by hand; use Regenerate to replace it"
 
 
 def run_generation(
@@ -95,13 +100,30 @@ def run_generation(
         return
     if not repo.claim(job_id, "awaiting_generation", "generating"):
         return  # another worker took it, or the user moved it meanwhile
-    run_id = repo.start_generation_run(job_id)
+    request = repo.get_job(job_id)["regenerate_request"]  # None, "all" or a section name
+    current_tex = repo.current_artifacts(job_id).get("tex")
+    if current_tex is not None and current_tex["origin"] == "manual_edit" and request is None:
+        # FR-15: a manual edit is replaced only after the user confirmed Regenerate. Whatever else sent the
+        # job here (Retry, a re-screen after a JD edit) stops before any model call or file change.
+        repo.finish_generation(job_id, "needs_attention", MANUAL_EDIT_KEPT)
+        return
+    section = request if request not in (None, "all") else None
+    if section is not None:
+        run_id = repo.start_generation_run(job_id, "regenerate_section", seed={"request": section})
+    else:
+        run_id = repo.start_generation_run(job_id)
     ctx = RunContext(repo, run_id, job_id, failed_status="generation_failed")
     model = llm or Llm(repo, rules.pricing, repo.settings)
 
     def body() -> None:
         g = _setup(cfg, rules, repo, ctx, model, job)
         g.compiler = compiler
+        if request is not None:
+            g.origin = "regenerated"
+        if section is not None:
+            regenerate_section(g, section)
+            return
+        archive_current(cfg, repo, job_id, ALL_KINDS)  # earlier versions → .versions/ before any write
         research = research_step(ctx, model, job)
         kit = kit_step(g, research)
         if kit.stop:
@@ -116,6 +138,44 @@ def run_generation(
         score_and_finalize(g, kit, fitted)
 
     run_guarded(ctx, body)
+    if request is not None and repo.run_status(run_id) == "succeeded":
+        repo.clear_regeneration(job_id)  # kept while failed or paused, so Retry continues the same request
+
+
+def regenerate_section(g: Gen, section: str) -> None:
+    """FR-15, one section: the stored kit (no new research or kit call), the current tex with that section
+    rewritten by the model, then the same Stage 0, page fit, scoring and finalize as a full generation."""
+    gen = g.repo.last_outputs_with(g.job.id, "generation", "kit")
+    if gen is None or "research" not in gen:
+        raise StepFailed("no application kit to regenerate from; use Regenerate whole resume")
+    archive_current(g.cfg, g.repo, g.job.id, RESUME_KINDS)  # the kit stays current
+    base = g.repo.current_artifacts(g.job.id).get("tex")
+    if base is None:
+        raise StepFailed("no resume to regenerate a section of; use Regenerate whole resume")
+    tex = (g.cfg.data_dir / base["path"]).read_text(encoding="utf-8")
+    kit = check_kit(g, gen["research"], KitResult.model_validate(gen["kit"]["kit"]), gen["kit"]["notes"])
+
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="regenerate_section",
+            system_text=g.system_text,
+            user=section_prompt(g.job, g.lane_text, kit_for_resume(kit), tex, section),
+            schema=ResumeFix,
+            max_tokens=32000,
+        )
+        return res.model_dump(mode="json")
+
+    res = ResumeFix.model_validate(g.ctx.step("section", go))
+    draft = Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+    draft = truthful_draft(g, draft, "audit", "truth_fix", "reaudit")
+    if draft is None:
+        return
+    fitted = fit_step(g, draft, "fit")
+    if fitted is None:
+        return
+    score_and_finalize(g, kit, fitted, kinds=RESUME_KINDS)
 
 
 def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
@@ -335,10 +395,7 @@ def _json_list(raw: str | None) -> list[dict]:
 
 
 def _record_artifact(g: Gen, kind: str, name: str) -> None:
-    path = g.folder / name
-    sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    rel = path.relative_to(g.cfg.data_dir).as_posix()
-    g.repo.add_artifact(g.job.id, kind, rel, "generated", sha, datetime.now(UTC).isoformat())
+    record(g.cfg, g.repo, g.job.id, kind, g.folder / name, g.origin)
 
 
 # ---------- 3. resume ----------
@@ -583,7 +640,7 @@ def autofix_target(s: dict, r) -> str | None:
     return None
 
 
-def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted) -> None:
+def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted, kinds: tuple[str, ...] = ALL_KINDS) -> None:
     rr = g.rules.scoring.resume
     threshold = int(g.repo.settings()["resume.sendThreshold"])
     rr = rr.model_copy(update={"sendThreshold": threshold})
@@ -620,7 +677,8 @@ def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted) -> None:
     card_path.write_text(render_with_autofix(before_card, after_card) + note, encoding="utf-8")
     cleanup(g.folder)
     for kind, path in (("kit", kit_name), ("tex", tex_path), ("pdf", pdf_path), ("scorecard", card_path)):
-        _record_artifact(g, kind, path.name)
+        if kind in kinds:  # a section regeneration leaves the kit as it is
+            _record_artifact(g, kind, path.name)
     total = final["total"]
     if total >= threshold:  # Stage 0 has passed to get here
         g.repo.finalize_ready(g.job.id, total, kit.coverage, datetime.now(UTC).isoformat())

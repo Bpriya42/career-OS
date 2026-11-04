@@ -28,12 +28,16 @@ describe("resume review", () => {
   let version: number;
   let putReplies: Response[];
   const puts: unknown[] = [];
+  let regenReplies: Response[];
+  const regens: unknown[] = [];
 
   beforeEach(() => {
     job = { ...baseJob };
     version = 1;
     putReplies = [];
     puts.length = 0;
+    regenReplies = [];
+    regens.length = 0;
     vi.stubGlobal("chrome", { storage: { local: { get: async () => ({ port: 4317, token: "t" }) } } });
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:pdf", revokeObjectURL: () => {} }));
@@ -52,6 +56,10 @@ describe("resume review", () => {
       if (path === "/jobs/7/resume" && init?.method === "PUT") {
         puts.push(JSON.parse(String(init.body)));
         return putReplies.shift()!;
+      }
+      if (path === "/jobs/7/regenerate" && init?.method === "POST") {
+        regens.push(JSON.parse(String(init.body)));
+        return regenReplies.shift()!;
       }
       if (path === "/jobs/7/artifacts/tex") return new Response(TEX);
       if (path === "/jobs/7/artifacts/scorecard") return new Response(`RESUME SCORECARD v${version}\n`);
@@ -186,5 +194,53 @@ describe("resume review", () => {
       "LaTeX did not compile: ! Undefined control sequence.",
     );
     expect((host.querySelector("textarea.tex-editor") as HTMLTextAreaElement).value).toBe(edited);
+  });
+
+  const queued = () =>
+    new Response(JSON.stringify({ job: { ...job, column: "queue", processingStatus: "awaiting_generation" } }));
+  const needsConfirm = () =>
+    new Response(
+      JSON.stringify({
+        detail: "Version 2 is your manual edit. Regenerating replaces it as the current resume; your edit stays in the version history.",
+        needsConfirm: true,
+      }),
+      { status: 409 },
+    );
+
+  it("FR-15: regenerating over a manual edit asks first and sends confirmOverwrite only on an explicit click", async () => {
+    version = 2; // v2 is a manual edit
+    await openResume();
+    regenReplies.push(needsConfirm());
+    await click("Regenerate whole resume");
+    expect(regens).toEqual([{ scope: "all", confirmOverwrite: false }]);
+    expect(host.querySelector(".confirm-overwrite")?.textContent).toContain("Version 2 is your manual edit");
+    await click("Keep my edit"); // cancel: nothing else is sent
+    expect(regens.length).toBe(1);
+    expect(host.querySelector(".confirm-overwrite")).toBeNull();
+
+    regenReplies.push(needsConfirm(), queued());
+    const select = host.querySelector(".regenerate select") as HTMLSelectElement;
+    await act(async () => {
+      select.value = "SKILLS";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click("Regenerate section");
+    job = { ...job, column: "queue", processingStatus: "awaiting_generation" };
+    await click("Replace my edit");
+    expect(regens).toEqual([
+      { scope: "all", confirmOverwrite: false },
+      { scope: "section", section: "SKILLS", confirmOverwrite: false },
+      { scope: "section", section: "SKILLS", confirmOverwrite: true },
+    ]);
+    expect(host.querySelector(".confirm-overwrite")).toBeNull();
+    expect(host.querySelector(".regenerate")).toBeNull(); // generating: no second request from this view
+  });
+
+  it("regenerating a generated resume needs no confirmation", async () => {
+    await openResume();
+    regenReplies.push(queued());
+    await click("Regenerate whole resume");
+    expect(regens).toEqual([{ scope: "all", confirmOverwrite: false }]);
+    expect(host.querySelector(".confirm-overwrite")).toBeNull();
   });
 });

@@ -74,3 +74,5 @@ a.button.primary { background: var(--accent); color: var(--accent-text); }
 .editor h3 { font-size: 13px; margin: 8px 0; }
 .tex-editor { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
   line-height: 1.4; white-space: pre; tab-size: 2; }
+.regenerate { margin: 12px 0; }
+.regenerate h3 { font-size: 13px; margin: 8px 0; }

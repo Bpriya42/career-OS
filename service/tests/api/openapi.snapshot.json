@@ -2222,6 +2222,58 @@
         "title": "PreferenceOut",
         "type": "object"
       },
+      "RegenerateBody": {
+        "properties": {
+          "confirmOverwrite": {
+            "default": false,
+            "title": "Confirmoverwrite",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "section"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "enum": [
+                  "EDUCATION",
+                  "EXPERIENCE",
+                  "PROJECTS",
+                  "PUBLICATION",
+                  "SKILLS"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "RegenerateBody",
+        "type": "object"
+      },
+      "RegenerateOut": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "RegenerateOut",
+        "type": "object"
+      },
       "RequirementOut": {
         "description": "One row of the checked evidence map (scoring v2).",
         "properties": {
@@ -3632,6 +3684,75 @@
         "summary": "Override",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/regenerate": {
+      "post": {
+        "description": "Queues a new generation of the whole resume or one section. The current resume is replaced only when\nthe user confirmed it (`confirmOverwrite`) if it is a manual edit; it stays in the version history.",
+        "operationId": "regenerate_jobs__job_id__regenerate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegenerateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegenerateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "nothing to regenerate here"
+          }
+        },
+        "summary": "Regenerate",
+        "tags": [
+          "resume"
         ]
       }
     },

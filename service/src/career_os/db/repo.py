@@ -429,22 +429,33 @@ class Repo:
         assert run_id is not None
         return run_id
 
-    def start_generation_run(self, job_id: int) -> int:
-        """A new generation run. When the previous one failed or was paused (Retry), its completed step
-        outputs are carried over so those steps are not paid for again (§9.6, architecture §12)."""
+    def start_generation_run(
+        self, job_id: int, kind: str = "generation", seed: dict[str, Any] | None = None
+    ) -> int:
+        """A new generation (or section regeneration) run. When the previous run of that kind failed or was
+        paused (Retry) and was for the same request (`seed`), its completed step outputs are carried over so
+        those steps are not paid for again (§9.6, architecture §12)."""
+        seed = seed or {}
         with connect(self.db_path) as conn, transaction(conn):
             prev = conn.execute(
                 "SELECT status, outputs, profile_hashes FROM pipeline_runs"
-                " WHERE job_id = ? AND kind = 'generation' ORDER BY id DESC LIMIT 1",
-                (job_id,),
+                " WHERE job_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+                (job_id, kind),
             ).fetchone()
-            carry = prev is not None and prev["status"] in ("failed", "paused")
+            prev_out = _json(prev["outputs"], {}) if prev is not None else {}
+            carry = (
+                prev is not None
+                and prev["status"] in ("failed", "paused")
+                and all(prev_out.get(k) == v for k, v in seed.items())
+            )
+            outputs = prev["outputs"] if carry else (json.dumps(seed) if seed else None)
             run_id = conn.execute(
                 "INSERT INTO pipeline_runs (job_id, kind, status, outputs, profile_hashes, started_at)"
-                " VALUES (?, 'generation', 'running', ?, ?, ?)",
+                " VALUES (?, ?, 'running', ?, ?, ?)",
                 (
                     job_id,
-                    prev["outputs"] if carry else None,
+                    kind,
+                    outputs,
                     prev["profile_hashes"] if carry else None,
                     datetime.now(UTC).isoformat(),
                 ),
@@ -728,6 +739,50 @@ class Repo:
                 " WHERE id = ?",
                 (truthfulness, resume_score, banner, at, job_id),
             )
+
+    def request_regeneration(self, job_id: int, request: str, at: str) -> bool:
+        """FR-15: To Apply → Queue (a user re-run) or stay in Queue; `awaiting_generation` with the request
+        ('all' or a section name) the worker reads. False when the job changed meanwhile."""
+        with connect(self.db_path) as conn, transaction(conn):
+            row = conn.execute(
+                "SELECT column_key, processing_status FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is None or row["processing_status"] in ("awaiting_generation", "generating"):
+                return False
+            conn.execute(
+                "UPDATE jobs SET column_key = 'queue', processing_status = 'awaiting_generation',"
+                " status_detail = NULL, regenerate_request = ?, updated_at = ? WHERE id = ?",
+                (request, at, job_id),
+            )
+            if row["column_key"] != "queue":
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                    " VALUES (?, ?, 'queue', ?, 'user', ?)",
+                    (job_id, row["column_key"], at, f"regenerate:{request}"),
+                )
+        return True
+
+    def clear_regeneration(self, job_id: int) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE jobs SET regenerate_request = NULL WHERE id = ?", (job_id,))
+
+    def run_status(self, run_id: int) -> str | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT status FROM pipeline_runs WHERE id = ?", (run_id,)).fetchone()
+        return row["status"] if row else None
+
+    def last_outputs_with(self, job_id: int, kind: str, key: str) -> dict[str, Any] | None:
+        """Outputs of the newest run of `kind` that stored step `key` (a section regeneration reuses it)."""
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT outputs FROM pipeline_runs WHERE job_id = ? AND kind = ? ORDER BY id DESC",
+                (job_id, kind),
+            ).fetchall()
+        for r in rows:
+            out = _json(r["outputs"], {})
+            if key in out:
+                return out
+        return None
 
     # ---------- spend (§10.1a) ----------
 
