@@ -166,6 +166,14 @@ class Repo:
                 for r in rows
             ]
 
+    def artifact_paths(self, job_id: int) -> list[dict[str, Any]]:
+        """kind, version and path (relative to data/) of every artifact, oldest first."""
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT kind, version, path FROM artifacts WHERE job_id = ? ORDER BY kind, version", (job_id,)
+            )
+            return [dict(r) for r in rows]
+
     def job_runs(self, job_id: int) -> list[RunOut]:
         with connect(self.db_path) as conn:
             rows = conn.execute(
@@ -605,6 +613,60 @@ class Repo:
                 )
         return bool(n)
 
+    # ---------- card: verdict, outlook, access badge, first move (§7.6, D16) ----------
+
+    def save_card(
+        self,
+        job_id: int,
+        *,
+        verdict: str,
+        outlook_band: str,
+        inputs: dict,
+        view: dict,
+        company_type: str,
+        first_move: dict,
+        referral_helpful: bool,
+    ) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE jobs SET verdict = ?, likelihood_band = ?, likelihood_total = NULL,"
+                " likelihood_json = ?, company_type = ?, first_move = ?, referral_first = ?,"
+                " keyword_coverage = ?, updated_at = ? WHERE id = ?",
+                (
+                    verdict,
+                    outlook_band,
+                    json.dumps({"inputs": inputs, "view": view}),
+                    company_type,
+                    json.dumps(first_move),
+                    int(referral_helpful),
+                    inputs.get("coverage_pct"),
+                    datetime.now(UTC).isoformat(),
+                    job_id,
+                ),
+            )
+
+    def card_inputs(self, job_id: int) -> dict | None:
+        job = self.get_job(job_id)
+        stored = _json(job["likelihood_json"] if job else None, None)
+        return stored.get("inputs") if isinstance(stored, dict) else None
+
+    def jobs_for_contact(self, contact_id: int) -> list[int]:
+        """Jobs whose card depends on this contact: linked to it, or at its company (§9.5)."""
+        contact = self.get_contact(contact_id)
+        with connect(self.db_path) as conn:
+            ids = [
+                r["job_id"]
+                for r in conn.execute("SELECT job_id FROM job_contacts WHERE contact_id = ?", (contact_id,))
+            ]
+            if contact and contact.company:
+                key = company_key(contact.company)
+                ids += [
+                    r["id"]
+                    for r in conn.execute("SELECT id, company FROM jobs")
+                    if company_key(r["company"]) == key
+                ]
+        return list(dict.fromkeys(ids))
+
     def add_artifact(self, job_id: int, kind: str, path: str, origin: str, sha256: str, at: str) -> int:
         """Record one artifact version; returns the version number (1, 2, …) for that kind."""
         with connect(self.db_path) as conn, transaction(conn):
@@ -846,6 +908,11 @@ def _breakdown(raw: str | None) -> dict[str, Any] | None:
     return b
 
 
+def _card_view(raw: str | None) -> dict[str, Any] | None:
+    stored = _json(raw, None)
+    return stored.get("view") if isinstance(stored, dict) else None
+
+
 _SUMMARY_SELECT = (
     "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count FROM jobs j"
 )
@@ -895,6 +962,7 @@ def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str,
         "laneSecondaryLabel": lane_labels.get(r["lane_secondary"] or ""),
         "gateResults": _json(r["gate_results"], []),
         "fitBreakdown": _breakdown(r["fit_breakdown"]),
+        "card": _card_view(r["likelihood_json"]),
         "stem": r["stem"],
         "notes": r["notes"],
         "updatedAt": r["updated_at"],

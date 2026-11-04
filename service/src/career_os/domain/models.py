@@ -142,6 +142,23 @@ class FitBreakdownOut(BaseModel):
     preferenceMax: int | None = None
 
 
+class CardOut(BaseModel):
+    """What the card recommends, computed in code after the kit step (scoring v2, ADR 0015, D16)."""
+
+    verdictReason: str
+    outlookBand: str  # favorable | mixed | difficult | unknown
+    outlookReasons: list[str]
+    access: str  # cold | contact_identified | conversation_active | referral_committed
+    accessLabel: str
+    fresh: bool  # urgency only: posted within verdict.freshPostingHours
+    companyType: str
+    companyTypeLabel: str
+    targetOrder: list[str]
+    outreachHook: str
+    pitch60s: str
+    keywordCoverage: int
+
+
 class JobSummary(BaseModel):
     """One board card (§18.2)."""
 
@@ -192,6 +209,7 @@ class Job(JobSummary):
     laneSecondaryLabel: str | None
     gateResults: list[GateOut]
     fitBreakdown: FitBreakdownOut | None
+    card: CardOut | None
     stem: str | None
     notes: str
     updatedAt: datetime

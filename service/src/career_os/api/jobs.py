@@ -13,6 +13,7 @@ from career_os.domain.board import CLOSABLE_FROM, can_move, derive_rejection_out
 from career_os.domain.dedupe import dup_key, norm_url
 from career_os.domain.models import Job, JobCreate, JobDetail, JobDraft, JobPatch, JobSummary
 from career_os.domain.types import ClosedOutcome, Column
+from career_os.worker.card import refresh_card
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 log = logging.getLogger("career_os.api")
@@ -78,6 +79,8 @@ def patch(job_id: int, body: JobPatch, request: Request) -> JobOut:
         repo.update_job_fields(job_id, body, datetime.now(UTC).isoformat())
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    if {"postedAt", "postedAtDateOnly"} & body.model_fields_set:  # freshness → first move (no model call)
+        refresh_card(repo, request.app.state.rules, job_id)
     return JobOut(job=repo.get_job_model(job_id))
 
 

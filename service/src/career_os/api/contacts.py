@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, model_validator
 
 from career_os.domain.models import Contact, ContactIn, ContactPatch
+from career_os.worker.card import refresh_cards
 
 router = APIRouter(tags=["contacts"])
 
@@ -43,14 +44,18 @@ def list_contacts(request: Request, company: str | None = None) -> ContactList:
 @router.post("/contacts", status_code=201)
 def create_contact(body: ContactIn, request: Request) -> ContactOut:
     repo = request.app.state.repo
-    return ContactOut(contact=repo.get_contact(repo.insert_contact(body, _now())))
+    contact_id = repo.insert_contact(body, _now())
+    _refresh(request, repo.jobs_for_contact(contact_id))  # a contact at the company changes access
+    return ContactOut(contact=repo.get_contact(contact_id))
 
 
 @router.patch("/contacts/{contact_id}")
 def update_contact(contact_id: int, body: ContactPatch, request: Request) -> ContactOut:
     repo = request.app.state.repo
     repo.get_contact(contact_id) or _404()
+    before = repo.jobs_for_contact(contact_id)  # its company may change
     repo.update_contact(contact_id, body, _now())
+    _refresh(request, before + repo.jobs_for_contact(contact_id))
     return ContactOut(contact=repo.get_contact(contact_id))
 
 
@@ -58,7 +63,9 @@ def update_contact(contact_id: int, body: ContactPatch, request: Request) -> Con
 def delete_contact(contact_id: int, request: Request) -> Response:
     repo = request.app.state.repo
     repo.get_contact(contact_id) or _404()
+    affected = repo.jobs_for_contact(contact_id)
     repo.delete_contact(contact_id)
+    _refresh(request, affected)
     return Response(status_code=204)
 
 
@@ -74,6 +81,7 @@ def link_contact(job_id: int, body: LinkBody, request: Request) -> ContactList:
         contact_id = body.contactId
         repo.get_contact(contact_id) or _404()
     repo.link_contact(job_id, contact_id)
+    _refresh(request, [job_id, *repo.jobs_for_contact(contact_id)])
     return ContactList(contacts=repo.contacts_for_job(job_id))
 
 
@@ -83,7 +91,13 @@ def unlink_contact(job_id: int, contact_id: int, request: Request) -> ContactLis
     if repo.get_job(job_id) is None:
         raise HTTPException(404, "job not found")
     repo.unlink_contact(job_id, contact_id)
+    _refresh(request, [job_id])
     return ContactList(contacts=repo.contacts_for_job(job_id))
+
+
+def _refresh(request: Request, job_ids: list[int]) -> None:
+    """Contacts changed: recompute access, outlook, badge and first move in code (§9.5). No model call."""
+    refresh_cards(request.app.state.repo, request.app.state.rules, job_ids)
 
 
 def _404():

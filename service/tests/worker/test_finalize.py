@@ -178,3 +178,30 @@ def _noop_edit():
     from career_os.llm.schemas import FitEdit
 
     return FitEdit(action="add_bullet", tex=d.FULL_TEX, changes=[])
+
+
+def test_golden_25_start_date_conflict_still_generates(cfg, rules, repo) -> None:
+    """Screening flags the start date (D20, informational); generation still runs to To Apply."""
+    from datetime import date
+
+    from career_os.worker.screen import run_screening
+
+    from .test_screening import HIGH, JD, StubProvider, result
+
+    repo.ensure_default_settings(rules)
+    draft = JobDraft(title="Machine Learning Engineer", company="Acme Robotics", jdText=JD, source="manual")
+    job_id = repo.insert_job(draft, datetime.now(UTC).isoformat())
+    llm = Llm(repo, rules.pricing, repo.settings)
+    llm._providers["anthropic"] = StubProvider(result(**HIGH, start=date(2026, 12, 1)))
+    run_screening(cfg, rules, repo, job_id, llm=llm)
+    job = repo.get_job_model(job_id)
+    assert job.processingStatus == "awaiting_generation"
+    assert "start_date_conflict" in [f.kind for f in job.softFlags]
+
+    stub = through_audit().queue("ScoreResult", d.score())
+    llm = Llm(repo, rules.pricing, repo.settings)
+    llm._providers["anthropic"] = stub
+    run_generation(cfg, rules, repo, job_id, llm=llm, compiler=d.fake_compiler())
+    job = repo.get_job_model(job_id)
+    assert (job.column, job.processingStatus) == ("to_apply", "ready")
+    assert "start_date_conflict" in [f.kind for f in job.softFlags]  # still shown on the card

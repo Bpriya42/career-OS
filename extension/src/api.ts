@@ -13,3 +13,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok && res.status !== 409) throw new Error(`${res.status}: ${await res.text()}`);
   return (await res.json()) as T;
 }
+
+/** A file from the service (kit, scorecard, PDF) with the token; the caller turns it into text or a blob URL. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const { url, token } = await base();
+  const res = await fetch(url + path, { headers: { authorization: `Bearer ${token}` } });
+  if (res.status === 401) throw new Error("Service token missing or wrong — open the extension Options page.");
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+  return res.blob();
+}

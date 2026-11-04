@@ -1,6 +1,8 @@
-// Job detail (FR-10): Overview, Screening, History and Contacts now; Kit and Resume arrive in later phases.
+// Job detail (FR-10): Overview, Screening, Kit, Resume (preview and scorecard), Contacts, History.
+// The resume editor and Regenerate arrive in Phase 4.
 import { useCallback, useEffect, useState } from "react";
-import { callService } from "../messages";
+import { apiBlob } from "../api";
+import { callService, errorText } from "../messages";
 import { fromLocalInput, toLocalInput } from "../popup/logic";
 import type {
   Contact,
@@ -19,10 +21,6 @@ import { Modal } from "./Dialogs";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
 type Tab = (typeof TABS)[number];
-const LATER: Partial<Record<Tab, string>> = {
-  Kit: "Not yet — the application kit arrives with generation (Phase 3).",
-  Resume: "Not yet — the resume preview and editor arrive with generation (Phases 3–4).",
-};
 
 export function Detail(props: { id: number; meta: Meta; onClose: () => void; onChanged: () => void }) {
   const [data, setData] = useState<JobDetail | null>(null);
@@ -59,7 +57,8 @@ export function Detail(props: { id: number; meta: Meta; onClose: () => void; onC
         {data && tab === "Screening" && <Screening data={data} meta={props.meta} onChanged={reload} />}
         {data && tab === "History" && <History data={data} meta={props.meta} />}
         {data && tab === "Contacts" && <Contacts data={data} onChanged={reload} />}
-        {LATER[tab] && <p className="muted">{LATER[tab]}</p>}
+        {data && tab === "Kit" && <Kit data={data} />}
+        {data && tab === "Resume" && <Resume data={data} />}
       </div>
     </Modal>
   );
@@ -90,6 +89,7 @@ function Overview({ data, meta, onSaved }: { data: JobDetail; meta: Meta; onSave
         {j.closedOutcome && ` · closed: ${meta.closedOutcomes[j.closedOutcome]}`}
         {j.rejectionOutcome && ` · ${meta.rejectionOutcomes[j.rejectionOutcome]}`}
       </p>
+      <Recommendation data={data} />
       <div className="grid2">
         <label>
           Title
@@ -560,3 +560,88 @@ const toInt = (s: string): number | null => {
   const n = parseInt(s.replace(/[^\d]/g, ""), 10);
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/** Verdict, outlook, access badge and first move: computed by the service (scoring v2, D16). */
+function Recommendation({ data }: { data: JobDetail }) {
+  const j = data.job;
+  const c = j.card;
+  if (!c || !j.verdict) return null;
+  return (
+    <section className="recommendation">
+      <p>
+        <strong>{j.verdict}</strong> — {c.verdictReason}
+      </p>
+      <p className="muted">
+        Outlook: {c.outlookBand}
+        {c.outlookReasons.length > 0 && ` (${c.outlookReasons.join("; ")})`} · {c.accessLabel}
+        {j.referralFirst && <span className="chip badge">Referral helpful</span>}
+        {c.fresh && <span className="chip fresh">Fresh posting</span>}
+      </p>
+      {j.firstMove && (
+        <p>
+          First move ({c.companyTypeLabel}): {j.firstMove.move}{" "}
+          <span className="muted">· frame: {j.firstMove.frame}</span>
+        </p>
+      )}
+      <p className="muted small">Who to contact, in order: {c.targetOrder.join(" → ")}</p>
+      {c.outreachHook && (
+        <p>
+          <em>Outreach hook:</em> {c.outreachHook}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function useArtifact(jobId: number, kind: string, present: boolean, as: "text" | "url") {
+  const [value, setValue] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!present) return;
+    let url: string | null = null;
+    let live = true;
+    apiBlob(`/jobs/${jobId}/artifacts/${kind}`)
+      .then(async (b) => {
+        if (!live) return;
+        if (as === "url") {
+          url = URL.createObjectURL(b);
+          setValue(url);
+        } else setValue(await b.text());
+      })
+      .catch((e) => {
+        if (live) setError(errorText(e));
+      });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [jobId, kind, present, as]);
+  return { value, error };
+}
+
+function has(data: JobDetail, kind: string): boolean {
+  return data.artifacts.some((a) => a.kind === kind);
+}
+
+function Kit({ data }: { data: JobDetail }) {
+  const present = has(data, "kit");
+  const kit = useArtifact(data.job.id, "kit", present, "text");
+  if (!present) return <p className="muted">No application kit yet: it is written during generation.</p>;
+  if (kit.error) return <div className="notice error">{kit.error}</div>;
+  return <pre className="artifact kit">{kit.value ?? "Loading…"}</pre>;
+}
+
+function Resume({ data }: { data: JobDetail }) {
+  const j = data.job;
+  const pdf = useArtifact(j.id, "pdf", has(data, "pdf"), "url");
+  const card = useArtifact(j.id, "scorecard", has(data, "scorecard"), "text");
+  if (!has(data, "pdf") && !has(data, "scorecard"))
+    return <p className="muted">No resume yet{j.processingStatus === "generating" ? ": generating…" : "."}</p>;
+  return (
+    <div className="resume">
+      {(pdf.error || card.error) && <div className="notice error">{pdf.error ?? card.error}</div>}
+      {pdf.value && <iframe className="pdf" title="Resume PDF" src={pdf.value} />}
+      {card.value && <pre className="artifact scorecard">{card.value}</pre>}
+    </div>
+  );
+}

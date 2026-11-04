@@ -1736,6 +1736,8 @@ def decide_verdict(band: str, i: LikelihoodInputs, target_pct: int) -> Verdict:
 
 This replaces the archetype's "Apply only with referral" row (warm path 0–7 and high competition) with the user's rules. **Action for the user:** update the verdict table in `profile/rules/candidate_archetype.md` to match, so the prose the model reads agrees with the code. The verdict is advice, not a lock (brief §7.4), and per D15 it never stops the resume from being generated.
 
+**Phase 3 implementation (3.6, scoring v2):** the kit step stores `domain/card.CardInputs` (capability range, gate state, preferences outside, coverage, closable fix keywords, direct share, scope, competition, company type, outreach hook) in `jobs.likelihood_json`. `worker/card.refresh_card` computes in code: the verdict (`decide_verdict`, no access or freshness input), the outlook (`likelihood_band` = favorable / mixed / difficult / unknown), access from contacts, freshness, the first move, and `referral_first` = the **Referral helpful** badge, shown while the first move's frame is `Referrer` and no referral is committed. It runs after the kit step, on every contact create / edit / delete / link / unlink (jobs linked to the contact or at its company), and when `postedAt` / `postedAtDateOnly` is edited. No model call. `Job.card` exposes the reason, outlook reasons, access, freshness, target order and the kit's outreach hook. Because access never enters the verdict, a contact change moves the badge, outlook and first move, never the verdict.
+
 The card also shows the **first move** (D16), chosen in code:
 
 ```python
@@ -3798,12 +3800,14 @@ Golden cases (named tests):
 10. Score 82 after one auto-fix → `needs_attention`, stays in Queue.
 11. Duplicate URL differing only in tracking params → 409.
 12. Manual edit that drops the score below 85 → stays in To Apply with a banner; scorecard version incremented.
-13. Big tech, posted 5 hours ago, no contacts, Medium band → **Apply now**; first move "Apply within hours and message the hiring manager".
-14. Big tech, posted 3 days ago, no contacts → **Apply only with referral**; resume still generated; card reaches To Apply with the Get referral first badge.
-15. Same as 14 but a contact is `referral_committed` → no badge; verdict from the score rules.
-16. Growth company, posted 3 days ago, Low band, one contact `replied` → not referral-first (rule 4 needs no reply).
-17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; dated two days ago → not fresh.
-18. Fresh posting with 2 Missing must-haves → **Skip** (Skip beats fresh).
+13. Big tech, posted 5 hours ago, no contacts → **Apply now**; first move "Apply within hours and message the hiring manager"; no badge.
+14. Big tech, posted 3 days ago, no contacts → verdict from capability (**Apply now**, no referral rule); resume generated; card reaches To Apply with the **Referral helpful** badge and first move "Apply, and pursue a referral in parallel…".
+15. Same as 14, then a contact at the company is `referral_committed` → badge cleared, verdict unchanged, access `referral_committed`; no model call.
+16. Growth company, posted 3 days ago, a contact at the company moves `messaged` → `replied` → access `conversation_active`; verdict unchanged; badge stays until a referral is committed; deleting the contact → `cold`.
+17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; editing the posted date to two days ago → not fresh, first move changes, no model call.
+18. Fresh posting whose central work is unsupported → **Skip** (freshness never rescues a mismatch).
+
+(13–18 restated 2026-11-03 for scoring v2, ADR 0015; the v1 wording relied on the referral-first rule D14/D15 removed.)
 19. Work authorization category `no_sponsorship_this_role` with the line present in the JD → Removed `gate_failed`; **Generate anyway** → `awaiting_generation` with `gate_override = 1`, and the kit-step re-check does not stop it.
 20. Category `no_h1b_sponsorship`, fit 78 → Queue, `needs_review` with reason `gate_unclear:work_authorization:…`; Approve → `awaiting_generation`.
 21. Model returns `no_sponsorship_now_or_future` but the quoted line is not in the JD → downgraded to `unclear` → review, not removal.

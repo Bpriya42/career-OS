@@ -55,6 +55,7 @@ from career_os.prompts.resume import resume_prompt
 from career_os.prompts.scoring import scoring_prompt
 from career_os.render.kit import KitView, render_kit
 from career_os.render.scorecard import format_points, render_scorecard, render_with_autofix, scorecard_total
+from career_os.worker.card import refresh_card
 from career_os.worker.screen import model_gates, score_evidence
 from career_os.worker.steps import RunContext, run_guarded
 
@@ -220,6 +221,7 @@ def kit_step(g: Gen, research: dict) -> KitOutcome:
     stored = g.ctx.step("kit", go)
     out = check_kit(g, research, KitResult.model_validate(stored["kit"]), stored["notes"])
     (g.folder / f"{g.stem}_application_kit.md").write_text(render_kit(out.view), encoding="utf-8")
+    refresh_card(g.repo, g.rules, g.job.id, inputs=out.card)  # verdict, outlook, badge, first move (code)
     # The user pressed Generate anyway: the kit re-check does not stop the job (§10.4).
     if out.gate_failed and not g.repo.get_job(g.job.id)["gate_override"]:
         _record_artifact(g, "kit", f"{g.stem}_application_kit.md")
