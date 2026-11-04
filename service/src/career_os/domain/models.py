@@ -187,6 +187,7 @@ class JobSummary(BaseModel):
     sameCompanyCount: int  # other open cards at this company: "Also at {company}: N cards" (D12)
     rejectionOutcome: RejectionOutcome | None
     closedOutcome: ClosedOutcome | None
+    closedAt: datetime | None  # Archive drawer (D9)
     removalReason: str | None
     removalDetail: str | None  # e.g. "GATE FAILED: work_authorization — <JD line>"
 
@@ -204,7 +205,6 @@ class Job(JobSummary):
     source: Source
     employmentType: str
     rejectedFrom: Column | None
-    closedAt: datetime | None
     gateOverride: bool
     laneSecondaryLabel: str | None
     gateResults: list[GateOut]

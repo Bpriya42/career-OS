@@ -1360,6 +1360,7 @@
           "sameCompanyCount",
           "rejectionOutcome",
           "closedOutcome",
+          "closedAt",
           "removalReason",
           "removalDetail",
           "url",
@@ -1372,7 +1373,6 @@
           "source",
           "employmentType",
           "rejectedFrom",
-          "closedAt",
           "gateOverride",
           "laneSecondaryLabel",
           "gateResults",
@@ -1780,6 +1780,18 @@
             "title": "Capturedat",
             "type": "string"
           },
+          "closedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closedat"
+          },
           "closedOutcome": {
             "anyOf": [
               {
@@ -2061,6 +2073,7 @@
           "sameCompanyCount",
           "rejectionOutcome",
           "closedOutcome",
+          "closedAt",
           "removalReason",
           "removalDetail"
         ],
@@ -2795,7 +2808,7 @@
         "type": "object"
       },
       "SpendRow": {
-        "description": "Month-to-date spend for one step (`llm_calls.purpose`: screening, research, kit, resume, …) and model.",
+        "description": "Month-to-date spend per step (`llm_calls.purpose`: screening, research, kit, …) and model.",
         "properties": {
           "calls": {
             "title": "Calls",

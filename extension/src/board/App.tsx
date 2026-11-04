@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
 import type { JobList, JobSummary, Meta, Spend } from "../types";
+import { Archive } from "./Archive";
 import { Board } from "./Board";
 import { Detail } from "./Detail";
 import { Funnel } from "./Funnel";
@@ -116,23 +117,7 @@ export function App() {
       {view === "funnel" && <Funnel meta={meta} />}
       {view === "settings" && <Settings spend={spend} onChanged={refresh} />}
       {showArchive && (
-        <aside className="archive">
-          <div className="row spread">
-            <h2>Archive</h2>
-            <button className="link" onClick={() => setShowArchive(false)}>
-              Close
-            </button>
-          </div>
-          {closed.length === 0 && <p className="muted">No closed cards yet.</p>}
-          {closed.map((j) => (
-            <div key={j.id} className="archive-item" onClick={() => open(j.id)}>
-              <strong>{j.title}</strong> · {j.company}
-              <div className="muted small">
-                {meta.closedOutcomes[j.closedOutcome!]} from {meta.labels[j.column]}
-              </div>
-            </div>
-          ))}
-        </aside>
+        <Archive meta={meta} jobs={closed} onOpen={open} onClose={() => setShowArchive(false)} />
       )}
       {openId && <Detail id={openId} meta={meta} onClose={() => open(null)} onChanged={refresh} />}
     </main>

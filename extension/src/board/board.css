@@ -97,3 +97,4 @@ a.button.primary { background: var(--accent); color: var(--accent-text); }
 .settings section h2 { font-size: 14px; }
 .status-table th { width: 160px; font-weight: 600; }
 .status-table td.bad { color: var(--error); }
+.archive-group h3 { margin: 12px 0 2px; }

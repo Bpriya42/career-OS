@@ -170,6 +170,7 @@ export interface JobSummary {
   sameCompanyCount: number;
   rejectionOutcome: RejectionOutcome | null;
   closedOutcome: ClosedOutcome | null;
+  closedAt: string | null; // Archive drawer (D9)
   removalReason: string | null;
   removalDetail: string | null;
 }
@@ -185,7 +186,6 @@ export interface Job extends JobSummary {
   source: Source;
   employmentType: string;
   rejectedFrom: Column | null;
-  closedAt: string | null;
   gateOverride: boolean;
   laneSecondaryLabel: string | null;
   gateResults: GateOut[];
