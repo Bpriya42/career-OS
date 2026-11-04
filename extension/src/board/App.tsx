@@ -1,17 +1,27 @@
-// Board page shell: loads /meta and /jobs, polls every 3 s (plan §9.6), routes #job=ID to the detail view.
+// Board page shell: loads /meta and /jobs, polls every 3 s (plan §9.6), routes #job=ID to the detail view
+// and #funnel to the funnel page (plan §12.6).
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
 import type { JobList, JobSummary, Meta, Spend } from "../types";
 import { Board } from "./Board";
 import { Detail } from "./Detail";
+import { Funnel } from "./Funnel";
 
 const jobFromHash = () => Number(/#job=(\d+)/.exec(location.hash)?.[1]) || null;
+
+export type View = "board" | "funnel";
+const VIEWS: [View, string][] = [
+  ["board", "Board"],
+  ["funnel", "Funnel"],
+];
+const viewFromHash = (): View => (VIEWS.find(([v]) => v !== "board" && location.hash === `#${v}`)?.[0] ?? "board");
 
 export function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(jobFromHash());
+  const [view, setView] = useState<View>(viewFromHash());
   const [showArchive, setShowArchive] = useState(false);
   const [spend, setSpend] = useState<Spend | null>(null);
 
@@ -31,7 +41,10 @@ export function App() {
     callService<Meta>({ path: "/meta" }).then((r) => (r.ok ? setMeta(r.data) : setError(r.error)));
     refresh();
     const t = setInterval(refresh, 3000);
-    const onHash = () => setOpenId(jobFromHash());
+    const onHash = () => {
+      setOpenId(jobFromHash());
+      setView(viewFromHash());
+    };
     addEventListener("hashchange", onHash);
     return () => {
       clearInterval(t);
@@ -42,6 +55,13 @@ export function App() {
   const open = (id: number | null) => {
     history.replaceState(null, "", id ? `#job=${id}` : location.pathname);
     setOpenId(id);
+    setView("board");
+  };
+
+  const go = (v: View) => {
+    history.replaceState(null, "", v === "board" ? location.pathname : `#${v}`);
+    setOpenId(null);
+    setView(v);
   };
 
   if (!meta) return <main className="page">{error ? <div className="notice error">{error}</div> : "Loading…"}</main>;
@@ -54,6 +74,13 @@ export function App() {
     <main className="board-page">
       <header className="board-header">
         <h1>career-OS</h1>
+        <nav className="views">
+          {VIEWS.map(([v, label]) => (
+            <button key={v} className={`tab${view === v ? " active" : ""}`} onClick={() => go(v)}>
+              {label}
+            </button>
+          ))}
+        </nav>
         <div className="counts">
           {meta.columns.map((c) => (
             <span key={c} className="chip">
@@ -70,7 +97,8 @@ export function App() {
         <button onClick={() => setShowArchive(!showArchive)}>Archive ({closed.length})</button>
       </header>
       {error && <div className="notice error page-notice">{error}</div>}
-      <Board meta={meta} jobs={active} onOpen={open} onChanged={refresh} onError={setError} />
+      {view === "board" && <Board meta={meta} jobs={active} onOpen={open} onChanged={refresh} onError={setError} />}
+      {view === "funnel" && <Funnel meta={meta} />}
       {showArchive && (
         <aside className="archive">
           <div className="row spread">

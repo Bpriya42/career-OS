@@ -2544,7 +2544,10 @@ class FunnelReport(BaseModel):
     removed: dict[str, int]          # gate_failed, low_score, manual, manual_borderline, other
     closed: dict[ClosedOutcome, int]
     borderlineAwaiting: int          # current count (brief §11)
+    options: FunnelOptions           # sources, lanes (+ laneLabels), companies present in `jobs`, for the filter menus
 ```
+
+Implementation notes (Phase 5): `from`/`to` are calendar dates and **inclusive** (the queries compare `substr(se.at, 1, 10)`, so an event at 23:30 on the `to` day counts; the literal `BETWEEN :from AND :to` on full timestamps would drop the whole last day). Both are optional (no bound). `from > to` → 422 "The start date must be on or before the end date." `conversionFromPrev` is `reached / previous reached` rounded to 2 places, `null` for Queue or when the previous stage is 0. Removal reasons other than the four named ones (`duplicate`, `stale`, unknown) count as `other`. `borderlineAwaiting` applies the source/lane/company filters but not the dates (it is a current count). `options` was added so the extension holds no lane list (§1). Tests: `tests/api/test_funnel_api.py` (seeded synthetic db, golden 8 at the funnel level).
 
 ---
 
@@ -4230,7 +4233,9 @@ curl -s "http://127.0.0.1:4317/funnel?from=2026-10-01&to=2026-10-31" -H "Authori
   "rejected": {"rejected_direct": 9, "rejected_after_screen": 3, "rejected_after_interview": 1},
   "removed": {"gate_failed": 11, "low_score": 8, "manual": 3, "manual_borderline": 4, "other": 0},
   "closed": {"accepted": 0, "withdrew": 1, "closed_business_needs": 0},
-  "borderlineAwaiting": 5 }
+  "borderlineAwaiting": 5,
+  "options": {"sources": ["greenhouse", "lever"], "lanes": ["agentic"], "laneLabels": {"agentic": "Agentic AI Engineer"},
+              "companies": ["Acme Robotics", "Globex Labs"]} }
 ```
 
 ---

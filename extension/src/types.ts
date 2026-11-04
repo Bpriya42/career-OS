@@ -369,3 +369,37 @@ export interface SettingsOut {
   models: Record<Provider, string[]>;
   keys: Record<Provider, boolean>;
 }
+
+export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview";
+
+export interface FunnelStage {
+  column: FunnelColumn;
+  reached: number;
+  conversionFromPrev: number | null;
+}
+
+/** Values the funnel filters can take, from the jobs the service has. */
+export interface FunnelOptions {
+  sources: string[];
+  lanes: string[];
+  laneLabels: Record<string, string>;
+  companies: string[];
+}
+
+/** GET /funnel (plan §9.7, FR-19/20). Counts come from stage events, so reopened cards count where they have been. */
+export interface FunnelReport {
+  stages: FunnelStage[];
+  rejected: Record<RejectionOutcome, number>;
+  removed: Record<string, number>; // gate_failed, low_score, manual, manual_borderline, other
+  closed: Record<ClosedOutcome, number>;
+  borderlineAwaiting: number;
+  options: FunnelOptions;
+}
+
+export interface FunnelFilters {
+  from?: string;
+  to?: string;
+  source?: string;
+  lane?: string;
+  company?: string;
+}

@@ -823,6 +823,95 @@ class Repo:
     def month_spend_usd(self) -> float:
         return self.month_spend()[0]
 
+    # ---------- funnel (§9.7) ----------
+
+    def funnel(
+        self,
+        *,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        source: str | None = None,
+        lane: str | None = None,
+        company: str | None = None,
+    ) -> dict[str, Any]:
+        """Counts from `stage_events`, so reopened or moved cards still count where they have been.
+
+        Dates are inclusive calendar days (UTC) compared on the first 10 characters of `at`.
+        """
+        p = {
+            "from": date_from or "0000-01-01",
+            "to": date_to or "9999-12-31",
+            "source": source or None,
+            "lane": lane or None,
+            "company": company or None,
+        }
+        jobs_filter = (
+            " AND (:source IS NULL OR j.source = :source)"
+            " AND (:lane IS NULL OR j.lane_primary = :lane)"
+            " AND (:company IS NULL OR j.company = :company)"
+        )
+        events = (
+            " FROM stage_events se JOIN jobs j ON j.id = se.job_id"
+            " WHERE substr(se.at, 1, 10) BETWEEN :from AND :to" + jobs_filter
+        )
+        with connect(self.db_path) as conn:
+            reached = dict(
+                conn.execute(
+                    "SELECT se.to_column, COUNT(DISTINCT se.job_id)" + events + " GROUP BY se.to_column", p
+                ).fetchall()
+            )
+            rejected = dict(
+                conn.execute(
+                    "SELECT se.rejection_outcome, COUNT(*)"
+                    + events
+                    + " AND se.to_column = 'rejected' GROUP BY se.rejection_outcome",
+                    p,
+                ).fetchall()
+            )
+            removed = dict(
+                conn.execute(
+                    "SELECT se.reason, COUNT(*)"
+                    + events
+                    + " AND se.to_column = 'removed' GROUP BY se.reason",
+                    p,
+                ).fetchall()
+            )
+            closed = dict(
+                conn.execute(
+                    "SELECT se.closed_outcome, COUNT(*)"
+                    + events
+                    + " AND se.closed_outcome IS NOT NULL GROUP BY se.closed_outcome",
+                    p,
+                ).fetchall()
+            )
+            borderline = conn.execute(
+                "SELECT COUNT(*) FROM jobs j WHERE j.processing_status = 'needs_review'"
+                " AND j.closed_outcome IS NULL" + jobs_filter,
+                p,
+            ).fetchone()[0]
+            options = {
+                "sources": [r[0] for r in conn.execute("SELECT DISTINCT source FROM jobs ORDER BY source")],
+                "lanes": [
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT DISTINCT lane_primary FROM jobs WHERE lane_primary IS NOT NULL"
+                        " ORDER BY lane_primary"
+                    )
+                ],
+                "companies": [
+                    r[0]
+                    for r in conn.execute("SELECT DISTINCT company FROM jobs ORDER BY company COLLATE NOCASE")
+                ],
+            }
+        return {
+            "reached": reached,
+            "rejected": rejected,
+            "removed": removed,
+            "closed": closed,
+            "borderlineAwaiting": borderline,
+            "options": options | {"laneLabels": {k: self.lane_labels.get(k, k) for k in options["lanes"]}},
+        }
+
     # ---------- start-up ----------
 
     def fail_orphaned_runs(self) -> None:
