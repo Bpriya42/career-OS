@@ -330,11 +330,21 @@ export interface NoteBody {
   note?: string;
 }
 
+/** One row of month-to-date spend: a pipeline step (llm_calls.purpose) on one model. */
+export interface SpendRow {
+  step: string;
+  provider: string;
+  model: string;
+  calls: number;
+  usd: number;
+}
+
 /** GET /spend: this calendar month (UTC) against the cap. */
 export interface Spend {
   monthUsd: number;
   capUsd: number;
   calls: number;
+  byStep: SpendRow[]; // most expensive first
 }
 
 export interface ContactList {
@@ -368,6 +378,7 @@ export interface SettingsOut {
   values: Record<string, string>;
   models: Record<Provider, string[]>;
   keys: Record<Provider, boolean>;
+  resumed?: number; // PATCH: jobs paused by the cap that a raised cap sent back to their step
 }
 
 export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview";

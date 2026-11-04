@@ -2724,6 +2724,11 @@
             "title": "Models",
             "type": "object"
           },
+          "resumed": {
+            "default": 0,
+            "title": "Resumed",
+            "type": "integer"
+          },
           "values": {
             "additionalProperties": {
               "type": "string"
@@ -2760,6 +2765,13 @@
       },
       "Spend": {
         "properties": {
+          "byStep": {
+            "items": {
+              "$ref": "#/components/schemas/SpendRow"
+            },
+            "title": "Bystep",
+            "type": "array"
+          },
           "calls": {
             "title": "Calls",
             "type": "integer"
@@ -2776,9 +2788,44 @@
         "required": [
           "monthUsd",
           "capUsd",
-          "calls"
+          "calls",
+          "byStep"
         ],
         "title": "Spend",
+        "type": "object"
+      },
+      "SpendRow": {
+        "description": "Month-to-date spend for one step (`llm_calls.purpose`: screening, research, kit, resume, …) and model.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "step",
+          "provider",
+          "model",
+          "calls",
+          "usd"
+        ],
+        "title": "SpendRow",
         "type": "object"
       },
       "StageEvent": {

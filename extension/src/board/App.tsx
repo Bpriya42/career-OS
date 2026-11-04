@@ -1,18 +1,20 @@
 // Board page shell: loads /meta and /jobs, polls every 3 s (plan §9.6), routes #job=ID to the detail view
-// and #funnel to the funnel page (plan §12.6).
+// and #funnel / #settings to the funnel and settings pages (plan §12.6).
 import { useCallback, useEffect, useState } from "react";
 import { callService } from "../messages";
 import type { JobList, JobSummary, Meta, Spend } from "../types";
 import { Board } from "./Board";
 import { Detail } from "./Detail";
 import { Funnel } from "./Funnel";
+import { money, Settings } from "./Settings";
 
 const jobFromHash = () => Number(/#job=(\d+)/.exec(location.hash)?.[1]) || null;
 
-export type View = "board" | "funnel";
+export type View = "board" | "funnel" | "settings";
 const VIEWS: [View, string][] = [
   ["board", "Board"],
   ["funnel", "Funnel"],
+  ["settings", "Settings"],
 ];
 const viewFromHash = (): View => (VIEWS.find(([v]) => v !== "board" && location.hash === `#${v}`)?.[0] ?? "board");
 
@@ -97,8 +99,22 @@ export function App() {
         <button onClick={() => setShowArchive(!showArchive)}>Archive ({closed.length})</button>
       </header>
       {error && <div className="notice error page-notice">{error}</div>}
+      {spend && spend.monthUsd >= spend.capUsd && (
+        <div className="notice warn page-notice row" role="status">
+          <span>
+            Spend cap reached: {money(spend.monthUsd)} of {money(spend.capUsd)} this month. New model runs are paused
+            (“Spend cap reached” on the card). Raise the cap in Settings and the paused jobs resume.
+          </span>
+          {view !== "settings" && (
+            <button className="link" onClick={() => go("settings")}>
+              Open Settings
+            </button>
+          )}
+        </div>
+      )}
       {view === "board" && <Board meta={meta} jobs={active} onOpen={open} onChanged={refresh} onError={setError} />}
       {view === "funnel" && <Funnel meta={meta} />}
+      {view === "settings" && <Settings spend={spend} onChanged={refresh} />}
       {showArchive && (
         <aside className="archive">
           <div className="row spread">

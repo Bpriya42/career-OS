@@ -2,6 +2,7 @@
 
 import logging
 import os
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -12,23 +13,46 @@ router = APIRouter(tags=["settings"])
 log = logging.getLogger("career_os.api")
 
 
+class SpendRow(BaseModel):
+    """Month-to-date spend per step (`llm_calls.purpose`: screening, research, kit, …) and model."""
+
+    step: str
+    provider: str
+    model: str
+    calls: int
+    usd: float
+
+
 class Spend(BaseModel):
     monthUsd: float
     capUsd: float
     calls: int
+    byStep: list[SpendRow]  # most expensive first
 
 
 class SettingsOut(BaseModel):
     values: dict[str, str]
     models: dict[str, list[str]]  # priced model IDs per provider (rules/pricing.json)
     keys: dict[str, bool]  # which provider API keys are set in .env
+    resumed: int = 0  # jobs paused by the cap that a raised cap sent back to their step (PATCH only)
 
 
 @router.get("/spend")
 def spend(request: Request) -> Spend:
     repo = request.app.state.repo
     usd, calls = repo.month_spend()
-    return Spend(monthUsd=round(usd, 4), capUsd=float(repo.settings()["spend.monthlyCapUsd"]), calls=calls)
+    rows = [
+        SpendRow(
+            step=r["purpose"],
+            provider=r["provider"],
+            model=r["model"],
+            calls=r["calls"],
+            usd=round(r["usd"], 4),
+        )
+        for r in repo.month_spend_breakdown()
+    ]
+    cap = float(repo.settings()["spend.monthlyCapUsd"])
+    return Spend(monthUsd=round(usd, 4), capUsd=cap, calls=calls, byStep=rows)
 
 
 def _out(request: Request) -> SettingsOut:
@@ -54,11 +78,17 @@ def patch_settings(body: dict[str, str | int | float], request: Request) -> Sett
     repo = request.app.state.repo
     unknown = sorted(set(body) - set(EDITABLE))
     if unknown:
-        raise HTTPException(422, f"unknown setting: {', '.join(unknown)}")
+        raise HTTPException(422, f"unknown setting: {', '.join(unknown)}.")
     changes = {k: str(v).strip() for k, v in body.items()}
     errors = validate_settings(repo.settings() | changes, list(request.app.state.rules.pricing.models))
     if errors:
-        raise HTTPException(422, "; ".join(errors))
+        raise HTTPException(422, " ".join(errors))
     repo.update_settings(changes)
     log.info("settings changed: %s", ", ".join(sorted(changes)))
-    return _out(request)
+    out = _out(request)
+    # A raised cap resumes the runs it paused; they continue from the step they stopped at (§9.6 outputs).
+    if "spend.monthlyCapUsd" in changes and repo.month_spend_usd() < float(changes["spend.monthlyCapUsd"]):
+        out.resumed = repo.resume_spend_capped(datetime.now(UTC).isoformat())
+        if out.resumed:
+            log.info("spend cap raised: %d paused jobs resumed", out.resumed)
+    return out

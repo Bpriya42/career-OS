@@ -823,6 +823,36 @@ class Repo:
     def month_spend_usd(self) -> float:
         return self.month_spend()[0]
 
+    def month_spend_breakdown(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Month-to-date spend per step (`llm_calls.purpose`) and model, most expensive first."""
+        start = (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT purpose, provider, model, COUNT(*) AS calls, SUM(cost_usd) AS usd FROM llm_calls"
+                " WHERE at >= ? GROUP BY purpose, provider, model ORDER BY usd DESC, purpose, model",
+                (start.isoformat(),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def resume_spend_capped(self, at: str) -> int:
+        """Jobs paused by the monthly cap go back to the step they were paused in (raised cap, §20)."""
+        with connect(self.db_path) as conn:
+            ids = [
+                r["id"]
+                for r in conn.execute("SELECT id FROM jobs WHERE processing_status = 'spend_cap_reached'")
+            ]
+        resumed = 0
+        for job_id in ids:
+            target = self.retry_target(job_id)
+            if target is None:
+                continue
+            try:
+                self.retry(job_id, "spend_cap_reached", target, at)
+            except ConcurrentChange:  # the user retried or moved it meanwhile
+                continue
+            resumed += 1
+        return resumed
+
     # ---------- funnel (§9.7) ----------
 
     def funnel(

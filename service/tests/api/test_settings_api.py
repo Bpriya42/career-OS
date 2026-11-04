@@ -40,6 +40,11 @@ def test_switch_screening_to_openai_and_back(client) -> None:
         ({"effort.screening": "extreme"}, "effort.screening must be one of"),
         ({"fit.reviewBandFloor": 80}, "must be below fit.passCutoff"),
         ({"spend.monthlyCapUsd": -1}, "must be 0 or more"),
+        ({"spend.monthlyCapUsd": "nan"}, "must be 0 or more"),
+        ({"spend.monthlyCapUsd": "forty"}, "must be a number of dollars, such as 40."),
+        ({"fit.passCutoff": "high"}, "fit.passCutoff must be a whole number."),
+        ({"resume.sendThreshold": 101}, "resume.sendThreshold must be 0–100."),
+        ({"verdict.freshPostingHours": 0}, "verdict.freshPostingHours must be positive."),
         ({"nope": "x"}, "unknown setting: nope"),
     ],
 )
@@ -62,3 +67,31 @@ def test_defaults_are_valid(repo, rules) -> None:
 def test_health_reports_both_keys(client) -> None:
     body = client.get("/health").json()
     assert body["apiKey"] is False and body["openaiKey"] is False
+
+
+def test_thresholds_take_effect_without_a_restart(client) -> None:
+    """Meta (and every run, which reads the settings table per run) sees a change at once."""
+    body = client.patch(
+        "/settings",
+        json={
+            "fit.passCutoff": 80,
+            "fit.reviewBandFloor": 60,
+            "resume.sendThreshold": 88,
+            "verdict.freshPostingHours": 48,
+        },
+    ).json()
+    assert body["values"]["fit.passCutoff"] == "80"
+    assert client.get("/meta").json()["thresholds"] == {
+        "passCutoff": 80,
+        "reviewBandFloor": 60,
+        "sendThreshold": 88,
+        "freshPostingHours": 48,
+    }
+
+
+def test_two_errors_are_reported_together_as_sentences(client) -> None:
+    r = client.patch("/settings", json={"resume.sendThreshold": 101, "spend.monthlyCapUsd": -5})
+    assert r.json()["detail"] == (
+        "resume.sendThreshold must be 0–100."
+        " spend.monthlyCapUsd must be 0 or more (0 pauses every new model call)."
+    )

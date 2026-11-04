@@ -2151,7 +2151,7 @@ Default `settings` rows inserted on first start:
 | `effort.generation` | `high` |
 | `verdict.freshPostingHours` | `24` |
 
-Validation on write: `reviewBandFloor < passCutoff`, both 0–100; `sendThreshold` 0–100; effort in `low|medium|high|xhigh|max`.
+Validation on write: `reviewBandFloor < passCutoff`, both 0–100; `sendThreshold` 0–100; `freshPostingHours` > 0; `monthlyCapUsd` a finite number ≥ 0; effort in `low|medium|high|xhigh|max`; each model priced in `rules/pricing.json` and belonging to its step's provider. Errors are full sentences, joined with spaces.
 
 Artifacts on disk:
 
@@ -2338,8 +2338,8 @@ All JSON. Every route except `/health` requires `Authorization: Bearer <token>`.
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | | | FR-7 |
 | `POST /jobs/{id}/contacts` | `{ contactId }` or a new contact | `{ contacts }` | FR-8; recomputes likelihood (§9.5) |
 | `GET /funnel` | `?from=&to=&source=&lane=&company=` | `FunnelReport` | FR-19/20 |
-| `GET /settings`, `PATCH /settings` | | | brief §7.8 |
-| `GET /spend` | | `{ monthUsd, capUsd, calls }` | |
+| `GET /settings`, `PATCH /settings` | `PATCH`: any subset of the editable keys | `{ values, models, keys, resumed }` | brief §7.8. The merged values are validated as a whole; 422 with plain sentences and nothing saved. When `spend.monthlyCapUsd` is raised above this month's spend, every `spend_cap_reached` job goes back to the status Retry would give it (`resumed` = how many). |
+| `GET /spend` | | `{ monthUsd, capUsd, calls, byStep: [{ step, provider, model, calls, usd }] }` | `byStep` groups this month's `llm_calls` by `purpose` and model, most expensive first (Settings page). |
 
 Example route (`api/jobs.py`, the move endpoint, literal):
 
@@ -3765,7 +3765,7 @@ Target: under 10 seconds, at most one manual field (brief §11).
 - PDF preview: fetch `GET /jobs/{id}/artifacts/pdf` with the token, `URL.createObjectURL(blob)`, show it in `<iframe src={blobUrl}>` (allowed by `frame-src blob:`). Download uses the same blob with `download="{stem}_Resume.pdf"` (FR-13).
 - Resume editor (D8): monospace `<textarea>`, **Recompile & re-score** → `PUT /jobs/{id}/resume`. Shows static-check warnings and the new scorecard. Regenerate (whole / section) asks for confirmation when the current version is a manual edit (FR-15).
 - Funnel page (FR-19/20): stage bars with conversion %, the three rejection outcomes side by side, Removed by reason, Closed outcomes; filters for date range, source, lane, company.
-- Settings page: thresholds, models, effort, spend cap, and profile/LaTeX/API-key status from `/health`.
+- Settings page (`#settings` on the board page; the Options page keeps port/token and the model switcher): thresholds, `verdict.freshPostingHours`, spend cap, provider/model/effort per step, month-to-date spend by step and model (`GET /spend`), and profile/LaTeX/API-key status from `/health`. Brief §7.8's "paths to my Twin reference files" does not apply: Twin is not read at run time (D2). Funnel page is `#funnel`.
 
 ### 12.7 `api.ts` (literal)
 
@@ -4310,7 +4310,7 @@ What the user sees on a card, why, and what to do. `status_detail` strings are e
 | `needs_review` · "salary below floor: $82,000" | hold flag | Approve or Remove |
 | Removed · `GATE FAILED: <gate> — <line>` | verified gate failure | none, or **Generate anyway** |
 | Removed · `Fit 44/100 below 50` | low score | none, or Re-screen after editing the JD |
-| `spend_cap_reached` · "Monthly cap $40.00 reached" | spend ≥ cap | raise the cap in Settings, or wait for next month; Retry |
+| `spend_cap_reached` · "Monthly cap $40.00 reached" | spend ≥ cap (a $0 cap pauses every new model call) | raise the cap in Settings: paused jobs resume at once from their stored step outputs. Or wait for next month and Retry. The board shows a "Spend cap reached" banner while spend ≥ cap. |
 | `generation_failed` · "research: model declined (…)" | refusal after fallback | Retry; if repeated, edit the JD (it may contain text that triggers a refusal) |
 | `generation_failed` · "pdflatex not found — set LATEX_BIN" | toolchain missing | install TinyTeX, set `LATEX_BIN`, Retry |
 | `generation_failed` · "pdflatex timed out" | runaway compile | Retry; check the tex for loops |
