@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from career_os.latex.fit import LatexUnavailable
 from career_os.llm.client import LlmError, SpendCapReached
 
 log = logging.getLogger("career_os.worker")
@@ -16,6 +17,11 @@ class RunContext:
         self.repo, self.run_id, self.job_id, self.failed_status = repo, run_id, job_id, failed_status
         self.outputs: dict[str, Any] = repo.get_run_outputs(run_id)  # earlier steps, for Retry
         self.current: str | None = None
+
+    def mark(self, name: str) -> None:
+        """Record a step that has no stored output (compile: cheap, re-run on Retry) before it starts."""
+        self.current = name
+        self.repo.set_run_step(self.run_id, name)
 
     def step(self, name: str, fn: Callable[[], Any]) -> Any:
         if name in self.outputs:  # completed in a previous attempt: reuse, don't re-pay
@@ -34,6 +40,8 @@ def run_guarded(ctx: RunContext, body: Callable[[], None]) -> None:
         ctx.repo.finish_run(ctx.run_id, "succeeded")
     except SpendCapReached as e:
         _fail(ctx, "paused", "spend_cap_reached", str(e))
+    except LatexUnavailable as e:  # already a plain sentence: "pdflatex not found — set LATEX_BIN"
+        _fail(ctx, "failed", ctx.failed_status, str(e))
     except LlmError as e:  # refusal, missing key, provider error, bad output: already a plain sentence (§20)
         _fail(ctx, "failed", ctx.failed_status, str(e))
     except ValidationError as e:  # its message echoes the data (profile values, model output): count only

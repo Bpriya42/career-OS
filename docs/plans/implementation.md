@@ -1736,6 +1736,8 @@ def decide_verdict(band: str, i: LikelihoodInputs, target_pct: int) -> Verdict:
 
 This replaces the archetype's "Apply only with referral" row (warm path 0–7 and high competition) with the user's rules. **Action for the user:** update the verdict table in `profile/rules/candidate_archetype.md` to match, so the prose the model reads agrees with the code. The verdict is advice, not a lock (brief §7.4), and per D15 it never stops the resume from being generated.
 
+**Phase 3 implementation (3.6, scoring v2):** the kit step stores `domain/card.CardInputs` (capability range, gate state, preferences outside, coverage, closable fix keywords, direct share, scope, competition, company type, outreach hook) in `jobs.likelihood_json`. `worker/card.refresh_card` computes in code: the verdict (`decide_verdict`, no access or freshness input), the outlook (`likelihood_band` = favorable / mixed / difficult / unknown), access from contacts, freshness, the first move, and `referral_first` = the **Referral helpful** badge, shown while the first move's frame is `Referrer` and no referral is committed. It runs after the kit step, on every contact create / edit / delete / link / unlink (jobs linked to the contact or at its company), and when `postedAt` / `postedAtDateOnly` is edited. No model call. `Job.card` exposes the reason, outlook reasons, access, freshness, target order and the kit's outreach hook. Because access never enters the verdict, a contact change moves the badge, outlook and first move, never the verdict.
+
 The card also shows the **first move** (D16), chosen in code:
 
 ```python
@@ -2867,6 +2869,12 @@ Privacy: choosing OpenAI sends the same data (JD, ground-truth files, resume tex
 - Check whether `client.beta.messages.parse` accepts the same two fields in the installed SDK; if it does, add them to `structured()` for Opus calls too.
 - Citations: the research text returned with web search carries `citations` on text blocks. `render/kit.py` turns each cited URL into a markdown link with its title. The kit says "could not verify" when the model reports so.
 
+**Phase 3 implementation notes (3.1):**
+- The loop lives in `AnthropicProvider.research` behind the provider interface (§10.1a), and the façade `Llm.research` records **one** `llm_calls` row per research call, with usage and web searches summed over every `pause_turn` continuation (same cost as one row per response).
+- Each cited text block is followed by its links inline (`text ([title](url))`); the de-duplicated `(title, url)` list is kept too. The step output is `{"text", "citations"}`.
+- **No-search fallback:** if the API rejects the request with a 400 that names the web-search tool (search not enabled for the key), the call is repeated once without tools and the prompt tells the model to write "could not verify" for anything it cannot source. Any other error propagates.
+- A refusal that survives the server-side fallback raises `ModelRefused` → `generation_failed` · "research: model declined after fallback". The OpenAI provider treats an empty answer as a refusal.
+
 ### 10.3 Cached ground-truth context (`llm/context.py`, literal)
 
 Prompt caching is a prefix match. The system prompt is built in a fixed order so the ground truth is cached across the steps of one run and across jobs in the same lane.
@@ -3225,6 +3233,15 @@ class ResumeResult(BaseModel):
     claims: list[Claim]
 ```
 
+**Phase 3 implementation notes (3.2), where the code differs from the blocks above:**
+- `KitResult.gates` is `KitGates {location, experience, workAuthorization}` (the readings §10.4 says the kit reuses); the plan's `ModelGate` was never defined.
+- `LikelihoodJudgement` became `KitJudgement {competition, coverageGapClosable, companyType}` and the field is `judgement`: under scoring v2 (ADR 0014/0015) scope comes from `fit.scope` and there is no seniority band or numeric likelihood. `evidence` and `fit` are the v2 `MustHave` / `FitBuckets`, scored by the same `score_evidence` code as screening, so the kit's capability range is computed exactly like screening's (with the stronger model's reading).
+- Every generation call uses **one** system text (archetype, master, lane files, standards, rubric, template, gold), so the whole ground truth is a single cached prefix across the kit, resume, audit, fit, score and fix calls. Quote verification still uses only master + lane files.
+- Code checks (`domain/kit.py`): a COVERED keyword whose quote fails → MISSING; a Direct/Transferable soft ask whose quote fails → **Unverified** with no resume wording; a phrasing swap whose "before" is not a real bullet, or whose "after" changes a number, is rejected and listed as such. Coverage % is `must_have_coverage_pct`. "Apply after a specific fix" needs the model's `coverageGapClosable` **and** at least one accepted swap for an uncovered must-have.
+- The kit's 2a re-check runs the proof rule against the JD. A `fail` with no override removes the job (`GATE FAILED: …`, actor `system`), records the kit artifact and stops. An `unclear` on a gate screening had passed sets the verdict to **Verify before applying**; one the user already approved in review is ignored.
+- The kit ends with the three-line summary in v2 terms: `Capability: …`, `Outlook: …`, `Verdict: …`.
+- The stem is assigned once, at the kit step (`_2`, `_3` when another job or an existing folder has it).
+
 Code checks after parsing `KitResult`: 15–25 must-have keywords (outside the range → one retry with the count stated, then accept and note it on the kit); exactly three proof links (pad with "no public proof" entries). `warmPath` is **not** asked of the model; it comes from contacts (§9.5). Coverage % is computed by `must_have_coverage_pct` (§7.9), not taken from the model. After the kit step, code computes `is_fresh`, the verdict (`decide_verdict`), `referral_first` and `first_move`, and stores them on the job. Changing a contact or the posted date later recomputes all four in code, with no model call.
 
 ### 10.6 Scorecard rendering (`render/scorecard.py`, literal)
@@ -3289,6 +3306,12 @@ The `format` row is computed by code from PAGE METRICS and the compile result, o
 
 When an auto-fix ran, the saved scorecard is the "before" scorecard, a line `--- after auto-fix ---`, then the "after" scorecard (A.5 "printing before and after").
 
+**Phase 3 implementation notes (3.5):**
+- `ScoreResult {ats, evidence, impact, relevance, verbs, keywordMatchPct, uncovered, softSurfaced, softUnsourced, weakest, weakestNote}`; code clamps each row to its band and sets `format` with `format_points` (table above; fill below 95% without underflow is 7). The total is computed by code.
+- One auto-fix pass when total < `resume.sendThreshold` (from Settings), or impact < 14, or verbs < 9: `ResumeFix` on the named criterion (the weakest one when the total is short) → page-fit loop again (`autofix_fit_edit_N`) → Stage 0 again (`autofix_audit`, code + model) → `rescore`. If the fix returns unchanged, cannot be fitted, or fails Stage 0, it is discarded: the previous tex/PDF are put back, its scorecard stands, and the scorecard says "Auto-fix not applied (…)".
+- Finalize writes the scorecard, records the four artifacts (version 1, origin `generated`), deletes build junk, and either moves the card Queue → To Apply (`ready`, stage event actor `system`, reason `generated`) or sets `needs_attention` · "score 82 after auto-fix (weakest: …)".
+- `run_generation(…, compiler=None)` and `fit_loop(…, compiler=None)` take an optional compiler so the pipeline tests run without pdflatex (CI); `tests/worker/test_fit.py` uses the real one and skips without it. The worker loop now dispatches the generation lane.
+
 ### 10.7 Quote and number verification (`domain/verify.py`, literal)
 
 ```python
@@ -3322,6 +3345,12 @@ def numbers_preserved(resume_text: str, source_quote: str) -> list[str]:
     src = {n.replace(" ", "") for n in _NUM.findall(source_quote)}
     return [n for n in (x.replace(" ", "") for x in _NUM.findall(resume_text)) if n not in src]
 ```
+
+**Phase 3 implementation notes (3.3):**
+- The code part of Stage 0 lives in `domain/truth.py` (`code_stage0`): each claim's `sourceQuote` must verify, each claim's numbers must be preserved, and **every `\item` on the page must have a claim** (its plain text from `latex/checks.item_texts` equals a claim's `resumeText` after `normalise`), so an unclaimed line cannot slip through. Static LaTeX problems are reported as `LaTeX: <problem>` failures in the same list.
+- Code restores the template preamble (`latex/checks.restore_preamble`) on every tex the model returns (resume, truth fix, auto-fix, fit edit) before checking, so fonts, margins and macros cannot drift; the static preamble check stays as a guard.
+- The model audit runs only when the code checks pass (a code FAIL is already a FAIL; no audit is paid for). `verdict: FAIL` with no listed failure still fails (fail closed).
+- Steps: `resume` → `audit` → (on FAIL) `truth_fix` (`ResumeFix {tex, claims, unchanged, note}`, the full claims list returned again) → `reaudit`. A second FAIL writes the tex for the user, sets `truthfulness = FAIL` and `needs_attention` · "Truthfulness FAIL — <first failure>".
 
 Phase 2 change: the original `_NUM` (`~?\d[\d,.]*\s*%?`) swallowed trailing sentence punctuation, so "in 2024," read as `2024,` and failed against a source line with "2024 ". Numbers now must end in a digit.
 
@@ -3480,6 +3509,12 @@ if content changed during fitting: re-run the code part of Stage 0 and recompute
 ```
 
 The model never changes fonts, margins or the preamble to fit (caught by §11.2) and never adds a line that fails verification.
+
+**Phase 3 implementation notes (3.4):**
+- `latex/fit.py` `fit_loop` compiles at most `maxFitIterations + 1` times as `{stem}_Resume_draft` (the first is the draft), asks for at most `maxFitIterations` model edits, and compiles the final `{stem}_Resume` only on success. Success: compile OK, one page, no overflow, fill ≥ `minFill`. Fill below `minFill` without the 0.75 in underflow is treated as underflow (the plan's pseudocode left that band undefined).
+- Each model edit is a stored step (`fit_edit_1`, …), so Retry replays them; compiling is cheap and re-runs. The step name `fit` is recorded before the loop starts (`RunContext.mark`), and the loop's summary (draft and final FillReport, iterations, rejected edits) is stored as `fit_report`.
+- An edit is rejected (and the iteration still counts) when the restored tex fails `static_checks`, when a syntax fix changes any letter or digit of the body, when it changes nothing, or when an added line fails `verify_quote` / `numbers_preserved`. Claims follow the edit: one claim dropped per line taken off, one added per line put on. If content changed, the code part of Stage 0 runs again.
+- `pdflatex` missing or timing out raises `LatexUnavailable` → `generation_failed` · "pdflatex not found — set LATEX_BIN" / "pdflatex timed out". Cleanup (`*.aux`, `*.log`, `*.out`, `*_draft.pdf`, `*_tailoring_passes.md`) runs whether the loop succeeds or not.
 
 ### 11.5 Manual edit flow (FR-12, FR-14)
 
@@ -3765,12 +3800,14 @@ Golden cases (named tests):
 10. Score 82 after one auto-fix → `needs_attention`, stays in Queue.
 11. Duplicate URL differing only in tracking params → 409.
 12. Manual edit that drops the score below 85 → stays in To Apply with a banner; scorecard version incremented.
-13. Big tech, posted 5 hours ago, no contacts, Medium band → **Apply now**; first move "Apply within hours and message the hiring manager".
-14. Big tech, posted 3 days ago, no contacts → **Apply only with referral**; resume still generated; card reaches To Apply with the Get referral first badge.
-15. Same as 14 but a contact is `referral_committed` → no badge; verdict from the score rules.
-16. Growth company, posted 3 days ago, Low band, one contact `replied` → not referral-first (rule 4 needs no reply).
-17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; dated two days ago → not fresh.
-18. Fresh posting with 2 Missing must-haves → **Skip** (Skip beats fresh).
+13. Big tech, posted 5 hours ago, no contacts → **Apply now**; first move "Apply within hours and message the hiring manager"; no badge.
+14. Big tech, posted 3 days ago, no contacts → verdict from capability (**Apply now**, no referral rule); resume generated; card reaches To Apply with the **Referral helpful** badge and first move "Apply, and pursue a referral in parallel…".
+15. Same as 14, then a contact at the company is `referral_committed` → badge cleared, verdict unchanged, access `referral_committed`; no model call.
+16. Growth company, posted 3 days ago, a contact at the company moves `messaged` → `replied` → access `conversation_active`; verdict unchanged; badge stays until a referral is committed; deleting the contact → `cold`.
+17. Posting dated yesterday with no time (`postedAtDateOnly`) → fresh; editing the posted date to two days ago → not fresh, first move changes, no model call.
+18. Fresh posting whose central work is unsupported → **Skip** (freshness never rescues a mismatch).
+
+(13–18 restated 2026-11-03 for scoring v2, ADR 0015; the v1 wording relied on the referral-first rule D14/D15 removed.)
 19. Work authorization category `no_sponsorship_this_role` with the line present in the JD → Removed `gate_failed`; **Generate anyway** → `awaiting_generation` with `gate_override = 1`, and the kit-step re-check does not stop it.
 20. Category `no_h1b_sponsorship`, fit 78 → Queue, `needs_review` with reason `gate_unclear:work_authorization:…`; Approve → `awaiting_generation`.
 21. Model returns `no_sponsorship_now_or_future` but the quoted line is not in the JD → downgraded to `unclear` → review, not removal.

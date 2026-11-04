@@ -128,6 +128,22 @@ export interface FitBreakdown {
   preferenceMax: number | null;
 }
 
+/** What the card recommends, computed by the service after the kit step (scoring v2, D16). */
+export interface CardOut {
+  verdictReason: string;
+  outlookBand: string; // favorable | mixed | difficult | unknown
+  outlookReasons: string[];
+  access: "cold" | "contact_identified" | "conversation_active" | "referral_committed";
+  accessLabel: string;
+  fresh: boolean;
+  companyType: string;
+  companyTypeLabel: string;
+  targetOrder: string[];
+  outreachHook: string;
+  pitch60s: string;
+  keywordCoverage: number;
+}
+
 export interface JobSummary {
   id: number;
   title: string;
@@ -174,6 +190,7 @@ export interface Job extends JobSummary {
   laneSecondaryLabel: string | null;
   gateResults: GateOut[];
   fitBreakdown: FitBreakdown | null;
+  card: CardOut | null;
   stem: string | null;
   notes: string;
   updatedAt: string;

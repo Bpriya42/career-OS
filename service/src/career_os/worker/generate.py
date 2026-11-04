@@ -1,1 +1,640 @@
-"""Generation steps (plan §10.5)."""
+"""Generation (plan §10.5, Appendix A Phases 1–3).
+
+Every step goes through `RunContext.step`: its status is written before it starts and its output after, so
+Retry resumes at the failed step and reuses earlier outputs without paying for them again. Model outputs are
+stored raw; every check on them is code and is simply re-run on Retry.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from career_os.domain.capability import Assessment, CapabilityBreakdown
+from career_os.domain.card import CardInputs, card_outlook, card_verdict
+from career_os.domain.gates import GateResult, apply_proof_rule
+from career_os.domain.kit import (
+    CheckedKeyword,
+    CheckedSoftAsk,
+    CheckedSwap,
+    check_keywords,
+    check_soft_asks,
+    check_swaps,
+    coverage_pct,
+    three_proof_links,
+)
+from career_os.domain.lanes import classify_lane
+from career_os.domain.likelihood import ACCESS_LABEL, access_from_contacts
+from career_os.domain.preferences import PreferenceSummary
+from career_os.domain.slug import stem_for
+from career_os.domain.truth import ClaimIn, code_stage0
+from career_os.latex.checks import item_texts, restore_preamble, static_checks
+from career_os.latex.fit import Compiler, EditRequest, FitResult, cleanup, fit_loop
+from career_os.llm.client import Llm
+from career_os.llm.context import ground_truth_system
+from career_os.llm.schemas import (
+    AuditResult,
+    ExperienceReading,
+    FitEdit,
+    KitGates,
+    KitResult,
+    LocationReading,
+    ResumeFix,
+    ResumeResult,
+    ScoreResult,
+    WorkAuthReading,
+)
+from career_os.profile import Profile, load_profile
+from career_os.prompts.audit import audit_prompt
+from career_os.prompts.fit_edit import fit_edit_prompt
+from career_os.prompts.fix import autofix_prompt, truth_fix_prompt
+from career_os.prompts.kit import kit_prompt
+from career_os.prompts.research import research_prompt
+from career_os.prompts.resume import resume_prompt
+from career_os.prompts.scoring import scoring_prompt
+from career_os.render.kit import KitView, render_kit
+from career_os.render.scorecard import format_points, render_scorecard, render_with_autofix, scorecard_total
+from career_os.worker.card import refresh_card
+from career_os.worker.screen import model_gates, score_evidence
+from career_os.worker.steps import RunContext, run_guarded
+
+COMPETITION_LABEL = {
+    "niche_under_7d": "niche company, posted under 7 days ago",
+    "mid_or_7_21d": "mid-size company, or posted 7–21 days ago",
+    "bigtech_or_21d_plus": "big tech, or posted over 21 days ago",
+}
+
+
+@dataclass
+class Gen:
+    """Everything one generation attempt shares between steps."""
+
+    cfg: object
+    rules: object
+    repo: object
+    ctx: RunContext
+    llm: Llm
+    job: object
+    profile: Profile
+    lanes: list[str]
+    lane_text: str
+    system_text: str
+    fact_files: dict[str, str]
+    folder: Path
+    stem: str
+    now: datetime
+    compiler: Compiler | None = None  # tests inject a fake pdflatex
+
+
+def run_generation(
+    cfg, rules, repo, job_id: int, llm: Llm | None = None, compiler: Compiler | None = None
+) -> None:
+    job = repo.get_job_model(job_id)
+    if job is None:
+        return
+    if not repo.claim(job_id, "awaiting_generation", "generating"):
+        return  # another worker took it, or the user moved it meanwhile
+    run_id = repo.start_generation_run(job_id)
+    ctx = RunContext(repo, run_id, job_id, failed_status="generation_failed")
+    model = llm or Llm(repo, rules.pricing, repo.settings)
+
+    def body() -> None:
+        g = _setup(cfg, rules, repo, ctx, model, job)
+        g.compiler = compiler
+        research = research_step(ctx, model, job)
+        kit = kit_step(g, research)
+        if kit.stop:
+            return  # A.2 stop condition: no resume for a role that fails a hard gate
+        draft = resume_step(g, kit)
+        draft = truthful_draft(g, draft, "audit", "truth_fix", "reaudit")
+        if draft is None:
+            return  # needs_attention: Truthfulness FAIL after the one fix
+        fitted = fit_step(g, draft, "fit")
+        if fitted is None:
+            return  # needs_attention: page fit not reached, or a fitted line failed Stage 0
+        score_and_finalize(g, kit, fitted)
+
+    run_guarded(ctx, body)
+
+
+def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
+    row = repo.get_job(job.id)
+    if row["lane_primary"]:
+        primary, secondary = row["lane_primary"], row["lane_secondary"]
+    else:
+        lane = classify_lane(rules.lanes, job.title, job.signals)
+        primary, secondary = lane.primary, lane.secondary
+    lanes = [primary] + ([secondary] if secondary else [])
+    labels = {k: v.label for k, v in rules.lanes.lanes.items()}
+    lane_text = labels[primary] + (f" (secondary: {labels[secondary]})" if secondary else "")
+    profile = load_profile(cfg.profile_dir, rules.lanes)
+    # One system text for every generation call, so the whole ground truth is one cached prefix (§10.3).
+    system_text, opened = ground_truth_system(
+        profile, lanes, standards=True, rubric=True, template=True, gold=True
+    )
+    repo.save_profile_hashes(ctx.run_id, opened)
+    fact_files = {
+        profile.master.rel_path: profile.master.text,
+        **{profile.lanes[k].rel_path: profile.lanes[k].text for k in lanes},
+    }
+    now = datetime.now(UTC)
+    cfg.apps_dir.mkdir(parents=True, exist_ok=True)
+    stem = repo.assign_stem(
+        job.id,
+        stem_for(now, job.company, job.title),
+        lambda s: (cfg.apps_dir / s).exists(),  # a folder no job owns any more is never reused
+    )
+    folder = cfg.apps_dir / stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return Gen(
+        cfg, rules, repo, ctx, llm, job, profile, lanes, lane_text, system_text, fact_files, folder, stem, now
+    )
+
+
+# ---------- 1. research ----------
+
+
+def research_step(ctx: RunContext, llm: Llm, job) -> dict:
+    """A.4 step 1: 4–6 cited sentences, with "could not verify" where true. Stored as a step output."""
+
+    def go() -> dict:
+        r = llm.research(run_id=ctx.run_id, user=research_prompt(job))
+        return {"text": r.text, "citations": [list(c) for c in r.citations]}
+
+    return ctx.step("research", go)
+
+
+# ---------- 2. kit ----------
+
+
+@dataclass(frozen=True)
+class KitOutcome:
+    raw: KitResult
+    gates: list[GateResult]
+    gate_failed: str | None
+    capability: CapabilityBreakdown
+    assessment: Assessment
+    preferences: PreferenceSummary
+    keywords: list[CheckedKeyword]
+    coverage: int
+    soft_asks: list[CheckedSoftAsk]
+    swaps: list[CheckedSwap]
+    card: CardInputs
+    view: KitView
+    stop: bool = False
+
+
+def kit_step(g: Gen, research: dict) -> KitOutcome:
+    rules = g.rules
+    km = rules.scoring.keywordMap
+
+    def call(retry_count: int | None = None) -> KitResult:
+        return g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="kit",
+            system_text=g.system_text,
+            user=kit_prompt(
+                g.job,
+                g.lane_text,
+                g.profile.settings,
+                rules.scoring,
+                research["text"],
+                keyword_retry_count=retry_count,
+            ),
+            schema=KitResult,
+        )
+
+    def go() -> dict:
+        res, notes = call(), []
+        n = sum(1 for k in res.keywords if k.tier == "must")
+        if not km.minKeywords <= n <= km.maxKeywords:  # one retry with the count stated, then accept
+            res = call(n)
+            n = sum(1 for k in res.keywords if k.tier == "must")
+            if not km.minKeywords <= n <= km.maxKeywords:
+                notes.append(
+                    f"Keyword map has {n} must-have keywords (asked for {km.minKeywords}–{km.maxKeywords})."
+                )
+        return {"kit": res.model_dump(mode="json"), "notes": notes}
+
+    stored = g.ctx.step("kit", go)
+    out = check_kit(g, research, KitResult.model_validate(stored["kit"]), stored["notes"])
+    (g.folder / f"{g.stem}_application_kit.md").write_text(render_kit(out.view), encoding="utf-8")
+    refresh_card(g.repo, g.rules, g.job.id, inputs=out.card)  # verdict, outlook, badge, first move (code)
+    # The user pressed Generate anyway: the kit re-check does not stop the job (§10.4).
+    if out.gate_failed and not g.repo.get_job(g.job.id)["gate_override"]:
+        _record_artifact(g, "kit", f"{g.stem}_application_kit.md")
+        g.repo.remove_generating(g.job.id, "gate_failed", out.gate_failed, g.now.isoformat())
+        return replace(out, stop=True)
+    return out
+
+
+def check_kit(g: Gen, research: dict, kit: KitResult, notes: list[str]) -> KitOutcome:
+    """Code checks on the model's kit (§10.5, §10.7): gates and the proof rule, quotes, coverage, verdict."""
+    rules, job = g.rules, g.job
+    row = g.repo.get_job(job.id)
+    gates_in = kit.gates if job.jdText.strip() else _silent(kit.gates)
+    screened = {x["gate"]: x["outcome"] for x in _json_list(row["gate_results"])}
+    gates: list[GateResult] = []
+    for gr in model_gates(
+        rules, job.title, gates_in.location, gates_in.experience, gates_in.workAuthorization
+    ):
+        checked, _ = apply_proof_rule(gr, job.jdText)
+        gates.append(checked)
+    failed = next((x for x in gates if x.outcome == "fail"), None)
+    gate_failed = f"GATE FAILED: {failed.gate} — {failed.evidence_line or ''}" if failed else None
+    # A new open question (screening had passed this gate) is a reason to verify; one the user already
+    # approved in review is not (§10.4).
+    gate_unclear = any(x.outcome == "unclear" and screened.get(x.gate) == "pass" for x in gates)
+
+    score = score_evidence(rules, kit.evidence, kit.fit, job, g.profile.settings, g.fact_files)
+    cap, a = score.capability, score.assessment
+    keywords = check_keywords(kit.keywords, g.fact_files)
+    cov = coverage_pct(keywords)
+    swaps = check_swaps(kit.phrasingSwaps, g.fact_files)
+    uncovered = {k.keyword for k in keywords if k.tier == "must" and not k.covered}
+    fix_keywords = list(dict.fromkeys(s.keyword for s in swaps if s.ok and s.keyword in uncovered))
+    soft = check_soft_asks(kit.softAsks, g.fact_files)
+    weights = rules.scoring.capability.requirements.weights
+    total_w = sum(weights[i.importance] for i in a.scored)
+    direct_w = sum(weights[i.importance] for i in a.scored if i.label == "Direct")
+    card = CardInputs(
+        cap_low=cap.low,
+        cap_high=cap.high,
+        insufficient=cap.insufficient,
+        central_unsupported=cap.central_unsupported,
+        gate_failed=failed is not None,
+        gate_unclear=gate_unclear,
+        preferences_outside=score.preferences.outside,
+        coverage_pct=cov,
+        coverage_target=rules.scoring.keywordMap.targetCoveragePct,
+        coverage_gap_closable=kit.judgement.coverageGapClosable and bool(fix_keywords),
+        fix_keywords=fix_keywords,
+        direct_share=(direct_w / total_w) if total_w else None,
+        scope=kit.fit.scope,
+        competition=kit.judgement.competition,
+        company_type=kit.judgement.companyType,
+        outreach_hook=kit.outreachHook,
+        pitch60s=kit.pitch60s,
+    )
+    settings = g.repo.settings()
+    verdict = card_verdict(card, int(settings["fit.passCutoff"]), int(settings["fit.reviewBandFloor"]))
+    access = access_from_contacts(g.repo.contact_statuses_for(job.id))
+    view = KitView(
+        company=job.company,
+        title=job.title,
+        stem=g.stem,
+        lane=g.lane_text,
+        research=research["text"],
+        citations=[tuple(c) for c in research["citations"]],
+        gates=gates,
+        gate_failed=gate_failed,
+        capability=cap,
+        assessment=a,
+        soft_asks=soft,
+        preferences=score.preferences,
+        outlook=card_outlook(rules.scoring.outlook, card, access),
+        access=ACCESS_LABEL[access],
+        competition=COMPETITION_LABEL[kit.judgement.competition],
+        company_type=rules.networking.companyTypes[kit.judgement.companyType],
+        verdict=verdict,
+        keywords=keywords,
+        coverage_pct=cov,
+        target_pct=card.coverage_target,
+        swaps=swaps,
+        cannot_cover=kit.cannotCover,
+        proof_links=three_proof_links(kit.proofLinks),
+        outreach_hook=kit.outreachHook,
+        pitch60s=kit.pitch60s,
+        notes=notes,
+    )
+    return KitOutcome(
+        kit, gates, gate_failed, cap, a, score.preferences, keywords, cov, soft, swaps, card, view
+    )
+
+
+def _silent(gates: KitGates) -> KitGates:
+    """§6.2.2: with no JD text every model gate is silent → pass."""
+    return KitGates(
+        location=LocationReading(category="silent", evidenceLine=None),
+        workAuthorization=WorkAuthReading(category="silent", evidenceLine=None),
+        experience=ExperienceReading(
+            minYears=None,
+            isHardMinimum=False,
+            includesInternships=False,
+            alternativeMet=False,
+            ambiguous=False,
+            evidenceLine=None,
+        ),
+    )
+
+
+def _json_list(raw: str | None) -> list[dict]:
+    return json.loads(raw) if raw else []
+
+
+def _record_artifact(g: Gen, kind: str, name: str) -> None:
+    path = g.folder / name
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    rel = path.relative_to(g.cfg.data_dir).as_posix()
+    g.repo.add_artifact(g.job.id, kind, rel, "generated", sha, datetime.now(UTC).isoformat())
+
+
+# ---------- 3. resume ----------
+
+
+@dataclass(frozen=True)
+class Draft:
+    tex: str
+    claims: list[dict]  # Claim.model_dump(): resumeText, sourceQuote, sourceFile
+
+
+def kit_for_resume(kit: KitOutcome) -> dict:
+    """The checked kit the resume is tailored to: only verified coverage and accepted swaps."""
+    return {
+        "keywords": [
+            {
+                "keyword": k.keyword,
+                "orGroup": k.group,
+                "tier": k.tier,
+                "covered": k.covered,
+                "proof": k.proving_quote,
+            }
+            for k in kit.keywords
+        ],
+        "mustHaveCoveragePct": kit.coverage,
+        "phrasingSwaps": [
+            {"keyword": s.keyword, "before": s.before, "after": s.after} for s in kit.swaps if s.ok
+        ],
+        "cannotCover": kit.raw.cannotCover,
+        "softAsks": [
+            {"ask": s.ask, "label": s.label, "proof": s.proving_quote, "resumeWording": s.resume_surface}
+            for s in kit.soft_asks
+        ],
+        "proofLinks": [{"claim": p.claim, "url": p.url} for p in kit.view.proof_links],
+        "evidence": [
+            {"requirement": r.requirement, "importance": r.importance, "label": r.label}
+            for r in kit.assessment.scored + kit.assessment.preferred
+        ],
+    }
+
+
+def resume_step(g: Gen, kit: KitOutcome) -> Draft:
+    """A.5 Pass A / B / C / Assemble. The pass tables stay in the run outputs only (never saved as files)."""
+
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="resume",
+            system_text=g.system_text,
+            user=resume_prompt(g.job, g.lane_text, g.profile.settings, kit_for_resume(kit)),
+            schema=ResumeResult,
+            max_tokens=32000,
+        )
+        return res.model_dump(mode="json")
+
+    res = ResumeResult.model_validate(g.ctx.step("resume", go))
+    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+
+
+# ---------- 4. Stage 0: code checks, model audit, one fix ----------
+
+
+def stage0_failures(g: Gen, draft: Draft) -> list[str]:
+    """Static LaTeX checks plus the code part of Stage 0 (quotes, numbers, a claim for every line)."""
+    pf = g.rules.scoring.pageFit
+    static = static_checks(draft.tex, g.profile.template.text, pf.minBulletsPerEntry, pf.maxBulletsPerEntry)
+    claims = [ClaimIn(c["resumeText"], c["sourceQuote"], c.get("sourceFile")) for c in draft.claims]
+    return [f"LaTeX: {p}" for p in static] + code_stage0(claims, item_texts(draft.tex), g.fact_files)
+
+
+def audit_step(g: Gen, draft: Draft, name: str) -> list[str]:
+    """Code first; the model audit runs only when code passes (a code FAIL is already a FAIL)."""
+
+    def go() -> dict:
+        code = stage0_failures(g, draft)
+        if code:
+            return {"failures": code, "model": None}
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="audit",
+            system_text=g.system_text,
+            user=audit_prompt(draft.tex),
+            schema=AuditResult,
+        )
+        fails = [f"{f.resumeText} ({f.reason})" for f in res.failures]
+        if res.verdict == "FAIL" and not fails:
+            fails = ["model audit returned FAIL with no detail"]  # fail closed
+        return {"failures": fails, "model": res.verdict}
+
+    return g.ctx.step(name, go)["failures"]
+
+
+def fix_step(g: Gen, draft: Draft, name: str, user: str, purpose: str) -> Draft:
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose=purpose,
+            system_text=g.system_text,
+            user=user,
+            schema=ResumeFix,
+            max_tokens=32000,
+        )
+        return res.model_dump(mode="json")
+
+    res = ResumeFix.model_validate(g.ctx.step(name, go))
+    if res.unchanged:
+        return draft
+    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+
+
+def truthful_draft(g: Gen, draft: Draft, audit: str, fix: str, reaudit: str) -> Draft | None:
+    """Stage 0, then at most one truth fix and a re-audit. A second FAIL → needs_attention (fail closed)."""
+    failures = audit_step(g, draft, audit)
+    if not failures:
+        return draft
+    draft = fix_step(g, draft, fix, truth_fix_prompt(draft.tex, draft.claims, failures), "truth_fix")
+    failures = audit_step(g, draft, reaudit)
+    if not failures:
+        return draft
+    write_tex(g, draft)  # kept for the user to read and edit
+    g.repo.finish_generation(
+        g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
+    )
+    return None
+
+
+def write_tex(g: Gen, draft: Draft) -> Path:
+    path = g.folder / f"{g.stem}_Resume.tex"
+    path.write_text(draft.tex, encoding="utf-8", newline="\n")
+    return path
+
+
+# ---------- 5. compile + page fit ----------
+
+
+@dataclass(frozen=True)
+class Fitted:
+    draft: Draft
+    fit: FitResult
+
+
+def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted | None:
+    """Compile and fit to one page (§11.4). Model edits are stored per iteration, so Retry replays them;
+    compiling is cheap and is simply run again. Returns None on failure, after setting needs_attention
+    unless `finish` is false (the auto-fix pass falls back to the version it started from)."""
+
+    def ask(req: EditRequest) -> FitEdit:
+        def go() -> dict:
+            res = g.llm.structured(
+                step="generation",
+                run_id=g.ctx.run_id,
+                purpose="fit_edit",
+                system_text=g.system_text,
+                user=fit_edit_prompt(
+                    req.kind, req.tex, req.report, req.errors, g.profile.settings.optionalOldestEntryLabel
+                ),
+                schema=FitEdit,
+                max_tokens=32000,
+            )
+            return res.model_dump(mode="json")
+
+        return FitEdit.model_validate(g.ctx.step(f"{prefix}_edit_{req.n}", go))
+
+    g.ctx.mark(prefix)
+    result = fit_loop(
+        draft.tex,
+        draft.claims,
+        folder=g.folder,
+        stem=g.stem,
+        latex_bin=g.cfg.latex_bin,
+        rules=g.rules.scoring.pageFit,
+        template=g.profile.template.text,
+        fact_files=g.fact_files,
+        ask_edit=ask,
+        compiler=g.compiler,
+    )
+    g.ctx.outputs[f"{prefix}_report"] = result.summary()
+    g.repo.save_run_outputs(g.ctx.run_id, g.ctx.outputs)
+    fitted = Draft(result.tex, result.claims)
+    if not result.ok:
+        if finish:
+            g.repo.finish_generation(g.job.id, "needs_attention", result.detail)
+        return None
+    if result.changed:  # content changed during fitting: the code part of Stage 0 again (§11.4)
+        failures = stage0_failures(g, fitted)
+        if failures:
+            if finish:
+                g.repo.finish_generation(
+                    g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
+                )
+            return None
+    return Fitted(fitted, result)
+
+
+# ---------- 6. score, one auto-fix, finalize ----------
+
+CRITERIA = {"ats": 30, "evidence": 20, "impact": 15, "relevance": 15, "verbs": 10}
+
+
+def score_step(g: Gen, kit: KitOutcome, fitted: Fitted, name: str) -> dict:
+    """Model-judged rows clamped to their bands; the format row from PAGE METRICS (code, §10.6)."""
+
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="score",
+            system_text=g.system_text,
+            user=scoring_prompt(fitted.draft.tex, g.job.jdText, kit.coverage),
+            schema=ScoreResult,
+        )
+        return res.model_dump(mode="json")
+
+    raw = g.ctx.step(name, go)
+    s = {k: max(0, min(mx, int(raw[k]))) for k, mx in CRITERIA.items()}
+    s |= {k: raw[k] for k in ("keywordMatchPct", "uncovered", "softSurfaced", "softUnsourced")}
+    s |= {"weakest": raw["weakest"], "weakestNote": raw["weakestNote"]}
+    report = fitted.fit.report
+    assert report is not None
+    s |= {"format": format_points(report), "truthfulness": "PASS", "truthfulnessDetail": ""}
+    s["total"] = scorecard_total(s)
+    return s
+
+
+def autofix_target(s: dict, r) -> str | None:
+    """Which criterion the one auto-fix pass works on, or None when no fix is needed (A.5 score gate)."""
+    if s["total"] < r.sendThreshold:
+        return s["weakest"]
+    if s["impact"] < r.autoFixIfImpactBelow:
+        return "Impact & XYZ structure (metric-first reorder)"
+    if s["verbs"] < r.autoFixIfVerbBelow:
+        return "Verb & language quality (dedupe repeated verbs)"
+    return None
+
+
+def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted) -> None:
+    rr = g.rules.scoring.resume
+    threshold = int(g.repo.settings()["resume.sendThreshold"])
+    rr = rr.model_copy(update={"sendThreshold": threshold})
+    company, role = g.job.company, g.job.title
+    before = score_step(g, kit, fitted, "score")
+    before_card = render_scorecard(company, role, before, fitted.fit.report, threshold)
+    final, final_fit, after_card, note = before, fitted, None, ""
+
+    target = autofix_target(before, rr) if rr.maxAutoFixPasses >= 1 else None
+    if target is not None:
+        g.ctx.mark("autofix")
+        kept = {p: p.read_bytes() for p in _artifact_paths(g)[1:3] if p.exists()}  # tex, pdf
+        prompt = autofix_prompt(fitted.draft.tex, fitted.draft.claims, target, before["weakestNote"])
+        fixed = fix_step(g, fitted.draft, "autofix", prompt, "autofix")
+        refit = None if fixed is fitted.draft else fit_step(g, fixed, "autofix_fit", finish=False)
+        failures = audit_step(g, refit.draft, "autofix_audit") if refit is not None else []
+        if refit is not None and not failures:
+            final, final_fit = score_step(g, kit, refit, "rescore"), refit
+            after_card = render_scorecard(company, role, final, refit.fit.report, threshold)
+        else:  # keep the truthful version it started from
+            for p, data in kept.items():
+                p.write_bytes(data)
+            reason = (
+                "returned unchanged"
+                if fixed is fitted.draft
+                else "page fit not reached"
+                if refit is None
+                else f"Stage 0 failed: {failures[0]}"
+            )
+            note = f"\nAuto-fix not applied ({reason}); the scorecard above stands.\n"
+
+    kit_name, tex_path, pdf_path, card_path = _artifact_paths(g)
+    tex_path.write_text(final_fit.draft.tex, encoding="utf-8", newline="\n")
+    card_path.write_text(render_with_autofix(before_card, after_card) + note, encoding="utf-8")
+    cleanup(g.folder)
+    for kind, path in (("kit", kit_name), ("tex", tex_path), ("pdf", pdf_path), ("scorecard", card_path)):
+        _record_artifact(g, kind, path.name)
+    total = final["total"]
+    if total >= threshold:  # Stage 0 has passed to get here
+        g.repo.finalize_ready(g.job.id, total, kit.coverage, datetime.now(UTC).isoformat())
+    else:
+        when = "after auto-fix" if target is not None else "(auto-fix off)"
+        g.repo.finish_generation(
+            g.job.id,
+            "needs_attention",
+            f"score {total} {when} (weakest: {final['weakest']})",
+            truthfulness="PASS",
+            resume_score=total,
+            keyword_coverage=kit.coverage,
+        )
+
+
+def _artifact_paths(g: Gen) -> tuple[Path, Path, Path, Path]:
+    f, s = g.folder, g.stem
+    return (
+        f / f"{s}_application_kit.md",
+        f / f"{s}_Resume.tex",
+        f / f"{s}_Resume.pdf",
+        f / f"{s}_Resume_scorecard.md",
+    )

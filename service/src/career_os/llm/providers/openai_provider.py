@@ -11,7 +11,7 @@ import openai
 from openai import OpenAI
 
 from career_os.llm.client import ApiKeyMissing, LlmError, ModelRefused, ProviderUnavailable
-from career_os.llm.providers.base import T, Usage
+from career_os.llm.providers.base import ResearchResult, T, Usage
 
 _EFFORT = {"low": "low", "medium": "medium", "high": "high"}
 
@@ -45,6 +45,33 @@ class OpenAIProvider:
         if res.output_parsed is None:
             raise ModelRefused("no parsed output (refusal or schema mismatch)", usage)
         return res.output_parsed, usage, "end_turn"
+
+    def research(self, *, model: str, effort: str, user: str) -> tuple[ResearchResult, Usage, str]:
+        try:
+            res = self.client.responses.create(
+                model=model,
+                input=user,
+                tools=[{"type": "web_search"}],
+                reasoning={"effort": _EFFORT[effort]},
+            )
+        except openai.APIStatusError as e:
+            raise ProviderUnavailable(f"OpenAI error {e.status_code}") from e
+        except openai.APIConnectionError as e:
+            raise ProviderUnavailable("OpenAI API unreachable") from e
+        cites: list[tuple[str, str]] = []
+        for item in res.output:
+            if getattr(item, "type", "") != "message":
+                continue
+            for part in item.content:
+                for a in getattr(part, "annotations", None) or []:
+                    if getattr(a, "type", "") == "url_citation" and (a.title or a.url, a.url) not in cites:
+                        cites.append((a.title or a.url, a.url))
+        searches = sum(1 for item in res.output if getattr(item, "type", "") == "web_search_call")
+        usage = _usage(res, searches)
+        text = (res.output_text or "").strip()
+        if not text:
+            raise ModelRefused("no research text returned (refusal)", usage)
+        return ResearchResult(text, cites), usage, "end_turn"
 
 
 def _usage(res, web_searches: int = 0) -> Usage:

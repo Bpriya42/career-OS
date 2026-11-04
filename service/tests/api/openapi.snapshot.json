@@ -35,6 +35,81 @@
         "title": "ArtifactOut",
         "type": "object"
       },
+      "CardOut": {
+        "description": "What the card recommends, computed in code after the kit step (scoring v2, ADR 0015, D16).",
+        "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
+          "accessLabel": {
+            "title": "Accesslabel",
+            "type": "string"
+          },
+          "companyType": {
+            "title": "Companytype",
+            "type": "string"
+          },
+          "companyTypeLabel": {
+            "title": "Companytypelabel",
+            "type": "string"
+          },
+          "fresh": {
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "keywordCoverage": {
+            "title": "Keywordcoverage",
+            "type": "integer"
+          },
+          "outlookBand": {
+            "title": "Outlookband",
+            "type": "string"
+          },
+          "outlookReasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outlookreasons",
+            "type": "array"
+          },
+          "outreachHook": {
+            "title": "Outreachhook",
+            "type": "string"
+          },
+          "pitch60s": {
+            "title": "Pitch60S",
+            "type": "string"
+          },
+          "targetOrder": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targetorder",
+            "type": "array"
+          },
+          "verdictReason": {
+            "title": "Verdictreason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdictReason",
+          "outlookBand",
+          "outlookReasons",
+          "access",
+          "accessLabel",
+          "fresh",
+          "companyType",
+          "companyTypeLabel",
+          "targetOrder",
+          "outreachHook",
+          "pitch60s",
+          "keywordCoverage"
+        ],
+        "title": "CardOut",
+        "type": "object"
+      },
       "Contact": {
         "properties": {
           "company": {
@@ -605,6 +680,16 @@
             "title": "Capturedat",
             "type": "string"
           },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "closedAt": {
             "anyOf": [
               {
@@ -1054,6 +1139,7 @@
           "laneSecondaryLabel",
           "gateResults",
           "fitBreakdown",
+          "card",
           "stem",
           "notes",
           "updatedAt"
@@ -2974,6 +3060,85 @@
         "summary": "Approve",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/artifacts/{kind}": {
+      "get": {
+        "operationId": "get_artifact_jobs__job_id__artifacts__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "kit",
+                "tex",
+                "pdf",
+                "scorecard"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job or artifact"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Artifact",
+        "tags": [
+          "artifacts"
         ]
       }
     },

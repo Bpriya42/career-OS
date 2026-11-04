@@ -503,24 +503,24 @@ Each numbered step stores its output and sets `pipeline_runs.step` before the ne
 
 ### 8.4 Verdict, referral badge and first move
 
-Code (not the model) decides what the card recommends; the model only supplies the company type and judgement inputs.
+Code (not the model) decides what the card recommends; the model only supplies the company type and judgement inputs (scoring v2, ADR 0014/0015).
 
 ```mermaid
 flowchart TB
-  in[likelihood band · missing must-haves · posting age · company type · contacts] --> s{Long-shot or 2+ Missing?}
+  in[kit: gates · capability range · preferences · coverage] --> s{confirmed gate fail, central work unsupported,<br/>or capability high below the floor?}
   s -- yes --> skip[Skip]
-  s -- no --> f{posted within 24 h?}
-  f -- yes --> now[Apply now<br/>message people afterwards]
-  f -- no --> bt{big tech or high-profile AI lab<br/>and no committed referral?}
-  bt -- yes --> ref[Apply only with referral]
-  bt -- no --> low{band Low and<br/>nobody has replied?}
-  low -- yes --> ref
-  low -- no --> cov{High/Medium and<br/>coverage ≥80%?}
-  cov -- yes --> now2[Apply now]
-  cov -- no --> fix[Apply after resume fix]
+  s -- no --> v{open eligibility question, nothing checkable,<br/>or range crossing a cutoff?}
+  v -- yes --> verify[Verify before applying]
+  v -- no --> b{a preference outside the limits?}
+  b -- yes --> backup[Keep as backup]
+  b -- no --> f{coverage below target and closable<br/>from real bullets?}
+  f -- yes --> fix[Apply after a specific fix]
+  f -- no --> c{capability low end ≥ pass cutoff?}
+  c -- yes --> now[Apply now]
+  c -- no --> stretch[Apply as a stretch]
 ```
 
-A referral verdict never holds the job back: the resume is still generated and the card reaches To Apply with a **Get referral first** badge. The card also shows a **first move** (who to contact, which message frame) looked up from `rules/networking.json` by company type and freshness. Editing a contact or the posted date recomputes verdict, badge and first move with no model call.
+The verdict has no access, referral or freshness input. Beside it the card shows a qualitative outlook (evidence, scope, access, competition), the **first move** looked up from `rules/networking.json` by company type and freshness, and a **Referral helpful** badge while that first move goes through a referrer and no referral is committed. Neither ever holds the job back. Editing a contact or the posted date recomputes outlook, badge and first move in code, with no model call.
 
 ### 8.5 Manual resume edit
 

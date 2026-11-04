@@ -111,3 +111,175 @@ class ScreeningResult(BaseModel):
     softFlags: list[ModelSoftFlag]
     mustHaves: list[MustHave]
     fit: FitBuckets
+
+
+# ---------- generation (plan §10.5) ----------
+
+
+class KitGates(BaseModel):
+    """The kit step re-reads the three model gates with the stronger model (A.4 step 2a)."""
+
+    location: LocationReading
+    experience: ExperienceReading
+    workAuthorization: WorkAuthReading
+
+
+class SoftAsk(BaseModel):
+    ask: str = Field(
+        description="Soft or stakeholder ask from the JD (customer-facing, demos, communication)"
+    )
+    label: Literal["Direct", "Transferable", "Missing"]
+    provingQuote: str | None
+    sourceFile: str | None
+    resumeSurface: str | None = Field(description="Honest resume wording that surfaces the proof, or null")
+
+
+class KitJudgement(BaseModel):
+    """Judgement inputs for the outlook and first move. The verdict itself is computed in code."""
+
+    competition: Literal["niche_under_7d", "mid_or_7_21d", "bigtech_or_21d_plus"]
+    coverageGapClosable: bool = Field(
+        description="True if phrasing swaps from real bullets can bring must-have keyword coverage "
+        "to the target"
+    )
+    companyType: Literal["seed_series_a", "growth", "big_tech", "other"] = Field(
+        description="seed_series_a: seed or Series A. growth: unicorn, post-Series C or pre-IPO. "
+        "big_tech: big tech or high-profile AI lab. other: anything else or unknown. Use the research above."
+    )
+
+
+class Keyword(BaseModel):
+    keyword: str = Field(description="Exact JD wording")
+    group: str | None = Field(description="Same id for every member of an OR-group, else null")
+    tier: Literal["must", "bonus"]
+    covered: bool
+    provingQuote: str | None
+    sourceFile: str | None
+
+
+class PhrasingSwap(BaseModel):
+    keyword: str
+    before: str = Field(description="A real bullet, verbatim from a <file>")
+    after: str = Field(description="The same bullet with the JD keyword; same claim and same numbers")
+    sourceFile: str
+
+
+class ProofLink(BaseModel):
+    claim: str
+    url: str | None
+    note: str
+
+
+class KitResult(BaseModel):
+    gates: KitGates
+    evidence: list[MustHave]
+    softAsks: list[SoftAsk]
+    fit: FitBuckets
+    judgement: KitJudgement
+    keywords: list[Keyword]
+    phrasingSwaps: list[PhrasingSwap]
+    cannotCover: list[str]
+    proofLinks: list[ProofLink]
+    outreachHook: str
+    pitch60s: str
+
+
+class PassAItem(BaseModel):
+    original: str
+    rewritten: str
+    keywordsInjected: list[str]
+    sourceFile: str
+
+
+class PassBItem(BaseModel):
+    candidate: str
+    adds: str
+    earnsSpace: bool
+    sourceFile: str
+
+
+class PassC(BaseModel):
+    quantDensity: str
+    outcomeChaining: str
+    themeLeads: str
+    adjustments: list[str]
+
+
+class Claim(BaseModel):
+    resumeText: str = Field(description="The bullet or line as it appears in the resume, as plain text")
+    sourceQuote: str = Field(description="Verbatim text from a ground-truth <file> it is based on")
+    sourceFile: str
+
+
+class ResumeResult(BaseModel):
+    passA: list[PassAItem]
+    passB: list[PassBItem]
+    passC: PassC
+    sectionOrder: list[Literal["EDUCATION", "EXPERIENCE", "PROJECTS", "PUBLICATION", "SKILLS"]]
+    tex: str = Field(description="Complete .tex document. Preamble copied byte-for-byte from the template.")
+    claims: list[Claim]
+
+
+class AuditFailure(BaseModel):
+    resumeText: str = Field(description="The exact resume text that fails")
+    reason: str
+
+
+class AuditResult(BaseModel):
+    """Stage 0 checks code cannot make: scope, dates, publication, GPA, skills, removed bullets."""
+
+    failures: list[AuditFailure]
+    verdict: Literal["PASS", "FAIL"]
+
+
+class ResumeFix(BaseModel):
+    """A fix pass: the whole tex plus the full, updated claims list."""
+
+    tex: str
+    claims: list[Claim]
+    unchanged: bool = Field(
+        description="True if fixing would require inventing facts, so nothing was changed"
+    )
+    note: str
+
+
+FitAction = Literal[
+    "syntax",
+    "drop_optional_entry",
+    "remove_bullet",
+    "tighten_bullet",
+    "add_optional_entry",
+    "add_bullet",
+    "lengthen_bullet",
+    "expand_skills",
+    "add_certifications",
+]
+
+
+class FitChange(BaseModel):
+    text: str = Field(description="The resume line as plain text (no LaTeX)")
+    sourceQuote: str = Field(description="Verbatim ground-truth line it comes from")
+    sourceFile: str
+    added: bool = Field(description="True for a line put on the page, false for a line taken off")
+
+
+class FitEdit(BaseModel):
+    action: FitAction
+    tex: str = Field(description="The whole .tex after the edit; preamble unchanged")
+    changes: list[FitChange]
+
+
+class ScoreResult(BaseModel):
+    """The five judged rubric rows. Format discipline is computed by the system from PAGE METRICS."""
+
+    ats: int = Field(description="ATS parsability & keywords, 0-30")
+    evidence: int = Field(description="Evidence & quantification, 0-20")
+    impact: int = Field(description="Impact & XYZ structure, 0-15")
+    relevance: int = Field(description="Relevance ordering, 0-15")
+    verbs: int = Field(description="Verb & language quality, 0-10")
+    keywordMatchPct: int = Field(description="Must-have keyword match you observed on the page, 0-100")
+    uncovered: list[str] = Field(description="Must-haves from the JD still uncovered (no verified evidence)")
+    softSurfaced: list[str]
+    softUnsourced: list[str]
+    weakest: str = Field(description="The weakest criterion's label")
+    weakestNote: str = Field(description="One line on what would raise it")

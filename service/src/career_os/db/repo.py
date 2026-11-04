@@ -166,6 +166,14 @@ class Repo:
                 for r in rows
             ]
 
+    def artifact_paths(self, job_id: int) -> list[dict[str, Any]]:
+        """kind, version and path (relative to data/) of every artifact, oldest first."""
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT kind, version, path FROM artifacts WHERE job_id = ? ORDER BY kind, version", (job_id,)
+            )
+            return [dict(r) for r in rows]
+
     def job_runs(self, job_id: int) -> list[RunOut]:
         with connect(self.db_path) as conn:
             rows = conn.execute(
@@ -421,6 +429,29 @@ class Repo:
         assert run_id is not None
         return run_id
 
+    def start_generation_run(self, job_id: int) -> int:
+        """A new generation run. When the previous one failed or was paused (Retry), its completed step
+        outputs are carried over so those steps are not paid for again (§9.6, architecture §12)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            prev = conn.execute(
+                "SELECT status, outputs, profile_hashes FROM pipeline_runs"
+                " WHERE job_id = ? AND kind = 'generation' ORDER BY id DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            carry = prev is not None and prev["status"] in ("failed", "paused")
+            run_id = conn.execute(
+                "INSERT INTO pipeline_runs (job_id, kind, status, outputs, profile_hashes, started_at)"
+                " VALUES (?, 'generation', 'running', ?, ?, ?)",
+                (
+                    job_id,
+                    prev["outputs"] if carry else None,
+                    prev["profile_hashes"] if carry else None,
+                    datetime.now(UTC).isoformat(),
+                ),
+            ).lastrowid
+        assert run_id is not None
+        return run_id
+
     def set_run_step(self, run_id: int, step: str) -> None:
         with connect(self.db_path) as conn:
             conn.execute("UPDATE pipeline_runs SET step = ? WHERE id = ?", (step, run_id))
@@ -514,6 +545,142 @@ class Repo:
                     (job_id, ts, route.reason, route.detail),
                 )
         return bool(n)
+
+    # ---------- generation (§10.5) ----------
+
+    def assign_stem(self, job_id: int, base: str, taken_on_disk) -> str:
+        """The job's stem, assigned once: `base`, or `base_2`, `base_3`… when another job (or a folder on disk
+        that no job owns) already has it (§7.10)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute("SELECT stem FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if cur is not None and cur["stem"]:
+                return cur["stem"]
+            n, stem = 1, base
+            while conn.execute(
+                "SELECT 1 FROM jobs WHERE stem = ? AND id != ?", (stem, job_id)
+            ).fetchone() or taken_on_disk(stem):
+                n += 1
+                stem = f"{base}_{n}"
+            conn.execute("UPDATE jobs SET stem = ? WHERE id = ?", (stem, job_id))
+        return stem
+
+    def remove_generating(self, job_id: int, reason: str, detail: str, at: str) -> None:
+        """Kit-step gate failure (A.2 stop condition): Queue → Removed with the GATE FAILED line."""
+        with connect(self.db_path) as conn, transaction(conn):
+            n = conn.execute(
+                "UPDATE jobs SET column_key = 'removed', processing_status = 'none', status_detail = NULL,"
+                " removal_reason = ?, removal_detail = ?, updated_at = ?"
+                " WHERE id = ? AND column_key = 'queue' AND processing_status = 'generating'",
+                (reason, detail, at, job_id),
+            ).rowcount
+            if n:
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason, note)"
+                    " VALUES (?, 'queue', 'removed', ?, 'system', ?, ?)",
+                    (job_id, at, reason, detail),
+                )
+
+    _OUTCOME_COLS = frozenset({"truthfulness", "resume_score", "keyword_coverage"})
+
+    def finish_generation(self, job_id: int, status: str, detail: str | None, **cols: Any) -> bool:
+        """End of a generation attempt that did not reach To Apply (needs_attention). Written only while the
+        job is still generating in Queue, so a card the user moved meanwhile is left alone."""
+        assert set(cols) <= self._OUTCOME_COLS
+        sets = {"processing_status": status, "status_detail": detail, **cols}
+        sets["updated_at"] = datetime.now(UTC).isoformat()
+        with connect(self.db_path) as conn:
+            n = conn.execute(
+                f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in sets)}"
+                " WHERE id = ? AND processing_status = 'generating' AND column_key = 'queue'",
+                (*sets.values(), job_id),
+            ).rowcount
+        return bool(n)
+
+    def finalize_ready(self, job_id: int, resume_score: int, keyword_coverage: int, at: str) -> bool:
+        """Truthful and at or above the send threshold: Queue → To Apply, status ready (§10.5 finalize)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            n = conn.execute(
+                "UPDATE jobs SET column_key = 'to_apply', processing_status = 'ready', status_detail = NULL,"
+                " truthfulness = 'PASS', resume_score = ?, keyword_coverage = ?, updated_at = ?"
+                " WHERE id = ? AND column_key = 'queue' AND processing_status = 'generating'",
+                (resume_score, keyword_coverage, at, job_id),
+            ).rowcount
+            if n:
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                    " VALUES (?, 'queue', 'to_apply', ?, 'system', 'generated')",
+                    (job_id, at),
+                )
+        return bool(n)
+
+    # ---------- card: verdict, outlook, access badge, first move (§7.6, D16) ----------
+
+    def save_card(
+        self,
+        job_id: int,
+        *,
+        verdict: str,
+        outlook_band: str,
+        inputs: dict,
+        view: dict,
+        company_type: str,
+        first_move: dict,
+        referral_helpful: bool,
+    ) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE jobs SET verdict = ?, likelihood_band = ?, likelihood_total = NULL,"
+                " likelihood_json = ?, company_type = ?, first_move = ?, referral_first = ?,"
+                " keyword_coverage = ?, updated_at = ? WHERE id = ?",
+                (
+                    verdict,
+                    outlook_band,
+                    json.dumps({"inputs": inputs, "view": view}),
+                    company_type,
+                    json.dumps(first_move),
+                    int(referral_helpful),
+                    inputs.get("coverage_pct"),
+                    datetime.now(UTC).isoformat(),
+                    job_id,
+                ),
+            )
+
+    def card_inputs(self, job_id: int) -> dict | None:
+        job = self.get_job(job_id)
+        stored = _json(job["likelihood_json"] if job else None, None)
+        return stored.get("inputs") if isinstance(stored, dict) else None
+
+    def jobs_for_contact(self, contact_id: int) -> list[int]:
+        """Jobs whose card depends on this contact: linked to it, or at its company (§9.5)."""
+        contact = self.get_contact(contact_id)
+        with connect(self.db_path) as conn:
+            ids = [
+                r["job_id"]
+                for r in conn.execute("SELECT job_id FROM job_contacts WHERE contact_id = ?", (contact_id,))
+            ]
+            if contact and contact.company:
+                key = company_key(contact.company)
+                ids += [
+                    r["id"]
+                    for r in conn.execute("SELECT id, company FROM jobs")
+                    if company_key(r["company"]) == key
+                ]
+        return list(dict.fromkeys(ids))
+
+    def add_artifact(self, job_id: int, kind: str, path: str, origin: str, sha256: str, at: str) -> int:
+        """Record one artifact version; returns the version number (1, 2, …) for that kind."""
+        with connect(self.db_path) as conn, transaction(conn):
+            row = conn.execute(
+                "SELECT COALESCE(MAX(version), 0) AS v FROM artifacts WHERE job_id = ? AND kind = ?",
+                (job_id, kind),
+            ).fetchone()
+            version = int(row["v"]) + 1
+            conn.execute(
+                "INSERT INTO artifacts (job_id, kind, version, path, origin, sha256, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job_id, kind, version, path, origin, sha256, at),
+            )
+        return version
 
     # ---------- spend (§10.1a) ----------
 
@@ -741,6 +908,11 @@ def _breakdown(raw: str | None) -> dict[str, Any] | None:
     return b
 
 
+def _card_view(raw: str | None) -> dict[str, Any] | None:
+    stored = _json(raw, None)
+    return stored.get("view") if isinstance(stored, dict) else None
+
+
 _SUMMARY_SELECT = (
     "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count FROM jobs j"
 )
@@ -790,6 +962,7 @@ def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str,
         "laneSecondaryLabel": lane_labels.get(r["lane_secondary"] or ""),
         "gateResults": _json(r["gate_results"], []),
         "fitBreakdown": _breakdown(r["fit_breakdown"]),
+        "card": _card_view(r["likelihood_json"]),
         "stem": r["stem"],
         "notes": r["notes"],
         "updatedAt": r["updated_at"],
