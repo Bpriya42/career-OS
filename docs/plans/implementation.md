@@ -2867,6 +2867,12 @@ Privacy: choosing OpenAI sends the same data (JD, ground-truth files, resume tex
 - Check whether `client.beta.messages.parse` accepts the same two fields in the installed SDK; if it does, add them to `structured()` for Opus calls too.
 - Citations: the research text returned with web search carries `citations` on text blocks. `render/kit.py` turns each cited URL into a markdown link with its title. The kit says "could not verify" when the model reports so.
 
+**Phase 3 implementation notes (3.1):**
+- The loop lives in `AnthropicProvider.research` behind the provider interface (§10.1a), and the façade `Llm.research` records **one** `llm_calls` row per research call, with usage and web searches summed over every `pause_turn` continuation (same cost as one row per response).
+- Each cited text block is followed by its links inline (`text ([title](url))`); the de-duplicated `(title, url)` list is kept too. The step output is `{"text", "citations"}`.
+- **No-search fallback:** if the API rejects the request with a 400 that names the web-search tool (search not enabled for the key), the call is repeated once without tools and the prompt tells the model to write "could not verify" for anything it cannot source. Any other error propagates.
+- A refusal that survives the server-side fallback raises `ModelRefused` → `generation_failed` · "research: model declined after fallback". The OpenAI provider treats an empty answer as a refusal.
+
 ### 10.3 Cached ground-truth context (`llm/context.py`, literal)
 
 Prompt caching is a prefix match. The system prompt is built in a fixed order so the ground truth is cached across the steps of one run and across jobs in the same lane.

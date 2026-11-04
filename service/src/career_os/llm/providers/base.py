@@ -29,8 +29,9 @@ class LlmProvider(Protocol):
     def structured(
         self, *, model: str, effort: str, system_text: str, user: str, schema: type[T], max_tokens: int
     ) -> tuple[T, Usage, str]:
-        """Returns (parsed, usage, stop_reason). Raises LlmError on refusal, truncation, bad schema.
+        """Returns (parsed, usage, stop_reason). Raises LlmError on refusal, truncation, bad schema."""
+        ...
 
-        Research (`research(...) -> tuple[ResearchResult, Usage, str]`) is added in Phase 3.
-        """
+    def research(self, *, model: str, effort: str, user: str) -> tuple[ResearchResult, Usage, str]:
+        """Cited company research with web search (plan §10.2). Usage covers every continuation."""
         ...

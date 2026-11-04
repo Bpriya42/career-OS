@@ -421,6 +421,29 @@ class Repo:
         assert run_id is not None
         return run_id
 
+    def start_generation_run(self, job_id: int) -> int:
+        """A new generation run. When the previous one failed or was paused (Retry), its completed step
+        outputs are carried over so those steps are not paid for again (§9.6, architecture §12)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            prev = conn.execute(
+                "SELECT status, outputs, profile_hashes FROM pipeline_runs"
+                " WHERE job_id = ? AND kind = 'generation' ORDER BY id DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+            carry = prev is not None and prev["status"] in ("failed", "paused")
+            run_id = conn.execute(
+                "INSERT INTO pipeline_runs (job_id, kind, status, outputs, profile_hashes, started_at)"
+                " VALUES (?, 'generation', 'running', ?, ?, ?)",
+                (
+                    job_id,
+                    prev["outputs"] if carry else None,
+                    prev["profile_hashes"] if carry else None,
+                    datetime.now(UTC).isoformat(),
+                ),
+            ).lastrowid
+        assert run_id is not None
+        return run_id
+
     def set_run_step(self, run_id: int, step: str) -> None:
         with connect(self.db_path) as conn:
             conn.execute("UPDATE pipeline_runs SET step = ? WHERE id = ?", (step, run_id))

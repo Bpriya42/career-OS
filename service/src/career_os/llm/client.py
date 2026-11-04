@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from career_os.llm.providers.base import LlmProvider, Usage
+from career_os.llm.providers.base import LlmProvider, ResearchResult, Usage
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,6 +100,24 @@ class Llm:
             raise LlmError(f"{purpose}: response did not match schema") from e
         self.record(run_id, purpose, provider, model, usage, stop)
         return parsed
+
+    def research(self, *, run_id: int | None, user: str) -> ResearchResult:
+        """Company research on the generation provider/model, with web search (plan §10.2)."""
+        s = self.settings()
+        provider, model, effort = s["provider.generation"], s["model.generation"], s["effort.generation"]
+        if model not in self.pricing.models:
+            raise RuntimeError(f"No price for {model} in rules/pricing.json; add it before using this model")
+        self.guard_spend()
+        try:
+            result, usage, stop = self._provider(provider).research(model=model, effort=effort, user=user)
+        except (ApiKeyMissing, ProviderUnavailable):
+            raise
+        except LlmError as e:
+            if e.usage is not None:
+                self.record(run_id, "research", provider, model, e.usage, None)
+            raise type(e)(f"research: {e}") from e
+        self.record(run_id, "research", provider, model, usage, stop)
+        return result
 
     def record(
         self,
