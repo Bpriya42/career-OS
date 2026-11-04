@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from career_os.api import artifacts, contacts, funnel, health, jobs, meta, settings
+from career_os.api import artifacts, contacts, funnel, health, jobs, meta, resume, settings
 from career_os.api.auth import require_token
 from career_os.config import Config, load_config
 from career_os.db.migrate import migrate
@@ -46,6 +46,8 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
 
     app = FastAPI(title="career-OS", version="0.1.0", lifespan=lifespan)
     app.state.cfg, app.state.rules, app.state.repo = cfg, rules, repo
+    app.state.llm = None  # built per request; tests put an Llm with a stub provider here
+    app.state.compiler = None  # real pdflatex; tests put a fake here
 
     app.add_middleware(
         CORSMiddleware,
@@ -55,6 +57,14 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     )
     app.include_router(health.router)  # no auth
     protected = [Depends(require_token)]
-    for r in (jobs.router, contacts.router, artifacts.router, funnel.router, settings.router, meta.router):
+    for r in (
+        jobs.router,
+        contacts.router,
+        artifacts.router,
+        resume.router,
+        funnel.router,
+        settings.router,
+        meta.router,
+    ):
         app.include_router(r, dependencies=protected)
     return app

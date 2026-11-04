@@ -75,3 +75,15 @@ def item_texts(tex: str) -> list[str]:
             if text:
                 out.append(text)
     return out
+
+
+_ARG = r"\{((?:[^{}]|\{[^{}]*\})*)\}"  # one brace group, one level of nesting (\href{…}{…} inside)
+_ENTRY = re.compile(r"\\entry\s*" + _ARG + r"\s*" + _ARG)
+
+
+def entry_texts(tex: str) -> list[str]:
+    r"""Plain text of every \entry{heading}{dates} line in the document body, in order."""
+    body = tex.split(BEGIN, 1)[-1].split(r"\end{document}", 1)[0]
+    body = re.sub(r"(?<!\\)%.*$", "", body, flags=re.MULTILINE)
+    out = [latex_text(f"{a} {b}") for a, b in _ENTRY.findall(body)]
+    return [t for t in out if t]

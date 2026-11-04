@@ -62,7 +62,10 @@ export function Card({ job, meta, onOpen, onDragStart, onDragEnd, onClose, onMov
           </span>
         ))}
       </div>
-      {detail && <div className="small status-detail">{detail}</div>}
+      {detail && (
+        // A card in To Apply with a detail is an edited resume below the threshold or failing Stage 0 (§11.5).
+        <div className={`small status-detail${job.processingStatus === "ready" ? " banner" : ""}`}>{detail}</div>
+      )}
       {job.sameCompanyCount > 0 && (
         <div className="muted small">
           Also at {job.company}: {job.sameCompanyCount} card{job.sameCompanyCount > 1 ? "s" : ""}

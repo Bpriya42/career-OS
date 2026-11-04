@@ -253,6 +253,63 @@ export interface JobOut {
   job: Job;
 }
 
+/** PUT /jobs/{id}/resume (plan §11.5, §18.4). */
+export interface ResumeEdit {
+  tex: string;
+  baseVersion: number;
+  confirmPreamble?: boolean;
+}
+
+export interface CompileOut {
+  ok: boolean;
+  pages: number | null;
+  fill: number | null;
+  overflow: boolean | null;
+  bottomWhitespaceIn: number | null;
+}
+
+export interface ScoreRows {
+  ats: number;
+  evidence: number;
+  impact: number;
+  relevance: number;
+  verbs: number;
+  format: number;
+}
+
+export interface ScorecardOut {
+  version: number;
+  total: number;
+  threshold: number;
+  truthfulness: string;
+  banner: string | null;
+  rows: ScoreRows;
+}
+
+export interface ResumeEditOut {
+  version: number;
+  compile: CompileOut;
+  scorecard: ScorecardOut;
+  warnings: string[];
+  failures: string[];
+}
+
+export type ResumeSection = "EDUCATION" | "EXPERIENCE" | "PROJECTS" | "PUBLICATION" | "SKILLS";
+
+/** POST /jobs/{id}/regenerate (FR-15). */
+export interface RegenerateBody {
+  scope: "all" | "section";
+  section?: ResumeSection;
+  confirmOverwrite?: boolean;
+}
+
+/** 409 from the resume routes: a stale baseVersion, or a confirmation the user must give. */
+export interface Conflict {
+  detail: string;
+  needsConfirm?: string | boolean | null;
+  warnings?: string[];
+}
+
 export interface JobList {
   jobs: JobSummary[];
 }

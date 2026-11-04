@@ -4,108 +4,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job, Meta } from "../types";
 import { App } from "./App";
+import { job, meta } from "./testData";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const meta: Meta = {
-  columns: ["queue", "to_apply", "applied", "screening", "interview", "rejected", "removed"],
-  labels: {
-    queue: "Queue",
-    to_apply: "To Apply",
-    applied: "Applied",
-    screening: "Screening",
-    interview: "Interview",
-    rejected: "Rejected",
-    removed: "Removed",
-  },
-  transitions: {
-    queue: ["removed"],
-    to_apply: ["applied", "removed", "queue"],
-    applied: ["screening", "interview", "rejected", "to_apply"],
-    screening: ["interview", "rejected", "applied"],
-    interview: ["rejected", "screening"],
-    rejected: ["applied", "screening", "interview"],
-    removed: ["queue", "to_apply"],
-  },
-  closableFrom: ["applied", "screening", "interview"],
-  closedOutcomes: { accepted: "Accepted", withdrew: "Withdrew", closed_business_needs: "Closed — business needs" },
-  rejectionOutcomes: {
-    rejected_direct: "Rejected — no screen",
-    rejected_after_screen: "Rejected after screen",
-    rejected_after_interview: "Rejected after interview",
-  },
-  rejectionFrom: { applied: "rejected_direct", screening: "rejected_after_screen", interview: "rejected_after_interview" },
-  thresholds: { freshPostingHours: 24 },
-};
-
-const job = {
-  id: 7,
-  title: "Machine Learning Engineer, New Grad",
-  company: "Acme Robotics",
-  location: "Boston, MA",
-  workMode: "hybrid",
-  column: "to_apply",
-  processingStatus: "ready",
-  statusDetail: null,
-  reviewReasons: [],
-  fitTotal: 100,
-  fitHigh: 100,
-  likelihoodBand: "favorable",
-  verdict: "Apply now",
-  referralFirst: true,
-  firstMove: {
-    companyType: "big_tech",
-    freshness: "old",
-    move: "Apply, and pursue a referral in parallel (it helps, it is not required)",
-    frame: "Referrer",
-  },
-  resumeScore: 92,
-  truthfulness: "PASS",
-  softFlags: [],
-  postedAt: null,
-  capturedAt: "2026-11-01T14:02:11Z",
-  contactCount: 0,
-  laneLabel: "AI/ML Engineer",
-  sameCompanyCount: 0,
-  rejectionOutcome: null,
-  closedOutcome: null,
-  removalReason: null,
-  removalDetail: null,
-  url: "",
-  jdText: "",
-  salaryMin: null,
-  salaryMax: null,
-  salaryCurrency: null,
-  postedAtDateOnly: false,
-  signals: "",
-  source: "manual",
-  employmentType: "",
-  rejectedFrom: null,
-  closedAt: null,
-  gateOverride: false,
-  laneSecondaryLabel: null,
-  gateResults: [],
-  fitBreakdown: null,
-  card: {
-    verdictReason: "Capability 100; core work supported.",
-    outlookBand: "favorable",
-    outlookReasons: ["100% of the requirement weight is proven directly"],
-    access: "cold",
-    accessLabel: "Cold application",
-    fresh: false,
-    companyType: "big_tech",
-    companyTypeLabel: "Big tech or high-profile AI lab",
-    targetOrder: ["Hiring manager / team lead", "Engineers on the team"],
-    outreachHook: "Your fleet tools need the retrieval work I shipped.",
-    pitch60s: "I build LLM tools.",
-    keywordCoverage: 93,
-  },
-  stem: "20261103_Acme_Robotics_Machine_Learning_Engineer_New_Grad",
-  notes: "",
-  updatedAt: "2026-11-01T14:02:11Z",
-} as Job;
 
 const artifacts = ["kit", "tex", "pdf", "scorecard"].map((kind, i) => ({
   id: i + 1,
@@ -180,5 +82,16 @@ describe("generation detail tabs", () => {
     expect(host.querySelector(".artifact.scorecard")?.textContent).toContain("RESUME SCORECARD");
     const auth = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/artifacts/pdf"))![1] as RequestInit;
     expect((auth.headers as Record<string, string>).authorization).toBe("Bearer t");
+    expect(auth.cache).toBe("no-store");
+  });
+
+  it("Download PDF saves the current version as {stem}_Resume.pdf", async () => {
+    await act(async () => root.render(<App />));
+    await settle();
+    await openTab("Resume");
+    const link = host.querySelector("a.button") as HTMLAnchorElement;
+    expect(link.textContent).toBe("Download PDF");
+    expect(link.getAttribute("href")).toBe("blob:pdf");
+    expect(link.getAttribute("download")).toBe(`${job.stem}_Resume.pdf`);
   });
 });

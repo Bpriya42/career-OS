@@ -67,3 +67,12 @@ def scorecard_total(s: dict) -> int:
 def render_with_autofix(before: str, after: str | None) -> str:
     """A.5 "printing before and after": the before scorecard, a divider, then the after scorecard."""
     return before if after is None else before + "\n--- after auto-fix ---\n\n" + after
+
+
+def render_manual_edit(card: str, version: int, failures: list[str]) -> str:
+    """A scorecard for a manual edit (§11.5): says which version it scores and lists every failing line."""
+    head = f"Manual edit, version {version}. Re-checked line by line against the ground truth.\n\n"
+    if not failures:
+        return head + card
+    listed = "\n".join(f"- {f}" for f in failures)
+    return head + card + f"\nLines that failed Stage 0:\n{listed}\n"

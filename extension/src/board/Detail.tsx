@@ -1,5 +1,4 @@
-// Job detail (FR-10): Overview, Screening, Kit, Resume (preview and scorecard), Contacts, History.
-// The resume editor and Regenerate arrive in Phase 4.
+// Job detail (FR-10): Overview, Screening, Kit, Resume (preview, download, editor, scorecard), Contacts, History.
 import { useCallback, useEffect, useState } from "react";
 import { apiBlob } from "../api";
 import { callService, errorText } from "../messages";
@@ -18,6 +17,7 @@ import type {
 } from "../types";
 import { actionLabel, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
+import { Regenerate, ResumeEditor } from "./ResumeEditor";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
 type Tab = (typeof TABS)[number];
@@ -58,7 +58,7 @@ export function Detail(props: { id: number; meta: Meta; onClose: () => void; onC
         {data && tab === "History" && <History data={data} meta={props.meta} />}
         {data && tab === "Contacts" && <Contacts data={data} onChanged={reload} />}
         {data && tab === "Kit" && <Kit data={data} />}
-        {data && tab === "Resume" && <Resume data={data} />}
+        {data && tab === "Resume" && <Resume data={data} onChanged={reload} />}
       </div>
     </Modal>
   );
@@ -593,13 +593,16 @@ function Recommendation({ data }: { data: JobDetail }) {
   );
 }
 
-function useArtifact(jobId: number, kind: string, present: boolean, as: "text" | "url") {
+/** Fetches an artifact with the token. `version` is the latest version of that kind: when it changes (an edit
+ * or a regeneration landed) the file is fetched again, so the preview never shows an older copy. */
+function useArtifact(jobId: number, kind: string, version: number | null, as: "text" | "url") {
   const [value, setValue] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (!present) return;
+    if (version == null) return;
     let url: string | null = null;
     let live = true;
+    setError(null);
     apiBlob(`/jobs/${jobId}/artifacts/${kind}`)
       .then(async (b) => {
         if (!live) return;
@@ -615,7 +618,7 @@ function useArtifact(jobId: number, kind: string, present: boolean, as: "text" |
       live = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [jobId, kind, present, as]);
+  }, [jobId, kind, version, as]);
   return { value, error };
 }
 
@@ -623,24 +626,45 @@ function has(data: JobDetail, kind: string): boolean {
   return data.artifacts.some((a) => a.kind === kind);
 }
 
+/** The current (highest) version of one artifact kind, or null when there is none. */
+export function latestVersion(data: JobDetail, kind: string): number | null {
+  const vs = data.artifacts.filter((a) => a.kind === kind).map((a) => a.version);
+  return vs.length ? Math.max(...vs) : null;
+}
+
 function Kit({ data }: { data: JobDetail }) {
   const present = has(data, "kit");
-  const kit = useArtifact(data.job.id, "kit", present, "text");
+  const kit = useArtifact(data.job.id, "kit", latestVersion(data, "kit"), "text");
   if (!present) return <p className="muted">No application kit yet: it is written during generation.</p>;
   if (kit.error) return <div className="notice error">{kit.error}</div>;
   return <pre className="artifact kit">{kit.value ?? "Loading…"}</pre>;
 }
 
-function Resume({ data }: { data: JobDetail }) {
+function Resume({ data, onChanged }: { data: JobDetail; onChanged: () => void }) {
   const j = data.job;
-  const pdf = useArtifact(j.id, "pdf", has(data, "pdf"), "url");
-  const card = useArtifact(j.id, "scorecard", has(data, "scorecard"), "text");
-  if (!has(data, "pdf") && !has(data, "scorecard"))
+  const pdf = useArtifact(j.id, "pdf", latestVersion(data, "pdf"), "url");
+  const card = useArtifact(j.id, "scorecard", latestVersion(data, "scorecard"), "text");
+  const tex = latestVersion(data, "tex");
+  const busy = j.processingStatus === "generating" || j.processingStatus === "awaiting_generation";
+  if (!has(data, "pdf") && !has(data, "scorecard") && tex == null)
     return <p className="muted">No resume yet{j.processingStatus === "generating" ? ": generating…" : "."}</p>;
   return (
     <div className="resume">
+      {j.processingStatus === "ready" && j.statusDetail && <div className="notice error banner">{j.statusDetail}</div>}
       {(pdf.error || card.error) && <div className="notice error">{pdf.error ?? card.error}</div>}
+      {pdf.value && (
+        <div className="row">
+          <a className="button primary" href={pdf.value} download={`${j.stem ?? "resume"}_Resume.pdf`}>
+            Download PDF
+          </a>
+          <span className="muted small">version {latestVersion(data, "pdf")}</span>
+        </div>
+      )}
       {pdf.value && <iframe className="pdf" title="Resume PDF" src={pdf.value} />}
+      {tex != null && !busy && <ResumeEditor key={`${j.id}`} jobId={j.id} version={tex} onSaved={onChanged} />}
+      {j.stem && !busy && (j.column === "queue" || j.column === "to_apply") && (
+        <Regenerate jobId={j.id} onQueued={onChanged} />
+      )}
       {card.value && <pre className="artifact scorecard">{card.value}</pre>}
     </div>
   );

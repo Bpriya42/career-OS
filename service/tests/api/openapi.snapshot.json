@@ -110,6 +110,103 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CompileOut": {
+        "properties": {
+          "bottomWhitespaceIn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bottomwhitespacein"
+          },
+          "fill": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "overflow": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overflow"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages"
+          }
+        },
+        "required": [
+          "ok",
+          "pages",
+          "fill",
+          "overflow",
+          "bottomWhitespaceIn"
+        ],
+        "title": "CompileOut",
+        "type": "object"
+      },
+      "Conflict": {
+        "description": "409: a stale baseVersion, or a confirmation the user must give (`needsConfirm`).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "needsConfirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needsconfirm"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "Conflict",
+        "type": "object"
+      },
       "Contact": {
         "properties": {
           "company": {
@@ -2125,6 +2222,58 @@
         "title": "PreferenceOut",
         "type": "object"
       },
+      "RegenerateBody": {
+        "properties": {
+          "confirmOverwrite": {
+            "default": false,
+            "title": "Confirmoverwrite",
+            "type": "boolean"
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "section"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "enum": [
+                  "EDUCATION",
+                  "EXPERIENCE",
+                  "PROJECTS",
+                  "PUBLICATION",
+                  "SKILLS"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "RegenerateBody",
+        "type": "object"
+      },
+      "RegenerateOut": {
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "RegenerateOut",
+        "type": "object"
+      },
       "RequirementOut": {
         "description": "One row of the checked evidence map (scoring v2).",
         "properties": {
@@ -2207,6 +2356,66 @@
         "title": "RequirementOut",
         "type": "object"
       },
+      "ResumeEdit": {
+        "properties": {
+          "baseVersion": {
+            "title": "Baseversion",
+            "type": "integer"
+          },
+          "confirmPreamble": {
+            "default": false,
+            "title": "Confirmpreamble",
+            "type": "boolean"
+          },
+          "tex": {
+            "title": "Tex",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tex",
+          "baseVersion"
+        ],
+        "title": "ResumeEdit",
+        "type": "object"
+      },
+      "ResumeEditOut": {
+        "properties": {
+          "compile": {
+            "$ref": "#/components/schemas/CompileOut"
+          },
+          "failures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "scorecard": {
+            "$ref": "#/components/schemas/ScorecardOut"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "compile",
+          "scorecard",
+          "warnings",
+          "failures"
+        ],
+        "title": "ResumeEditOut",
+        "type": "object"
+      },
       "RunOut": {
         "properties": {
           "error": {
@@ -2271,6 +2480,88 @@
           "finishedAt"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "ScoreRows": {
+        "properties": {
+          "ats": {
+            "title": "Ats",
+            "type": "integer"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "integer"
+          },
+          "format": {
+            "title": "Format",
+            "type": "integer"
+          },
+          "impact": {
+            "title": "Impact",
+            "type": "integer"
+          },
+          "relevance": {
+            "title": "Relevance",
+            "type": "integer"
+          },
+          "verbs": {
+            "title": "Verbs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ats",
+          "evidence",
+          "impact",
+          "relevance",
+          "verbs",
+          "format"
+        ],
+        "title": "ScoreRows",
+        "type": "object"
+      },
+      "ScorecardOut": {
+        "properties": {
+          "banner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner"
+          },
+          "rows": {
+            "$ref": "#/components/schemas/ScoreRows"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truthfulness": {
+            "title": "Truthfulness",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "total",
+          "threshold",
+          "truthfulness",
+          "banner",
+          "rows"
+        ],
+        "title": "ScorecardOut",
         "type": "object"
       },
       "SettingsOut": {
@@ -3396,6 +3687,75 @@
         ]
       }
     },
+    "/jobs/{job_id}/regenerate": {
+      "post": {
+        "description": "Queues a new generation of the whole resume or one section. The current resume is replaced only when\nthe user confirmed it (`confirmOverwrite`) if it is a manual edit; it stays in the version history.",
+        "operationId": "regenerate_jobs__job_id__regenerate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegenerateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegenerateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "nothing to regenerate here"
+          }
+        },
+        "summary": "Regenerate",
+        "tags": [
+          "resume"
+        ]
+      }
+    },
     "/jobs/{job_id}/remove": {
       "post": {
         "description": "A card waiting for review → Removed (`manual_borderline`); any other removable card → `manual`.",
@@ -3515,6 +3875,80 @@
         "summary": "Rescreen",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume": {
+      "put": {
+        "operationId": "edit_resume_jobs__job_id__resume_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeEditOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, or no resume yet"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "the LaTeX did not compile; nothing was saved"
+          },
+          "502": {
+            "description": "a model call failed; nothing was saved"
+          },
+          "503": {
+            "description": "pdflatex missing or the monthly spend cap reached; nothing was saved"
+          }
+        },
+        "summary": "Edit Resume",
+        "tags": [
+          "resume"
         ]
       }
     },
