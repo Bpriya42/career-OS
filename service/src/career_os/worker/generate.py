@@ -30,7 +30,7 @@ from career_os.domain.preferences import PreferenceSummary
 from career_os.domain.slug import stem_for
 from career_os.domain.truth import ClaimIn, code_stage0
 from career_os.latex.checks import item_texts, restore_preamble, static_checks
-from career_os.latex.fit import EditRequest, FitResult, fit_loop
+from career_os.latex.fit import Compiler, EditRequest, FitResult, cleanup, fit_loop
 from career_os.llm.client import Llm
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import (
@@ -42,16 +42,19 @@ from career_os.llm.schemas import (
     LocationReading,
     ResumeFix,
     ResumeResult,
+    ScoreResult,
     WorkAuthReading,
 )
 from career_os.profile import Profile, load_profile
 from career_os.prompts.audit import audit_prompt
 from career_os.prompts.fit_edit import fit_edit_prompt
-from career_os.prompts.fix import truth_fix_prompt
+from career_os.prompts.fix import autofix_prompt, truth_fix_prompt
 from career_os.prompts.kit import kit_prompt
 from career_os.prompts.research import research_prompt
 from career_os.prompts.resume import resume_prompt
+from career_os.prompts.scoring import scoring_prompt
 from career_os.render.kit import KitView, render_kit
+from career_os.render.scorecard import format_points, render_scorecard, render_with_autofix, scorecard_total
 from career_os.worker.screen import model_gates, score_evidence
 from career_os.worker.steps import RunContext, run_guarded
 
@@ -80,9 +83,12 @@ class Gen:
     folder: Path
     stem: str
     now: datetime
+    compiler: Compiler | None = None  # tests inject a fake pdflatex
 
 
-def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None:
+def run_generation(
+    cfg, rules, repo, job_id: int, llm: Llm | None = None, compiler: Compiler | None = None
+) -> None:
     job = repo.get_job_model(job_id)
     if job is None:
         return
@@ -94,6 +100,7 @@ def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> Non
 
     def body() -> None:
         g = _setup(cfg, rules, repo, ctx, model, job)
+        g.compiler = compiler
         research = research_step(ctx, model, job)
         kit = kit_step(g, research)
         if kit.stop:
@@ -105,6 +112,7 @@ def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> Non
         fitted = fit_step(g, draft, "fit")
         if fitted is None:
             return  # needs_attention: page fit not reached, or a fitted line failed Stage 0
+        score_and_finalize(g, kit, fitted)
 
     run_guarded(ctx, body)
 
@@ -473,9 +481,10 @@ class Fitted:
     fit: FitResult
 
 
-def fit_step(g: Gen, draft: Draft, prefix: str) -> Fitted | None:
+def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted | None:
     """Compile and fit to one page (§11.4). Model edits are stored per iteration, so Retry replays them;
-    compiling is cheap and is simply run again. Returns None after setting needs_attention."""
+    compiling is cheap and is simply run again. Returns None on failure, after setting needs_attention
+    unless `finish` is false (the auto-fix pass falls back to the version it started from)."""
 
     def ask(req: EditRequest) -> FitEdit:
         def go() -> dict:
@@ -505,18 +514,125 @@ def fit_step(g: Gen, draft: Draft, prefix: str) -> Fitted | None:
         template=g.profile.template.text,
         fact_files=g.fact_files,
         ask_edit=ask,
+        compiler=g.compiler,
     )
     g.ctx.outputs[f"{prefix}_report"] = result.summary()
     g.repo.save_run_outputs(g.ctx.run_id, g.ctx.outputs)
     fitted = Draft(result.tex, result.claims)
     if not result.ok:
-        g.repo.finish_generation(g.job.id, "needs_attention", result.detail)
+        if finish:
+            g.repo.finish_generation(g.job.id, "needs_attention", result.detail)
         return None
     if result.changed:  # content changed during fitting: the code part of Stage 0 again (§11.4)
         failures = stage0_failures(g, fitted)
         if failures:
-            g.repo.finish_generation(
-                g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
-            )
+            if finish:
+                g.repo.finish_generation(
+                    g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
+                )
             return None
     return Fitted(fitted, result)
+
+
+# ---------- 6. score, one auto-fix, finalize ----------
+
+CRITERIA = {"ats": 30, "evidence": 20, "impact": 15, "relevance": 15, "verbs": 10}
+
+
+def score_step(g: Gen, kit: KitOutcome, fitted: Fitted, name: str) -> dict:
+    """Model-judged rows clamped to their bands; the format row from PAGE METRICS (code, §10.6)."""
+
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="score",
+            system_text=g.system_text,
+            user=scoring_prompt(fitted.draft.tex, g.job.jdText, kit.coverage),
+            schema=ScoreResult,
+        )
+        return res.model_dump(mode="json")
+
+    raw = g.ctx.step(name, go)
+    s = {k: max(0, min(mx, int(raw[k]))) for k, mx in CRITERIA.items()}
+    s |= {k: raw[k] for k in ("keywordMatchPct", "uncovered", "softSurfaced", "softUnsourced")}
+    s |= {"weakest": raw["weakest"], "weakestNote": raw["weakestNote"]}
+    report = fitted.fit.report
+    assert report is not None
+    s |= {"format": format_points(report), "truthfulness": "PASS", "truthfulnessDetail": ""}
+    s["total"] = scorecard_total(s)
+    return s
+
+
+def autofix_target(s: dict, r) -> str | None:
+    """Which criterion the one auto-fix pass works on, or None when no fix is needed (A.5 score gate)."""
+    if s["total"] < r.sendThreshold:
+        return s["weakest"]
+    if s["impact"] < r.autoFixIfImpactBelow:
+        return "Impact & XYZ structure (metric-first reorder)"
+    if s["verbs"] < r.autoFixIfVerbBelow:
+        return "Verb & language quality (dedupe repeated verbs)"
+    return None
+
+
+def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted) -> None:
+    rr = g.rules.scoring.resume
+    threshold = int(g.repo.settings()["resume.sendThreshold"])
+    rr = rr.model_copy(update={"sendThreshold": threshold})
+    company, role = g.job.company, g.job.title
+    before = score_step(g, kit, fitted, "score")
+    before_card = render_scorecard(company, role, before, fitted.fit.report, threshold)
+    final, final_fit, after_card, note = before, fitted, None, ""
+
+    target = autofix_target(before, rr) if rr.maxAutoFixPasses >= 1 else None
+    if target is not None:
+        g.ctx.mark("autofix")
+        kept = {p: p.read_bytes() for p in _artifact_paths(g)[1:3] if p.exists()}  # tex, pdf
+        prompt = autofix_prompt(fitted.draft.tex, fitted.draft.claims, target, before["weakestNote"])
+        fixed = fix_step(g, fitted.draft, "autofix", prompt, "autofix")
+        refit = None if fixed is fitted.draft else fit_step(g, fixed, "autofix_fit", finish=False)
+        failures = audit_step(g, refit.draft, "autofix_audit") if refit is not None else []
+        if refit is not None and not failures:
+            final, final_fit = score_step(g, kit, refit, "rescore"), refit
+            after_card = render_scorecard(company, role, final, refit.fit.report, threshold)
+        else:  # keep the truthful version it started from
+            for p, data in kept.items():
+                p.write_bytes(data)
+            reason = (
+                "returned unchanged"
+                if fixed is fitted.draft
+                else "page fit not reached"
+                if refit is None
+                else f"Stage 0 failed: {failures[0]}"
+            )
+            note = f"\nAuto-fix not applied ({reason}); the scorecard above stands.\n"
+
+    kit_name, tex_path, pdf_path, card_path = _artifact_paths(g)
+    tex_path.write_text(final_fit.draft.tex, encoding="utf-8", newline="\n")
+    card_path.write_text(render_with_autofix(before_card, after_card) + note, encoding="utf-8")
+    cleanup(g.folder)
+    for kind, path in (("kit", kit_name), ("tex", tex_path), ("pdf", pdf_path), ("scorecard", card_path)):
+        _record_artifact(g, kind, path.name)
+    total = final["total"]
+    if total >= threshold:  # Stage 0 has passed to get here
+        g.repo.finalize_ready(g.job.id, total, kit.coverage, datetime.now(UTC).isoformat())
+    else:
+        when = "after auto-fix" if target is not None else "(auto-fix off)"
+        g.repo.finish_generation(
+            g.job.id,
+            "needs_attention",
+            f"score {total} {when} (weakest: {final['weakest']})",
+            truthfulness="PASS",
+            resume_score=total,
+            keyword_coverage=kit.coverage,
+        )
+
+
+def _artifact_paths(g: Gen) -> tuple[Path, Path, Path, Path]:
+    f, s = g.folder, g.stem
+    return (
+        f / f"{s}_application_kit.md",
+        f / f"{s}_Resume.tex",
+        f / f"{s}_Resume.pdf",
+        f / f"{s}_Resume_scorecard.md",
+    )

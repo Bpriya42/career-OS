@@ -267,3 +267,19 @@ class FitEdit(BaseModel):
     action: FitAction
     tex: str = Field(description="The whole .tex after the edit; preamble unchanged")
     changes: list[FitChange]
+
+
+class ScoreResult(BaseModel):
+    """The five judged rubric rows. Format discipline is computed by the system from PAGE METRICS."""
+
+    ats: int = Field(description="ATS parsability & keywords, 0-30")
+    evidence: int = Field(description="Evidence & quantification, 0-20")
+    impact: int = Field(description="Impact & XYZ structure, 0-15")
+    relevance: int = Field(description="Relevance ordering, 0-15")
+    verbs: int = Field(description="Verb & language quality, 0-10")
+    keywordMatchPct: int = Field(description="Must-have keyword match you observed on the page, 0-100")
+    uncovered: list[str] = Field(description="Must-haves from the JD still uncovered (no verified evidence)")
+    softSurfaced: list[str]
+    softUnsourced: list[str]
+    weakest: str = Field(description="The weakest criterion's label")
+    weakestNote: str = Field(description="One line on what would raise it")

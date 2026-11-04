@@ -1,13 +1,13 @@
 """Pipeline worker (plan §9.6).
 
-Lanes run independently so a long generation never blocks screening. Phase 2 dispatches screening only:
-jobs routed to generation wait in `awaiting_generation` until Phase 3 adds `run_generation` here.
+Lanes run independently so a long generation never blocks screening.
 """
 
 import asyncio
 import contextlib
 import logging
 
+from career_os.worker.generate import run_generation
 from career_os.worker.screen import run_screening
 
 log = logging.getLogger("career_os.worker")
@@ -17,7 +17,7 @@ class Worker:
     def __init__(self, cfg, rules, repo):
         self.cfg, self.rules, self.repo = cfg, rules, repo
         self._stop = asyncio.Event()
-        self._busy = {"screening": False}
+        self._busy = {"screening": False, "generation": False}
         self._tasks: set[asyncio.Task] = set()  # keep references so running tasks are not collected
 
     def stop(self) -> None:
@@ -26,6 +26,7 @@ class Worker:
     async def run_forever(self) -> None:
         while not self._stop.is_set():
             self._dispatch("screening", "awaiting_screening", run_screening)
+            self._dispatch("generation", "awaiting_generation", run_generation)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=2.0)
 

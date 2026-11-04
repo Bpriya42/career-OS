@@ -3,7 +3,8 @@
 from pathlib import Path
 
 from career_os.latex.checks import item_texts
-from career_os.llm.schemas import AuditResult, Claim, KitResult, ResumeFix, ResumeResult
+from career_os.latex.compile import CompileResult
+from career_os.llm.schemas import AuditResult, Claim, KitResult, ResumeFix, ResumeResult, ScoreResult
 
 MASTER = "ground_truth/Master_Resume.md"
 LANE = "ground_truth/role_variants/Role_2_AIML_Engineer.md"
@@ -282,3 +283,39 @@ def inflated(tex: str = FULL_TEX) -> tuple[str, list[dict]]:
         if "1,500" in c["resumeText"]:
             c["sourceQuote"] = RAG
     return bad, claims
+
+
+# ---------- compile and score ----------
+
+
+def fake_compiler(pagetotal: float = 711.8, pagegoal: float = 736.0, pages: int = 1):
+    """Stands in for pdflatex: writes the log line TeX writes (note "pt===") and a PDF, like a real run."""
+
+    def compile_(tex_path: Path, job_name: str) -> CompileResult:
+        log = (
+            f"=== PAGE METRICS: pagetotal={pagetotal}pt, pagegoal={pagegoal}pt===\n"
+            f"Output written on {job_name}.pdf ({pages} page, 1234 bytes).\n"
+        )
+        for ext in (".log", ".aux", ".out"):
+            (tex_path.parent / f"{job_name}{ext}").write_text(log, encoding="latin-1")
+        pdf = tex_path.parent / f"{job_name}.pdf"
+        pdf.write_bytes(b"%PDF-1.5 fake " + tex_path.read_bytes()[:64])
+        return CompileResult(True, pdf, log, [], pages)
+
+    return compile_
+
+
+def score(ats=27, evidence=18, impact=14, relevance=14, verbs=9, weakest="ATS keywords") -> ScoreResult:
+    return ScoreResult(
+        ats=ats,
+        evidence=evidence,
+        impact=impact,
+        relevance=relevance,
+        verbs=verbs,
+        keywordMatchPct=82,
+        uncovered=["Kubernetes"],
+        softSurfaced=["user studies"],
+        softUnsourced=[],
+        weakest=weakest,
+        weakestNote='Covering "model serving" in exact JD wording would raise it.',
+    )

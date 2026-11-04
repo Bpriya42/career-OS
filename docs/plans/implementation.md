@@ -3304,6 +3304,12 @@ The `format` row is computed by code from PAGE METRICS and the compile result, o
 
 When an auto-fix ran, the saved scorecard is the "before" scorecard, a line `--- after auto-fix ---`, then the "after" scorecard (A.5 "printing before and after").
 
+**Phase 3 implementation notes (3.5):**
+- `ScoreResult {ats, evidence, impact, relevance, verbs, keywordMatchPct, uncovered, softSurfaced, softUnsourced, weakest, weakestNote}`; code clamps each row to its band and sets `format` with `format_points` (table above; fill below 95% without underflow is 7). The total is computed by code.
+- One auto-fix pass when total < `resume.sendThreshold` (from Settings), or impact < 14, or verbs < 9: `ResumeFix` on the named criterion (the weakest one when the total is short) → page-fit loop again (`autofix_fit_edit_N`) → Stage 0 again (`autofix_audit`, code + model) → `rescore`. If the fix returns unchanged, cannot be fitted, or fails Stage 0, it is discarded: the previous tex/PDF are put back, its scorecard stands, and the scorecard says "Auto-fix not applied (…)".
+- Finalize writes the scorecard, records the four artifacts (version 1, origin `generated`), deletes build junk, and either moves the card Queue → To Apply (`ready`, stage event actor `system`, reason `generated`) or sets `needs_attention` · "score 82 after auto-fix (weakest: …)".
+- `run_generation(…, compiler=None)` and `fit_loop(…, compiler=None)` take an optional compiler so the pipeline tests run without pdflatex (CI); `tests/worker/test_fit.py` uses the real one and skips without it. The worker loop now dispatches the generation lane.
+
 ### 10.7 Quote and number verification (`domain/verify.py`, literal)
 
 ```python

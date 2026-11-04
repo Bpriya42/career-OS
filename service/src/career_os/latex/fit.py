@@ -68,7 +68,12 @@ def describe(r: FillReport | None) -> str:
     )
 
 
-def _compile(path: Path, latex_bin: str | None, job_name: str) -> CompileResult:
+Compiler = Callable[[Path, str], CompileResult]  # (tex path, job name) → result
+
+
+def _compile(path: Path, latex_bin: str | None, job_name: str, compiler: Compiler | None) -> CompileResult:
+    if compiler is not None:  # tests without pdflatex inject a fake that writes a log and a PDF
+        return compiler(path, job_name)
     if not latex_bin:
         raise LatexUnavailable("pdflatex not found — set LATEX_BIN")
     try:
@@ -96,6 +101,7 @@ def fit_loop(
     template: str,
     fact_files: dict[str, str],
     ask_edit: Callable[[EditRequest], object],
+    compiler: Compiler | None = None,
 ) -> FitResult:
     """`ask_edit` returns a FitEdit-like object: action, tex and changes (text, source, added)."""
     tex_path = folder / f"{stem}_Resume.tex"
@@ -107,7 +113,7 @@ def fit_loop(
     try:
         for i in range(rules.maxFitIterations + 1):
             tex_path.write_text(tex, encoding="utf-8", newline="\n")
-            res = _compile(tex_path, latex_bin, draft_name)
+            res = _compile(tex_path, latex_bin, draft_name, compiler)
             report = parse_page_metrics(res.log, res.pages, rules.underflowInches)
             if i == 0:
                 draft = report
@@ -118,7 +124,7 @@ def fit_loop(
                 and not report.overflow
                 and report.fill >= rules.minFill
             ):
-                final = _compile(tex_path, latex_bin, f"{stem}_Resume")
+                final = _compile(tex_path, latex_bin, f"{stem}_Resume", compiler)
                 report = parse_page_metrics(final.log, final.pages, rules.underflowInches) or report
                 if not final.ok:
                     return FitResult(False, tex, claims, report, draft, i, changed, "final compile failed")

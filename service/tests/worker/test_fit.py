@@ -71,6 +71,10 @@ def through_audit(tex: str) -> GenStub:
     )
 
 
+def fit_call(stub: GenStub) -> str:
+    return [kw for kind, kw in stub.calls if kind == "FitEdit"][-1]["user"]
+
+
 def files(cfg, repo, job_id) -> list[str]:
     stem = repo.get_job(job_id)["stem"]
     return sorted(p.name.replace(stem, "{stem}") for p in (cfg.apps_dir / stem).iterdir())
@@ -84,18 +88,24 @@ def test_underflow_adds_a_verified_entry_and_reaches_95(run_job, cfg, repo) -> N
     stub = through_audit(d.without_etl(d.FULL_TEX)).queue(
         "FitEdit", edit(d.FULL_TEX, ETL, True, "add_bullet")
     )
+    stub.queue("ScoreResult", d.score())
     job_id = run_job(stub)
     r = fit_report(repo, job_id)
     assert r["ok"] and r["iterations"] == 1 and r["changed"]
     assert r["draft"]["underflow"] and r["draft"]["fill"] < 0.95
     assert r["report"]["pages"] == 1 and not r["report"]["overflow"] and r["report"]["fill"] >= 0.95
-    assert "underflow" in stub.calls[-1][1]["user"] or "empty space" in stub.calls[-1][1]["user"]
+    assert "underflow" in fit_call(stub) or "empty space" in fit_call(stub)
+    job = repo.get_job_model(job_id)
+    assert (job.column, job.processingStatus, job.statusDetail) == ("to_apply", "ready", None)
     # only artifact files remain: no .aux/.log/.out/_draft.pdf
     assert files(cfg, repo, job_id) == [
         "{stem}_Resume.pdf",
         "{stem}_Resume.tex",
+        "{stem}_Resume_scorecard.md",
         "{stem}_application_kit.md",
     ]
+    pdf = (cfg.apps_dir / job.stem / f"{job.stem}_Resume.pdf").read_bytes()
+    assert pdf.startswith(b"%PDF")
 
 
 def test_overflow_removes_content(run_job, repo) -> None:
@@ -106,7 +116,7 @@ def test_overflow_removes_content(run_job, repo) -> None:
     job_id = run_job(stub)
     r = fit_report(repo, job_id)
     assert r["draft"]["overflow"] and r["ok"] and r["report"]["fill"] >= 0.95
-    assert "overflows" in stub.calls[-1][1]["user"]
+    assert "overflows" in fit_call(stub)
 
 
 def test_edit_adding_an_unverified_line_is_rejected_and_the_loop_gives_up(run_job, repo) -> None:
@@ -130,7 +140,7 @@ def test_compile_error_gets_a_syntax_only_fix(run_job, repo) -> None:
     job_id = run_job(stub)
     r = fit_report(repo, job_id)
     assert r["ok"] and r["iterations"] == 1 and not r["changed"]
-    assert "Undefined control sequence" in stub.calls[-1][1]["user"]
+    assert "Undefined control sequence" in fit_call(stub)
 
 
 def test_retry_after_compile_failure_reuses_every_paid_step(run_job, cfg, repo) -> None:
@@ -144,7 +154,7 @@ def test_retry_after_compile_failure_reuses_every_paid_step(run_job, cfg, repo) 
     )
     assert repo.job_runs(job_id)[-1].step == "fit"
     repo.retry(job_id, "generation_failed", "awaiting_generation", datetime.now(UTC).isoformat())
-    again = GenStub()  # nothing queued: any second call fails the test
+    again = GenStub().queue("ScoreResult", d.score())  # only the step that never ran
     run_job(again, job_id)
-    assert again.calls == []
+    assert [k for k, _ in again.calls] == ["ScoreResult"]
     assert fit_report(repo, job_id)["ok"]

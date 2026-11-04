@@ -588,6 +588,23 @@ class Repo:
             ).rowcount
         return bool(n)
 
+    def finalize_ready(self, job_id: int, resume_score: int, keyword_coverage: int, at: str) -> bool:
+        """Truthful and at or above the send threshold: Queue → To Apply, status ready (§10.5 finalize)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            n = conn.execute(
+                "UPDATE jobs SET column_key = 'to_apply', processing_status = 'ready', status_detail = NULL,"
+                " truthfulness = 'PASS', resume_score = ?, keyword_coverage = ?, updated_at = ?"
+                " WHERE id = ? AND column_key = 'queue' AND processing_status = 'generating'",
+                (resume_score, keyword_coverage, at, job_id),
+            ).rowcount
+            if n:
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                    " VALUES (?, 'queue', 'to_apply', ?, 'system', 'generated')",
+                    (job_id, at),
+                )
+        return bool(n)
+
     def add_artifact(self, job_id: int, kind: str, path: str, origin: str, sha256: str, at: str) -> int:
         """Record one artifact version; returns the version number (1, 2, …) for that kind."""
         with connect(self.db_path) as conn, transaction(conn):
