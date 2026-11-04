@@ -1,5 +1,4 @@
-// Job detail (FR-10): Overview, Screening, Kit, Resume (preview and scorecard), Contacts, History.
-// The resume editor and Regenerate arrive in Phase 4.
+// Job detail (FR-10): Overview, Screening, Kit, Resume (preview, download, editor, scorecard), Contacts, History.
 import { useCallback, useEffect, useState } from "react";
 import { apiBlob } from "../api";
 import { callService, errorText } from "../messages";
@@ -18,6 +17,7 @@ import type {
 } from "../types";
 import { actionLabel, actionsFor, fitBand, flagLabel, runAction, scoreText, STATUS_LABEL } from "./actions";
 import { Modal } from "./Dialogs";
+import { ResumeEditor } from "./ResumeEditor";
 
 const TABS = ["Overview", "Screening", "Kit", "Resume", "Contacts", "History"] as const;
 type Tab = (typeof TABS)[number];
@@ -58,7 +58,7 @@ export function Detail(props: { id: number; meta: Meta; onClose: () => void; onC
         {data && tab === "History" && <History data={data} meta={props.meta} />}
         {data && tab === "Contacts" && <Contacts data={data} onChanged={reload} />}
         {data && tab === "Kit" && <Kit data={data} />}
-        {data && tab === "Resume" && <Resume data={data} />}
+        {data && tab === "Resume" && <Resume data={data} onChanged={reload} />}
       </div>
     </Modal>
   );
@@ -640,14 +640,16 @@ function Kit({ data }: { data: JobDetail }) {
   return <pre className="artifact kit">{kit.value ?? "Loading…"}</pre>;
 }
 
-function Resume({ data }: { data: JobDetail }) {
+function Resume({ data, onChanged }: { data: JobDetail; onChanged: () => void }) {
   const j = data.job;
   const pdf = useArtifact(j.id, "pdf", latestVersion(data, "pdf"), "url");
   const card = useArtifact(j.id, "scorecard", latestVersion(data, "scorecard"), "text");
-  if (!has(data, "pdf") && !has(data, "scorecard"))
+  const tex = latestVersion(data, "tex");
+  if (!has(data, "pdf") && !has(data, "scorecard") && tex == null)
     return <p className="muted">No resume yet{j.processingStatus === "generating" ? ": generating…" : "."}</p>;
   return (
     <div className="resume">
+      {j.processingStatus === "ready" && j.statusDetail && <div className="notice error banner">{j.statusDetail}</div>}
       {(pdf.error || card.error) && <div className="notice error">{pdf.error ?? card.error}</div>}
       {pdf.value && (
         <div className="row">
@@ -658,6 +660,9 @@ function Resume({ data }: { data: JobDetail }) {
         </div>
       )}
       {pdf.value && <iframe className="pdf" title="Resume PDF" src={pdf.value} />}
+      {tex != null && !["generating", "awaiting_generation"].includes(j.processingStatus) && (
+        <ResumeEditor key={`${j.id}`} jobId={j.id} version={tex} onSaved={onChanged} />
+      )}
       {card.value && <pre className="artifact scorecard">{card.value}</pre>}
     </div>
   );

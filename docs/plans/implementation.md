@@ -2333,7 +2333,7 @@ All JSON. Every route except `/health` requires `Authorization: Bearer <token>`.
 | `POST /jobs/{id}/retry` | | `{ job }` | From `screening_failed` / `generation_failed` / `spend_cap_reached` / `needs_attention` |
 | `POST /jobs/{id}/rescreen` | | `{ job }` | Removed → Queue, `awaiting_screening` (FR-18) |
 | `GET /jobs/{id}/artifacts/{kind}` | `?version=` | file (`FileResponse`) | `kind`: kit, tex, pdf, scorecard. Without `?version=`: the current (highest) version, sent with `Cache-Control: no-store` so the board never previews or downloads a cached older copy |
-| `PUT /jobs/{id}/resume` | `{ tex, baseVersion, confirmPreamble? }` | `{ version, compile, scorecard, warnings }` | FR-12/14. 409 if `baseVersion` is stale |
+| `PUT /jobs/{id}/resume` | `{ tex, baseVersion, confirmPreamble? }` | `{ version, compile, scorecard, warnings, failures }` | FR-12/14. 409 if `baseVersion` is stale, or `{ needsConfirm: "preamble", warnings }` when the preamble differs and `confirmPreamble` is not set; 422 when it does not compile (nothing saved) |
 | `POST /jobs/{id}/regenerate` | `{ scope: "all" \| "section", section?, confirmOverwrite }` | `{ job }` | FR-15. 409 `{ needsConfirm: true }` when current tex is a manual edit and not confirmed |
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | | | FR-7 |
 | `POST /jobs/{id}/contacts` | `{ contactId }` or a new contact | `{ contacts }` | FR-8; recomputes likelihood (§9.5) |
@@ -3527,6 +3527,13 @@ The model never changes fonts, margins or the preamble to fit (caught by §11.2)
 6. Re-score (model) + format row (code). Save scorecard v(n+1).
 7. If the new score < threshold or truthfulness FAIL: the card stays in To Apply with a red banner, e.g. "Edited resume: 82/100 — below 85" or "Truthfulness FAIL — <claim>". The user is in control; the card is not demoted.
 
+Implementation notes (Phase 4, `worker/resume_edit.py`, `api/resume.py`):
+- Steps 4–6 run in a staging folder (`{stem}/.edit/`) before step 3 moves anything, so a failure leaves the current version untouched and the user's text stays in the editor. A tex that does not compile is a `422` ("LaTeX did not compile: <first error>") with nothing saved and no model call; a failed model call is a `502`, missing pdflatex or the spend cap a `503`.
+- Step 3 moves the three resume files (tex, PDF, scorecard) into `.versions/` (`{stem}_Resume.v1.tex`, `….v1.pdf`, `….v1_scorecard.md`); the artifact row's path follows the file. The kit is not touched by an edit, so it stays current.
+- Step 5 matches each line verbatim (`verify_quote`), then as a contiguous run of one ground-truth line's words (short entry headings such as a project name are under `verify_quote`'s 12-character minimum), then by the ≥ 0.85 `difflib` fallback; a fuzzy match must also keep every number (architecture §11 rule 4). The model audit always runs; its failures are added to the list.
+- Step 7's banner is `jobs.status_detail` on a card whose status stays `ready`; a passing edit clears it. A Queue card in `needs_attention` whose edit is truthful and at or above the threshold moves to To Apply (stage event reason `manual_edit`). Generation records the tex it keeps on a Truthfulness FAIL or a failed page fit, so that resume can be edited (§20 "edit the resume").
+- One edit per job at a time (a second concurrent one is a 409), and none while the job is generating.
+
 ### 11.6 Verifying the toolchain (before Phase 3)
 
 ```bash
@@ -4194,8 +4201,10 @@ curl -s -X PUT http://127.0.0.1:4317/jobs/12/resume -H "Authorization: Bearer $T
 ```json
 { "version": 2,
   "compile": { "ok": true, "pages": 1, "fill": 0.958, "overflow": false, "bottomWhitespaceIn": 0.43 },
-  "scorecard": { "total": 88, "truthfulness": "PASS", "rows": { "ats": 26, "evidence": 18, "impact": 14, "relevance": 13, "verbs": 7, "format": 10 } },
-  "warnings": ["verb 'Built' used twice"] }
+  "scorecard": { "version": 2, "total": 88, "threshold": 85, "truthfulness": "PASS", "banner": null,
+                 "rows": { "ats": 26, "evidence": 18, "impact": 14, "relevance": 13, "verbs": 7, "format": 10 } },
+  "warnings": ["entry with 6 bullets (allowed 2–5)"],
+  "failures": [] }
 ```
 
 `409` when another edit landed first: `{"detail": "resume changed since version 1; reload"}`.

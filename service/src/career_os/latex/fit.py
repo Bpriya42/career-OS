@@ -71,7 +71,8 @@ def describe(r: FillReport | None) -> str:
 Compiler = Callable[[Path, str], CompileResult]  # (tex path, job name) → result
 
 
-def _compile(path: Path, latex_bin: str | None, job_name: str, compiler: Compiler | None) -> CompileResult:
+def run_compile(path: Path, latex_bin: str | None, job_name: str, compiler: Compiler | None) -> CompileResult:
+    """One pdflatex run (or the injected fake). Missing or timed-out pdflatex → LatexUnavailable."""
     if compiler is not None:  # tests without pdflatex inject a fake that writes a log and a PDF
         return compiler(path, job_name)
     if not latex_bin:
@@ -113,7 +114,7 @@ def fit_loop(
     try:
         for i in range(rules.maxFitIterations + 1):
             tex_path.write_text(tex, encoding="utf-8", newline="\n")
-            res = _compile(tex_path, latex_bin, draft_name, compiler)
+            res = run_compile(tex_path, latex_bin, draft_name, compiler)
             report = parse_page_metrics(res.log, res.pages, rules.underflowInches)
             if i == 0:
                 draft = report
@@ -124,7 +125,7 @@ def fit_loop(
                 and not report.overflow
                 and report.fill >= rules.minFill
             ):
-                final = _compile(tex_path, latex_bin, f"{stem}_Resume", compiler)
+                final = run_compile(tex_path, latex_bin, f"{stem}_Resume", compiler)
                 report = parse_page_metrics(final.log, final.pages, rules.underflowInches) or report
                 if not final.ok:
                     return FitResult(False, tex, claims, report, draft, i, changed, "final compile failed")

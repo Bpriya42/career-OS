@@ -20,7 +20,8 @@ def _job_with_pdfs(cfg, repo, *bodies: bytes) -> int:
         path.write_bytes(body)
         rel = path.relative_to(cfg.data_dir).as_posix()
         origin = "generated" if n == 1 else "manual_edit"
-        repo.add_artifact(job_id, "pdf", rel, origin, hashlib.sha256(body).hexdigest(), "2026-11-04T10:00:00Z")
+        sha = hashlib.sha256(body).hexdigest()
+        repo.add_artifact(job_id, "pdf", rel, origin, sha, "2026-11-04T10:00:00Z")
     return job_id
 
 

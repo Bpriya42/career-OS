@@ -682,6 +682,53 @@ class Repo:
             )
         return version
 
+    def current_artifacts(self, job_id: int) -> dict[str, dict[str, Any]]:
+        """The current (highest) version of each artifact kind: version, path (relative to data/), origin."""
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT kind, version, path, origin FROM artifacts a WHERE job_id = ? AND version ="
+                " (SELECT MAX(version) FROM artifacts b WHERE b.job_id = a.job_id AND b.kind = a.kind)",
+                (job_id,),
+            ).fetchall()
+        return {r["kind"]: dict(r) for r in rows}
+
+    def set_artifact_path(self, job_id: int, kind: str, version: int, path: str) -> None:
+        """A version moved into .versions/ (plan §8): its row follows the file."""
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE artifacts SET path = ? WHERE job_id = ? AND kind = ? AND version = ?",
+                (path, job_id, kind, version),
+            )
+
+    # ---------- manual edit (§11.5) and regenerate (FR-15) ----------
+
+    def save_edit_result(
+        self, job_id: int, *, resume_score: int, truthfulness: str, banner: str | None, promote: bool, at: str
+    ) -> None:
+        """Store the re-check of a manual edit. The card is never demoted (FR-14): a card in To Apply stays
+        there with the banner. `promote` moves a Queue card that needed attention to To Apply, because the
+        edited resume is now truthful and at or above the threshold."""
+        with connect(self.db_path) as conn, transaction(conn):
+            if promote:
+                n = conn.execute(
+                    "UPDATE jobs SET column_key = 'to_apply', processing_status = 'ready',"
+                    " status_detail = NULL, truthfulness = ?, resume_score = ?, updated_at = ?"
+                    " WHERE id = ? AND column_key = 'queue' AND processing_status = 'needs_attention'",
+                    (truthfulness, resume_score, at, job_id),
+                ).rowcount
+                if n:
+                    conn.execute(
+                        "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                        " VALUES (?, 'queue', 'to_apply', ?, 'user', 'manual_edit')",
+                        (job_id, at),
+                    )
+                    return
+            conn.execute(
+                "UPDATE jobs SET truthfulness = ?, resume_score = ?, status_detail = ?, updated_at = ?"
+                " WHERE id = ?",
+                (truthfulness, resume_score, banner, at, job_id),
+            )
+
     # ---------- spend (§10.1a) ----------
 
     def insert_llm_call(

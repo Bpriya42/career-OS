@@ -68,3 +68,9 @@
 a.button { display: inline-block; text-decoration: none; border-radius: 6px; padding: 6px 12px;
   border: 1px solid var(--accent); }
 a.button.primary { background: var(--accent); color: var(--accent-text); }
+.status-detail.banner { color: var(--error); background: var(--error-bg); border-radius: 4px; padding: 2px 6px; }
+.notice.banner { font-weight: 600; }
+.editor { margin: 12px 0; }
+.editor h3 { font-size: 13px; margin: 8px 0; }
+.tex-editor { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+  line-height: 1.4; white-space: pre; tab-size: 2; }

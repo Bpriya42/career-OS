@@ -461,7 +461,8 @@ def truthful_draft(g: Gen, draft: Draft, audit: str, fix: str, reaudit: str) -> 
     failures = audit_step(g, draft, reaudit)
     if not failures:
         return draft
-    write_tex(g, draft)  # kept for the user to read and edit
+    write_tex(g, draft)
+    _record_artifact(g, "tex", f"{g.stem}_Resume.tex")  # kept for the user to read and edit (§20)
     g.repo.finish_generation(
         g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
     )
@@ -523,6 +524,7 @@ def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted |
     fitted = Draft(result.tex, result.claims)
     if not result.ok:
         if finish:
+            _record_artifact(g, "tex", write_tex(g, fitted).name)  # the user can edit it (§20)
             g.repo.finish_generation(g.job.id, "needs_attention", result.detail)
         return None
     if result.changed:  # content changed during fitting: the code part of Stage 0 again (§11.4)
@@ -555,13 +557,17 @@ def score_step(g: Gen, kit: KitOutcome, fitted: Fitted, name: str) -> dict:
         )
         return res.model_dump(mode="json")
 
-    raw = g.ctx.step(name, go)
+    report = fitted.fit.report
+    assert report is not None
+    return clamp_scores(g.ctx.step(name, go), format_points(report))
+
+
+def clamp_scores(raw: dict, format_row: int, truthfulness: str = "PASS", detail: str = "") -> dict:
+    """Model-judged rows clamped to their bands, plus the format row and truthfulness from code (§10.6)."""
     s = {k: max(0, min(mx, int(raw[k]))) for k, mx in CRITERIA.items()}
     s |= {k: raw[k] for k in ("keywordMatchPct", "uncovered", "softSurfaced", "softUnsourced")}
     s |= {"weakest": raw["weakest"], "weakestNote": raw["weakestNote"]}
-    report = fitted.fit.report
-    assert report is not None
-    s |= {"format": format_points(report), "truthfulness": "PASS", "truthfulnessDetail": ""}
+    s |= {"format": format_row, "truthfulness": truthfulness, "truthfulnessDetail": detail}
     s["total"] = scorecard_total(s)
     return s
 
