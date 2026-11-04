@@ -1,6 +1,7 @@
 """Artifacts (plan §9.4): the current (or a given) version of a job's kit, tex, pdf or scorecard, read-only.
 
-Resume edits (PUT /jobs/{id}/resume) and regeneration are Phase 4.
+Without `?version=` the response is always the current version (the highest one); `Cache-Control: no-store`
+keeps the board from showing or downloading an older copy after an edit or a regeneration (FR-13).
 """
 
 from typing import Literal
@@ -37,4 +38,6 @@ def get_artifact(
     path = (cfg.data_dir / rows[-1]["path"]).resolve()
     if cfg.data_dir.resolve() not in path.parents or not path.is_file():
         raise HTTPException(404, f"{kind} file is missing")
-    return FileResponse(path, media_type=MEDIA[kind], filename=path.name)
+    return FileResponse(
+        path, media_type=MEDIA[kind], filename=path.name, headers={"Cache-Control": "no-store"}
+    )

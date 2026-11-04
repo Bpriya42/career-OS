@@ -2332,7 +2332,7 @@ All JSON. Every route except `/health` requires `Authorization: Bearer <token>`.
 | `POST /jobs/{id}/remove` | `{ reason? }` | `{ job }` | Borderline → Removed (`manual_borderline`); else `manual` |
 | `POST /jobs/{id}/retry` | | `{ job }` | From `screening_failed` / `generation_failed` / `spend_cap_reached` / `needs_attention` |
 | `POST /jobs/{id}/rescreen` | | `{ job }` | Removed → Queue, `awaiting_screening` (FR-18) |
-| `GET /jobs/{id}/artifacts/{kind}` | `?version=` | file (`FileResponse`) | `kind`: kit, tex, pdf, scorecard |
+| `GET /jobs/{id}/artifacts/{kind}` | `?version=` | file (`FileResponse`) | `kind`: kit, tex, pdf, scorecard. Without `?version=`: the current (highest) version, sent with `Cache-Control: no-store` so the board never previews or downloads a cached older copy |
 | `PUT /jobs/{id}/resume` | `{ tex, baseVersion, confirmPreamble? }` | `{ version, compile, scorecard, warnings }` | FR-12/14. 409 if `baseVersion` is stale |
 | `POST /jobs/{id}/regenerate` | `{ scope: "all" \| "section", section?, confirmOverwrite }` | `{ job }` | FR-15. 409 `{ needsConfirm: true }` when current tex is a manual edit and not confirmed |
 | `GET/POST /contacts`, `PATCH/DELETE /contacts/{id}` | | | FR-7 |

@@ -180,5 +180,16 @@ describe("generation detail tabs", () => {
     expect(host.querySelector(".artifact.scorecard")?.textContent).toContain("RESUME SCORECARD");
     const auth = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/artifacts/pdf"))![1] as RequestInit;
     expect((auth.headers as Record<string, string>).authorization).toBe("Bearer t");
+    expect(auth.cache).toBe("no-store");
+  });
+
+  it("Download PDF saves the current version as {stem}_Resume.pdf", async () => {
+    await act(async () => root.render(<App />));
+    await settle();
+    await openTab("Resume");
+    const link = host.querySelector("a.button") as HTMLAnchorElement;
+    expect(link.textContent).toBe("Download PDF");
+    expect(link.getAttribute("href")).toBe("blob:pdf");
+    expect(link.getAttribute("download")).toBe(`${job.stem}_Resume.pdf`);
   });
 });
