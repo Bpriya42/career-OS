@@ -130,7 +130,8 @@ def test_keyword_count_out_of_range_is_retried_once(gen, cfg, repo) -> None:
     stub = GenStub().queue("research", RESEARCH).queue("KitResult", d.kit(n_missing=0), d.kit(n_missing=0))
     job_id = kit_job(gen, stub)
     assert stub.count("KitResult") == 2
-    assert "previous keyword map had 14" in stub.calls[-1][1]["user"]
+    kit_calls = [kw for kind, kw in stub.calls if kind == "KitResult"]
+    assert "previous keyword map had 14" in kit_calls[1]["user"]
     md = next(folder(cfg, repo, job_id).glob("*_application_kit.md")).read_text(encoding="utf-8")
     assert "Keyword map has 14 must-have keywords (asked for 15–25)." in md
 
@@ -160,3 +161,91 @@ def test_kit_research_is_reused_after_a_failure(gen, repo) -> None:
     run(stub, job_id)
     assert stub.count("research") == 0 and stub.count("KitResult") == 1
     assert outputs(repo, job_id)["research"]["text"] == RESEARCH
+
+
+# ---------- 3.3 resume, Stage 0, truth fix ----------
+
+
+def through_kit(**kit_kw) -> GenStub:
+    return GenStub().queue("research", RESEARCH).queue("KitResult", d.kit(**kit_kw))
+
+
+def test_golden_09_changed_number_fails_truthfulness_and_never_reaches_to_apply(gen, cfg, repo) -> None:
+    bad, claims = d.inflated()
+    stub = through_kit().queue("ResumeResult", d.resume(bad, claims)).queue("ResumeFix", d.fix(bad, claims))
+    job_id = kit_job(gen, stub)
+    job = repo.get_job_model(job_id)
+    assert (job.column, job.processingStatus, job.truthfulness) == ("queue", "needs_attention", "FAIL")
+    assert job.statusDetail == (
+        "Truthfulness FAIL — Built a retrieval-augmented support assistant in Python and FastAPI"
+        " that answered 1,500 tickets per week. (number changed: 1,500)"
+    )
+    assert stub.count("AuditResult") == 0  # a code FAIL is already a FAIL: no model audit was paid for
+    assert stub.count("ResumeFix") == 1  # exactly one truth fix
+    assert (folder(cfg, repo, job_id) / f"{job.stem}_Resume.tex").read_text(encoding="utf-8") == bad
+    out = outputs(repo, job_id)
+    assert out["audit"]["failures"] == out["reaudit"]["failures"]
+
+
+def test_one_truth_fix_then_model_audit_passes(gen, repo) -> None:
+    bad, claims = d.inflated()
+    stub = (
+        through_kit()
+        .queue("ResumeResult", d.resume(bad, claims))
+        .queue("ResumeFix", d.fix())
+        .queue("AuditResult", d.AUDIT_PASS)
+    )
+    job_id = kit_job(gen, stub)
+    assert "1,500 tickets" in stub.calls[3][1]["user"]  # the fix call names the failure
+    assert outputs(repo, job_id)["reaudit"] == {"failures": [], "model": "PASS"}
+    assert repo.get_job_model(job_id).truthfulness is None  # not failed; scored later
+
+
+def test_model_audit_failure_is_fixed_once(gen, repo) -> None:
+    fail = d.AuditResult(
+        failures=[{"resumeText": "Python, TypeScript", "reason": "skill not in ground truth"}], verdict="FAIL"
+    )
+    stub = (
+        through_kit()
+        .queue("ResumeResult", d.resume())
+        .queue("AuditResult", fail, d.AUDIT_PASS)
+        .queue("ResumeFix", d.fix())
+    )
+    job_id = kit_job(gen, stub)
+    assert outputs(repo, job_id)["audit"]["failures"] == ["Python, TypeScript (skill not in ground truth)"]
+    assert stub.count("AuditResult") == 2 and repo.get_job_model(job_id).processingStatus == "generating"
+
+
+def test_fix_that_would_invent_facts_returns_unchanged_and_fails(gen, repo) -> None:
+    fail = d.AuditResult(failures=[], verdict="FAIL")
+    stub = (
+        through_kit()
+        .queue("ResumeResult", d.resume())
+        .queue("AuditResult", fail, fail)
+        .queue("ResumeFix", d.fix(unchanged=True))
+    )
+    job_id = kit_job(gen, stub)
+    job = repo.get_job_model(job_id)
+    assert job.statusDetail == "Truthfulness FAIL — model audit returned FAIL with no detail"
+
+
+def test_line_without_claim_and_em_dash_fail_in_code(gen, repo) -> None:
+    tex = d.FULL_TEX.replace(
+        "lowering monthly compute spend by 22", "lowering --- monthly compute spend by 22"
+    )
+    claims = [c for c in d.claims_for(d.FULL_TEX) if "Reviewed 60" not in c["resumeText"]]
+    stub = through_kit().queue("ResumeResult", d.resume(tex, claims)).queue("ResumeFix", d.fix(tex, claims))
+    job_id = kit_job(gen, stub)
+    fails = outputs(repo, job_id)["audit"]["failures"]
+    assert fails[0] == "LaTeX: em-dash (---) in prose"
+    assert any("Reviewed 60 pull requests" in f and "no claim" in f for f in fails)
+
+
+def test_model_cannot_change_the_preamble(gen, repo) -> None:
+    tex = d.FULL_TEX.replace("[11pt,letterpaper]", "[8pt,letterpaper]").replace(
+        "margin=0.5in", "margin=0.1in"
+    )
+    stub = through_kit().queue("ResumeResult", d.resume(tex)).queue("AuditResult", d.AUDIT_PASS)
+    job_id = kit_job(gen, stub)
+    assert outputs(repo, job_id)["audit"] == {"failures": [], "model": "PASS"}
+    assert "8pt" not in stub.calls[-1][1]["user"]  # the audit read the restored tex

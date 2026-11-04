@@ -28,18 +28,26 @@ from career_os.domain.lanes import classify_lane
 from career_os.domain.likelihood import ACCESS_LABEL, access_from_contacts
 from career_os.domain.preferences import PreferenceSummary
 from career_os.domain.slug import stem_for
+from career_os.domain.truth import ClaimIn, code_stage0
+from career_os.latex.checks import item_texts, restore_preamble, static_checks
 from career_os.llm.client import Llm
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import (
+    AuditResult,
     ExperienceReading,
     KitGates,
     KitResult,
     LocationReading,
+    ResumeFix,
+    ResumeResult,
     WorkAuthReading,
 )
 from career_os.profile import Profile, load_profile
+from career_os.prompts.audit import audit_prompt
+from career_os.prompts.fix import truth_fix_prompt
 from career_os.prompts.kit import kit_prompt
 from career_os.prompts.research import research_prompt
+from career_os.prompts.resume import resume_prompt
 from career_os.render.kit import KitView, render_kit
 from career_os.worker.screen import model_gates, score_evidence
 from career_os.worker.steps import RunContext, run_guarded
@@ -87,6 +95,10 @@ def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> Non
         kit = kit_step(g, research)
         if kit.stop:
             return  # A.2 stop condition: no resume for a role that fails a hard gate
+        draft = resume_step(g, kit)
+        draft = truthful_draft(g, draft, "audit", "truth_fix", "reaudit")
+        if draft is None:
+            return  # needs_attention: Truthfulness FAIL after the one fix
 
     run_guarded(ctx, body)
 
@@ -311,3 +323,136 @@ def _record_artifact(g: Gen, kind: str, name: str) -> None:
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     rel = path.relative_to(g.cfg.data_dir).as_posix()
     g.repo.add_artifact(g.job.id, kind, rel, "generated", sha, datetime.now(UTC).isoformat())
+
+
+# ---------- 3. resume ----------
+
+
+@dataclass(frozen=True)
+class Draft:
+    tex: str
+    claims: list[dict]  # Claim.model_dump(): resumeText, sourceQuote, sourceFile
+
+
+def kit_for_resume(kit: KitOutcome) -> dict:
+    """The checked kit the resume is tailored to: only verified coverage and accepted swaps."""
+    return {
+        "keywords": [
+            {
+                "keyword": k.keyword,
+                "orGroup": k.group,
+                "tier": k.tier,
+                "covered": k.covered,
+                "proof": k.proving_quote,
+            }
+            for k in kit.keywords
+        ],
+        "mustHaveCoveragePct": kit.coverage,
+        "phrasingSwaps": [
+            {"keyword": s.keyword, "before": s.before, "after": s.after} for s in kit.swaps if s.ok
+        ],
+        "cannotCover": kit.raw.cannotCover,
+        "softAsks": [
+            {"ask": s.ask, "label": s.label, "proof": s.proving_quote, "resumeWording": s.resume_surface}
+            for s in kit.soft_asks
+        ],
+        "proofLinks": [{"claim": p.claim, "url": p.url} for p in kit.view.proof_links],
+        "evidence": [
+            {"requirement": r.requirement, "importance": r.importance, "label": r.label}
+            for r in kit.assessment.scored + kit.assessment.preferred
+        ],
+    }
+
+
+def resume_step(g: Gen, kit: KitOutcome) -> Draft:
+    """A.5 Pass A / B / C / Assemble. The pass tables stay in the run outputs only (never saved as files)."""
+
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="resume",
+            system_text=g.system_text,
+            user=resume_prompt(g.job, g.lane_text, g.profile.settings, kit_for_resume(kit)),
+            schema=ResumeResult,
+            max_tokens=32000,
+        )
+        return res.model_dump(mode="json")
+
+    res = ResumeResult.model_validate(g.ctx.step("resume", go))
+    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+
+
+# ---------- 4. Stage 0: code checks, model audit, one fix ----------
+
+
+def stage0_failures(g: Gen, draft: Draft) -> list[str]:
+    """Static LaTeX checks plus the code part of Stage 0 (quotes, numbers, a claim for every line)."""
+    pf = g.rules.scoring.pageFit
+    static = static_checks(draft.tex, g.profile.template.text, pf.minBulletsPerEntry, pf.maxBulletsPerEntry)
+    claims = [ClaimIn(c["resumeText"], c["sourceQuote"], c.get("sourceFile")) for c in draft.claims]
+    return [f"LaTeX: {p}" for p in static] + code_stage0(claims, item_texts(draft.tex), g.fact_files)
+
+
+def audit_step(g: Gen, draft: Draft, name: str) -> list[str]:
+    """Code first; the model audit runs only when code passes (a code FAIL is already a FAIL)."""
+
+    def go() -> dict:
+        code = stage0_failures(g, draft)
+        if code:
+            return {"failures": code, "model": None}
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="audit",
+            system_text=g.system_text,
+            user=audit_prompt(draft.tex),
+            schema=AuditResult,
+        )
+        fails = [f"{f.resumeText} ({f.reason})" for f in res.failures]
+        if res.verdict == "FAIL" and not fails:
+            fails = ["model audit returned FAIL with no detail"]  # fail closed
+        return {"failures": fails, "model": res.verdict}
+
+    return g.ctx.step(name, go)["failures"]
+
+
+def fix_step(g: Gen, draft: Draft, name: str, user: str, purpose: str) -> Draft:
+    def go() -> dict:
+        res = g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose=purpose,
+            system_text=g.system_text,
+            user=user,
+            schema=ResumeFix,
+            max_tokens=32000,
+        )
+        return res.model_dump(mode="json")
+
+    res = ResumeFix.model_validate(g.ctx.step(name, go))
+    if res.unchanged:
+        return draft
+    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+
+
+def truthful_draft(g: Gen, draft: Draft, audit: str, fix: str, reaudit: str) -> Draft | None:
+    """Stage 0, then at most one truth fix and a re-audit. A second FAIL → needs_attention (fail closed)."""
+    failures = audit_step(g, draft, audit)
+    if not failures:
+        return draft
+    draft = fix_step(g, draft, fix, truth_fix_prompt(draft.tex, draft.claims, failures), "truth_fix")
+    failures = audit_step(g, draft, reaudit)
+    if not failures:
+        return draft
+    write_tex(g, draft)  # kept for the user to read and edit
+    g.repo.finish_generation(
+        g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
+    )
+    return None
+
+
+def write_tex(g: Gen, draft: Draft) -> Path:
+    path = g.folder / f"{g.stem}_Resume.tex"
+    path.write_text(draft.tex, encoding="utf-8", newline="\n")
+    return path

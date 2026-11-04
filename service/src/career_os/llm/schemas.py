@@ -182,3 +182,62 @@ class KitResult(BaseModel):
     proofLinks: list[ProofLink]
     outreachHook: str
     pitch60s: str
+
+
+class PassAItem(BaseModel):
+    original: str
+    rewritten: str
+    keywordsInjected: list[str]
+    sourceFile: str
+
+
+class PassBItem(BaseModel):
+    candidate: str
+    adds: str
+    earnsSpace: bool
+    sourceFile: str
+
+
+class PassC(BaseModel):
+    quantDensity: str
+    outcomeChaining: str
+    themeLeads: str
+    adjustments: list[str]
+
+
+class Claim(BaseModel):
+    resumeText: str = Field(description="The bullet or line as it appears in the resume, as plain text")
+    sourceQuote: str = Field(description="Verbatim text from a ground-truth <file> it is based on")
+    sourceFile: str
+
+
+class ResumeResult(BaseModel):
+    passA: list[PassAItem]
+    passB: list[PassBItem]
+    passC: PassC
+    sectionOrder: list[Literal["EDUCATION", "EXPERIENCE", "PROJECTS", "PUBLICATION", "SKILLS"]]
+    tex: str = Field(description="Complete .tex document. Preamble copied byte-for-byte from the template.")
+    claims: list[Claim]
+
+
+class AuditFailure(BaseModel):
+    resumeText: str = Field(description="The exact resume text that fails")
+    reason: str
+
+
+class AuditResult(BaseModel):
+    """Stage 0 checks code cannot make: scope, dates, publication, GPA, skills, removed bullets."""
+
+    failures: list[AuditFailure]
+    verdict: Literal["PASS", "FAIL"]
+
+
+class ResumeFix(BaseModel):
+    """A fix pass: the whole tex plus the full, updated claims list."""
+
+    tex: str
+    claims: list[Claim]
+    unchanged: bool = Field(
+        description="True if fixing would require inventing facts, so nothing was changed"
+    )
+    note: str

@@ -1,6 +1,9 @@
 """Synthetic model outputs for generation tests. Quotes come from tests/fixtures/profile ("Alex Example")."""
 
-from career_os.llm.schemas import KitResult
+from pathlib import Path
+
+from career_os.latex.checks import item_texts
+from career_os.llm.schemas import AuditResult, Claim, KitResult, ResumeFix, ResumeResult
 
 MASTER = "ground_truth/Master_Resume.md"
 LANE = "ground_truth/role_variants/Role_2_AIML_Engineer.md"
@@ -220,3 +223,62 @@ def kit(
             "pitch60s": "I build and ship LLM tools in Python.",
         }
     )
+
+
+# ---------- resume ----------
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FULL_TEX = (FIXTURES / "resume" / "Alex_Example_Resume.tex").read_text(encoding="utf-8")
+ETL_ENTRY_START = r"\entry{\href{https://github.com/alex-example/etl-toy}"
+END_ITEMIZE = r"\end{itemize}"
+
+
+def claims_for(tex: str) -> list[dict]:
+    r"""One claim per \item (the fixture resume copies master lines verbatim), plus the skills line."""
+    out = [{"resumeText": t, "sourceQuote": t, "sourceFile": MASTER} for t in item_texts(tex)]
+    out.append({"resumeText": SKILLS, "sourceQuote": SKILLS, "sourceFile": MASTER})
+    return out
+
+
+def without_etl(tex: str) -> str:
+    """The full resume minus the ETL Toy entry (3 bullets): about 0.85 in of empty page (underflow)."""
+    start = tex.index(ETL_ENTRY_START)
+    end = tex.index(END_ITEMIZE, start) + len(END_ITEMIZE)
+    return tex[:start] + tex[end:]
+
+
+def resume(tex: str = FULL_TEX, claims: list[dict] | None = None) -> ResumeResult:
+    return ResumeResult.model_validate(
+        {
+            "passA": [{"original": RAG, "rewritten": RAG, "keywordsInjected": [], "sourceFile": LANE}],
+            "passB": [
+                {"candidate": "Agent Sandbox", "adds": "LangGraph", "earnsSpace": True, "sourceFile": MASTER}
+            ],
+            "passC": {"quantDensity": "ok", "outcomeChaining": "ok", "themeLeads": "ok", "adjustments": []},
+            "sectionOrder": ["EDUCATION", "EXPERIENCE", "PROJECTS", "SKILLS"],
+            "tex": tex,
+            "claims": claims if claims is not None else claims_for(tex),
+        }
+    )
+
+
+def fix(tex: str = FULL_TEX, claims: list[dict] | None = None, unchanged: bool = False) -> ResumeFix:
+    return ResumeFix(
+        tex=tex,
+        claims=[Claim.model_validate(c) for c in (claims if claims is not None else claims_for(tex))],
+        unchanged=unchanged,
+        note="",
+    )
+
+
+AUDIT_PASS = AuditResult(failures=[], verdict="PASS")
+
+
+def inflated(tex: str = FULL_TEX) -> tuple[str, list[dict]]:
+    """Golden 9: the resume says 1,500 tickets; the source line says 1,200."""
+    bad = tex.replace("answered 1,200 tickets", "answered 1,500 tickets")
+    claims = claims_for(bad)
+    for c in claims:
+        if "1,500" in c["resumeText"]:
+            c["sourceQuote"] = RAG
+    return bad, claims

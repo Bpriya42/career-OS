@@ -572,6 +572,22 @@ class Repo:
                     (job_id, at, reason, detail),
                 )
 
+    _OUTCOME_COLS = frozenset({"truthfulness", "resume_score", "keyword_coverage"})
+
+    def finish_generation(self, job_id: int, status: str, detail: str | None, **cols: Any) -> bool:
+        """End of a generation attempt that did not reach To Apply (needs_attention). Written only while the
+        job is still generating in Queue, so a card the user moved meanwhile is left alone."""
+        assert set(cols) <= self._OUTCOME_COLS
+        sets = {"processing_status": status, "status_detail": detail, **cols}
+        sets["updated_at"] = datetime.now(UTC).isoformat()
+        with connect(self.db_path) as conn:
+            n = conn.execute(
+                f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in sets)}"
+                " WHERE id = ? AND processing_status = 'generating' AND column_key = 'queue'",
+                (*sets.values(), job_id),
+            ).rowcount
+        return bool(n)
+
     def add_artifact(self, job_id: int, kind: str, path: str, origin: str, sha256: str, at: str) -> int:
         """Record one artifact version; returns the version number (1, 2, …) for that kind."""
         with connect(self.db_path) as conn, transaction(conn):

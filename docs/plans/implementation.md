@@ -3338,6 +3338,12 @@ def numbers_preserved(resume_text: str, source_quote: str) -> list[str]:
     return [n for n in (x.replace(" ", "") for x in _NUM.findall(resume_text)) if n not in src]
 ```
 
+**Phase 3 implementation notes (3.3):**
+- The code part of Stage 0 lives in `domain/truth.py` (`code_stage0`): each claim's `sourceQuote` must verify, each claim's numbers must be preserved, and **every `\item` on the page must have a claim** (its plain text from `latex/checks.item_texts` equals a claim's `resumeText` after `normalise`), so an unclaimed line cannot slip through. Static LaTeX problems are reported as `LaTeX: <problem>` failures in the same list.
+- Code restores the template preamble (`latex/checks.restore_preamble`) on every tex the model returns (resume, truth fix, auto-fix, fit edit) before checking, so fonts, margins and macros cannot drift; the static preamble check stays as a guard.
+- The model audit runs only when the code checks pass (a code FAIL is already a FAIL; no audit is paid for). `verdict: FAIL` with no listed failure still fails (fail closed).
+- Steps: `resume` → `audit` → (on FAIL) `truth_fix` (`ResumeFix {tex, claims, unchanged, note}`, the full claims list returned again) → `reaudit`. A second FAIL writes the tex for the user, sets `truthfulness = FAIL` and `needs_attention` · "Truthfulness FAIL — <first failure>".
+
 Phase 2 change: the original `_NUM` (`~?\d[\d,.]*\s*%?`) swallowed trailing sentence punctuation, so "in 2024," read as `2024,` and failed against a source line with "2024 ". Numbers now must end in a digit.
 
 `files` contains only the fact sources loaded in this run (Master + matched lane files). Effects:
