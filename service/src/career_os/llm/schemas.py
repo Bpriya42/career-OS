@@ -241,3 +241,29 @@ class ResumeFix(BaseModel):
         description="True if fixing would require inventing facts, so nothing was changed"
     )
     note: str
+
+
+FitAction = Literal[
+    "syntax",
+    "drop_optional_entry",
+    "remove_bullet",
+    "tighten_bullet",
+    "add_optional_entry",
+    "add_bullet",
+    "lengthen_bullet",
+    "expand_skills",
+    "add_certifications",
+]
+
+
+class FitChange(BaseModel):
+    text: str = Field(description="The resume line as plain text (no LaTeX)")
+    sourceQuote: str = Field(description="Verbatim ground-truth line it comes from")
+    sourceFile: str
+    added: bool = Field(description="True for a line put on the page, false for a line taken off")
+
+
+class FitEdit(BaseModel):
+    action: FitAction
+    tex: str = Field(description="The whole .tex after the edit; preamble unchanged")
+    changes: list[FitChange]

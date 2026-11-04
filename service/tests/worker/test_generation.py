@@ -213,7 +213,12 @@ def test_model_audit_failure_is_fixed_once(gen, repo) -> None:
     )
     job_id = kit_job(gen, stub)
     assert outputs(repo, job_id)["audit"]["failures"] == ["Python, TypeScript (skill not in ground truth)"]
-    assert stub.count("AuditResult") == 2 and repo.get_job_model(job_id).processingStatus == "generating"
+    assert stub.count("AuditResult") == 2
+    job = repo.get_job_model(job_id)  # no pdflatex configured in this test: the compile step fails visibly
+    assert (job.processingStatus, job.statusDetail) == (
+        "generation_failed",
+        "pdflatex not found — set LATEX_BIN",
+    )
 
 
 def test_fix_that_would_invent_facts_returns_unchanged_and_fails(gen, repo) -> None:

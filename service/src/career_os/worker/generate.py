@@ -30,11 +30,13 @@ from career_os.domain.preferences import PreferenceSummary
 from career_os.domain.slug import stem_for
 from career_os.domain.truth import ClaimIn, code_stage0
 from career_os.latex.checks import item_texts, restore_preamble, static_checks
+from career_os.latex.fit import EditRequest, FitResult, fit_loop
 from career_os.llm.client import Llm
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import (
     AuditResult,
     ExperienceReading,
+    FitEdit,
     KitGates,
     KitResult,
     LocationReading,
@@ -44,6 +46,7 @@ from career_os.llm.schemas import (
 )
 from career_os.profile import Profile, load_profile
 from career_os.prompts.audit import audit_prompt
+from career_os.prompts.fit_edit import fit_edit_prompt
 from career_os.prompts.fix import truth_fix_prompt
 from career_os.prompts.kit import kit_prompt
 from career_os.prompts.research import research_prompt
@@ -99,6 +102,9 @@ def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> Non
         draft = truthful_draft(g, draft, "audit", "truth_fix", "reaudit")
         if draft is None:
             return  # needs_attention: Truthfulness FAIL after the one fix
+        fitted = fit_step(g, draft, "fit")
+        if fitted is None:
+            return  # needs_attention: page fit not reached, or a fitted line failed Stage 0
 
     run_guarded(ctx, body)
 
@@ -456,3 +462,61 @@ def write_tex(g: Gen, draft: Draft) -> Path:
     path = g.folder / f"{g.stem}_Resume.tex"
     path.write_text(draft.tex, encoding="utf-8", newline="\n")
     return path
+
+
+# ---------- 5. compile + page fit ----------
+
+
+@dataclass(frozen=True)
+class Fitted:
+    draft: Draft
+    fit: FitResult
+
+
+def fit_step(g: Gen, draft: Draft, prefix: str) -> Fitted | None:
+    """Compile and fit to one page (§11.4). Model edits are stored per iteration, so Retry replays them;
+    compiling is cheap and is simply run again. Returns None after setting needs_attention."""
+
+    def ask(req: EditRequest) -> FitEdit:
+        def go() -> dict:
+            res = g.llm.structured(
+                step="generation",
+                run_id=g.ctx.run_id,
+                purpose="fit_edit",
+                system_text=g.system_text,
+                user=fit_edit_prompt(
+                    req.kind, req.tex, req.report, req.errors, g.profile.settings.optionalOldestEntryLabel
+                ),
+                schema=FitEdit,
+                max_tokens=32000,
+            )
+            return res.model_dump(mode="json")
+
+        return FitEdit.model_validate(g.ctx.step(f"{prefix}_edit_{req.n}", go))
+
+    g.ctx.mark(prefix)
+    result = fit_loop(
+        draft.tex,
+        draft.claims,
+        folder=g.folder,
+        stem=g.stem,
+        latex_bin=g.cfg.latex_bin,
+        rules=g.rules.scoring.pageFit,
+        template=g.profile.template.text,
+        fact_files=g.fact_files,
+        ask_edit=ask,
+    )
+    g.ctx.outputs[f"{prefix}_report"] = result.summary()
+    g.repo.save_run_outputs(g.ctx.run_id, g.ctx.outputs)
+    fitted = Draft(result.tex, result.claims)
+    if not result.ok:
+        g.repo.finish_generation(g.job.id, "needs_attention", result.detail)
+        return None
+    if result.changed:  # content changed during fitting: the code part of Stage 0 again (§11.4)
+        failures = stage0_failures(g, fitted)
+        if failures:
+            g.repo.finish_generation(
+                g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
+            )
+            return None
+    return Fitted(fitted, result)

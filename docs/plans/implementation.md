@@ -3502,6 +3502,12 @@ if content changed during fitting: re-run the code part of Stage 0 and recompute
 
 The model never changes fonts, margins or the preamble to fit (caught by §11.2) and never adds a line that fails verification.
 
+**Phase 3 implementation notes (3.4):**
+- `latex/fit.py` `fit_loop` compiles at most `maxFitIterations + 1` times as `{stem}_Resume_draft` (the first is the draft), asks for at most `maxFitIterations` model edits, and compiles the final `{stem}_Resume` only on success. Success: compile OK, one page, no overflow, fill ≥ `minFill`. Fill below `minFill` without the 0.75 in underflow is treated as underflow (the plan's pseudocode left that band undefined).
+- Each model edit is a stored step (`fit_edit_1`, …), so Retry replays them; compiling is cheap and re-runs. The step name `fit` is recorded before the loop starts (`RunContext.mark`), and the loop's summary (draft and final FillReport, iterations, rejected edits) is stored as `fit_report`.
+- An edit is rejected (and the iteration still counts) when the restored tex fails `static_checks`, when a syntax fix changes any letter or digit of the body, when it changes nothing, or when an added line fails `verify_quote` / `numbers_preserved`. Claims follow the edit: one claim dropped per line taken off, one added per line put on. If content changed, the code part of Stage 0 runs again.
+- `pdflatex` missing or timing out raises `LatexUnavailable` → `generation_failed` · "pdflatex not found — set LATEX_BIN" / "pdflatex timed out". Cleanup (`*.aux`, `*.log`, `*.out`, `*_draft.pdf`, `*_tailoring_passes.md`) runs whether the loop succeeds or not.
+
 ### 11.5 Manual edit flow (FR-12, FR-14)
 
 `PUT /jobs/{id}/resume { tex, baseVersion, confirmPreamble }`:
