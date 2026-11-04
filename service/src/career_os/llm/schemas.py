@@ -111,3 +111,74 @@ class ScreeningResult(BaseModel):
     softFlags: list[ModelSoftFlag]
     mustHaves: list[MustHave]
     fit: FitBuckets
+
+
+# ---------- generation (plan §10.5) ----------
+
+
+class KitGates(BaseModel):
+    """The kit step re-reads the three model gates with the stronger model (A.4 step 2a)."""
+
+    location: LocationReading
+    experience: ExperienceReading
+    workAuthorization: WorkAuthReading
+
+
+class SoftAsk(BaseModel):
+    ask: str = Field(
+        description="Soft or stakeholder ask from the JD (customer-facing, demos, communication)"
+    )
+    label: Literal["Direct", "Transferable", "Missing"]
+    provingQuote: str | None
+    sourceFile: str | None
+    resumeSurface: str | None = Field(description="Honest resume wording that surfaces the proof, or null")
+
+
+class KitJudgement(BaseModel):
+    """Judgement inputs for the outlook and first move. The verdict itself is computed in code."""
+
+    competition: Literal["niche_under_7d", "mid_or_7_21d", "bigtech_or_21d_plus"]
+    coverageGapClosable: bool = Field(
+        description="True if phrasing swaps from real bullets can bring must-have keyword coverage "
+        "to the target"
+    )
+    companyType: Literal["seed_series_a", "growth", "big_tech", "other"] = Field(
+        description="seed_series_a: seed or Series A. growth: unicorn, post-Series C or pre-IPO. "
+        "big_tech: big tech or high-profile AI lab. other: anything else or unknown. Use the research above."
+    )
+
+
+class Keyword(BaseModel):
+    keyword: str = Field(description="Exact JD wording")
+    group: str | None = Field(description="Same id for every member of an OR-group, else null")
+    tier: Literal["must", "bonus"]
+    covered: bool
+    provingQuote: str | None
+    sourceFile: str | None
+
+
+class PhrasingSwap(BaseModel):
+    keyword: str
+    before: str = Field(description="A real bullet, verbatim from a <file>")
+    after: str = Field(description="The same bullet with the JD keyword; same claim and same numbers")
+    sourceFile: str
+
+
+class ProofLink(BaseModel):
+    claim: str
+    url: str | None
+    note: str
+
+
+class KitResult(BaseModel):
+    gates: KitGates
+    evidence: list[MustHave]
+    softAsks: list[SoftAsk]
+    fit: FitBuckets
+    judgement: KitJudgement
+    keywords: list[Keyword]
+    phrasingSwaps: list[PhrasingSwap]
+    cannotCover: list[str]
+    proofLinks: list[ProofLink]
+    outreachHook: str
+    pitch60s: str

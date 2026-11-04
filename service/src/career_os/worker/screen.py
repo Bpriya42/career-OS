@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from career_os.domain.capability import (
     Assessment,
@@ -94,26 +95,9 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
             res = _silent_gates(res)
 
         # gates: category → outcome, then the proof rule
-        entry = any(x in f" {job.title.lower()} " for x in ENTRY_TITLE)
-        exp_outcome, exp_cat = experience_outcome(rules.gates, res.experience, entry)
-        wa = res.workAuthorization
         gates = [
             title_gate,
-            GateResult(
-                "location",
-                map_category(rules.gates, "location", res.location.category),
-                res.location.category,
-                res.location.evidenceLine,
-                "model",
-            ),
-            GateResult("experience_required", exp_outcome, exp_cat, res.experience.evidenceLine, "model"),
-            GateResult(
-                "work_authorization",
-                map_category(rules.gates, "work_authorization", wa.category),
-                wa.category,
-                wa.evidenceLine,
-                "model",
-            ),
+            *model_gates(rules, job.title, res.location, res.experience, res.workAuthorization),
         ]
         flags: list[SoftFlag] = [
             *title_flags,
@@ -149,6 +133,29 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
     run_guarded(ctx, body)
 
 
+def model_gates(rules, title: str, location, experience, wa) -> list[GateResult]:
+    """The three model-classified gates, category → outcome via rules/gates.json (proof rule not applied)."""
+    entry = any(x in f" {title.lower()} " for x in ENTRY_TITLE)
+    exp_outcome, exp_cat = experience_outcome(rules.gates, experience, entry)
+    return [
+        GateResult(
+            "location",
+            map_category(rules.gates, "location", location.category),
+            location.category,
+            location.evidenceLine,
+            "model",
+        ),
+        GateResult("experience_required", exp_outcome, exp_cat, experience.evidenceLine, "model"),
+        GateResult(
+            "work_authorization",
+            map_category(rules.gates, "work_authorization", wa.category),
+            wa.category,
+            wa.evidenceLine,
+            "model",
+        ),
+    ]
+
+
 @dataclass(frozen=True)
 class ScreeningScore:
     capability: CapabilityBreakdown
@@ -162,9 +169,17 @@ def score_screening(
     rules, res: ScreeningResult, job: Job, s: ProfileSettings, fact_files: dict[str, str]
 ) -> ScreeningScore:
     """Buckets and labels from the model; every quote checked and every point added by code."""
+    return score_evidence(rules, res.mustHaves, res.fit, job, s, fact_files)
+
+
+def score_evidence(
+    rules, must_haves, fit, job: Job, s: ProfileSettings, fact_files: dict[str, str]
+) -> ScreeningScore:
+    """Shared by screening and the kit step (which re-reads the evidence with the stronger model)."""
+    res = SimpleNamespace(fit=fit)
     reqs = [
         Requirement(m.requirement, m.importance, m.label, m.jdQuote, m.provingQuote, m.sourceFile, m.gapNote)
-        for m in res.mustHaves
+        for m in must_haves
     ]
     assessment = assess_requirements(
         reqs, job.jdText, fact_files, rules.scoring.capability.requirements.skillAliases

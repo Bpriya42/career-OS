@@ -1,12 +1,74 @@
 """Generation (plan §10.5, Appendix A Phases 1–3).
 
 Every step goes through `RunContext.step`: its status is written before it starts and its output after, so
-Retry resumes at the failed step and reuses earlier outputs without paying for them again.
+Retry resumes at the failed step and reuses earlier outputs without paying for them again. Model outputs are
+stored raw; every check on them is code and is simply re-run on Retry.
 """
 
+import hashlib
+import json
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from career_os.domain.capability import Assessment, CapabilityBreakdown
+from career_os.domain.card import CardInputs, card_outlook, card_verdict
+from career_os.domain.gates import GateResult, apply_proof_rule
+from career_os.domain.kit import (
+    CheckedKeyword,
+    CheckedSoftAsk,
+    CheckedSwap,
+    check_keywords,
+    check_soft_asks,
+    check_swaps,
+    coverage_pct,
+    three_proof_links,
+)
+from career_os.domain.lanes import classify_lane
+from career_os.domain.likelihood import ACCESS_LABEL, access_from_contacts
+from career_os.domain.preferences import PreferenceSummary
+from career_os.domain.slug import stem_for
 from career_os.llm.client import Llm
+from career_os.llm.context import ground_truth_system
+from career_os.llm.schemas import (
+    ExperienceReading,
+    KitGates,
+    KitResult,
+    LocationReading,
+    WorkAuthReading,
+)
+from career_os.profile import Profile, load_profile
+from career_os.prompts.kit import kit_prompt
 from career_os.prompts.research import research_prompt
+from career_os.render.kit import KitView, render_kit
+from career_os.worker.screen import model_gates, score_evidence
 from career_os.worker.steps import RunContext, run_guarded
+
+COMPETITION_LABEL = {
+    "niche_under_7d": "niche company, posted under 7 days ago",
+    "mid_or_7_21d": "mid-size company, or posted 7–21 days ago",
+    "bigtech_or_21d_plus": "big tech, or posted over 21 days ago",
+}
+
+
+@dataclass
+class Gen:
+    """Everything one generation attempt shares between steps."""
+
+    cfg: object
+    rules: object
+    repo: object
+    ctx: RunContext
+    llm: Llm
+    job: object
+    profile: Profile
+    lanes: list[str]
+    lane_text: str
+    system_text: str
+    fact_files: dict[str, str]
+    folder: Path
+    stem: str
+    now: datetime
 
 
 def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None:
@@ -20,9 +82,50 @@ def run_generation(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> Non
     model = llm or Llm(repo, rules.pricing, repo.settings)
 
     def body() -> None:
-        research_step(ctx, model, job)
+        g = _setup(cfg, rules, repo, ctx, model, job)
+        research = research_step(ctx, model, job)
+        kit = kit_step(g, research)
+        if kit.stop:
+            return  # A.2 stop condition: no resume for a role that fails a hard gate
 
     run_guarded(ctx, body)
+
+
+def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
+    row = repo.get_job(job.id)
+    if row["lane_primary"]:
+        primary, secondary = row["lane_primary"], row["lane_secondary"]
+    else:
+        lane = classify_lane(rules.lanes, job.title, job.signals)
+        primary, secondary = lane.primary, lane.secondary
+    lanes = [primary] + ([secondary] if secondary else [])
+    labels = {k: v.label for k, v in rules.lanes.lanes.items()}
+    lane_text = labels[primary] + (f" (secondary: {labels[secondary]})" if secondary else "")
+    profile = load_profile(cfg.profile_dir, rules.lanes)
+    # One system text for every generation call, so the whole ground truth is one cached prefix (§10.3).
+    system_text, opened = ground_truth_system(
+        profile, lanes, standards=True, rubric=True, template=True, gold=True
+    )
+    repo.save_profile_hashes(ctx.run_id, opened)
+    fact_files = {
+        profile.master.rel_path: profile.master.text,
+        **{profile.lanes[k].rel_path: profile.lanes[k].text for k in lanes},
+    }
+    now = datetime.now(UTC)
+    cfg.apps_dir.mkdir(parents=True, exist_ok=True)
+    stem = repo.assign_stem(
+        job.id,
+        stem_for(now, job.company, job.title),
+        lambda s: (cfg.apps_dir / s).exists(),  # a folder no job owns any more is never reused
+    )
+    folder = cfg.apps_dir / stem
+    folder.mkdir(parents=True, exist_ok=True)
+    return Gen(
+        cfg, rules, repo, ctx, llm, job, profile, lanes, lane_text, system_text, fact_files, folder, stem, now
+    )
+
+
+# ---------- 1. research ----------
 
 
 def research_step(ctx: RunContext, llm: Llm, job) -> dict:
@@ -33,3 +136,178 @@ def research_step(ctx: RunContext, llm: Llm, job) -> dict:
         return {"text": r.text, "citations": [list(c) for c in r.citations]}
 
     return ctx.step("research", go)
+
+
+# ---------- 2. kit ----------
+
+
+@dataclass(frozen=True)
+class KitOutcome:
+    raw: KitResult
+    gates: list[GateResult]
+    gate_failed: str | None
+    capability: CapabilityBreakdown
+    assessment: Assessment
+    preferences: PreferenceSummary
+    keywords: list[CheckedKeyword]
+    coverage: int
+    soft_asks: list[CheckedSoftAsk]
+    swaps: list[CheckedSwap]
+    card: CardInputs
+    view: KitView
+    stop: bool = False
+
+
+def kit_step(g: Gen, research: dict) -> KitOutcome:
+    rules = g.rules
+    km = rules.scoring.keywordMap
+
+    def call(retry_count: int | None = None) -> KitResult:
+        return g.llm.structured(
+            step="generation",
+            run_id=g.ctx.run_id,
+            purpose="kit",
+            system_text=g.system_text,
+            user=kit_prompt(
+                g.job,
+                g.lane_text,
+                g.profile.settings,
+                rules.scoring,
+                research["text"],
+                keyword_retry_count=retry_count,
+            ),
+            schema=KitResult,
+        )
+
+    def go() -> dict:
+        res, notes = call(), []
+        n = sum(1 for k in res.keywords if k.tier == "must")
+        if not km.minKeywords <= n <= km.maxKeywords:  # one retry with the count stated, then accept
+            res = call(n)
+            n = sum(1 for k in res.keywords if k.tier == "must")
+            if not km.minKeywords <= n <= km.maxKeywords:
+                notes.append(
+                    f"Keyword map has {n} must-have keywords (asked for {km.minKeywords}–{km.maxKeywords})."
+                )
+        return {"kit": res.model_dump(mode="json"), "notes": notes}
+
+    stored = g.ctx.step("kit", go)
+    out = check_kit(g, research, KitResult.model_validate(stored["kit"]), stored["notes"])
+    (g.folder / f"{g.stem}_application_kit.md").write_text(render_kit(out.view), encoding="utf-8")
+    # The user pressed Generate anyway: the kit re-check does not stop the job (§10.4).
+    if out.gate_failed and not g.repo.get_job(g.job.id)["gate_override"]:
+        _record_artifact(g, "kit", f"{g.stem}_application_kit.md")
+        g.repo.remove_generating(g.job.id, "gate_failed", out.gate_failed, g.now.isoformat())
+        return replace(out, stop=True)
+    return out
+
+
+def check_kit(g: Gen, research: dict, kit: KitResult, notes: list[str]) -> KitOutcome:
+    """Code checks on the model's kit (§10.5, §10.7): gates and the proof rule, quotes, coverage, verdict."""
+    rules, job = g.rules, g.job
+    row = g.repo.get_job(job.id)
+    gates_in = kit.gates if job.jdText.strip() else _silent(kit.gates)
+    screened = {x["gate"]: x["outcome"] for x in _json_list(row["gate_results"])}
+    gates: list[GateResult] = []
+    for gr in model_gates(
+        rules, job.title, gates_in.location, gates_in.experience, gates_in.workAuthorization
+    ):
+        checked, _ = apply_proof_rule(gr, job.jdText)
+        gates.append(checked)
+    failed = next((x for x in gates if x.outcome == "fail"), None)
+    gate_failed = f"GATE FAILED: {failed.gate} — {failed.evidence_line or ''}" if failed else None
+    # A new open question (screening had passed this gate) is a reason to verify; one the user already
+    # approved in review is not (§10.4).
+    gate_unclear = any(x.outcome == "unclear" and screened.get(x.gate) == "pass" for x in gates)
+
+    score = score_evidence(rules, kit.evidence, kit.fit, job, g.profile.settings, g.fact_files)
+    cap, a = score.capability, score.assessment
+    keywords = check_keywords(kit.keywords, g.fact_files)
+    cov = coverage_pct(keywords)
+    swaps = check_swaps(kit.phrasingSwaps, g.fact_files)
+    uncovered = {k.keyword for k in keywords if k.tier == "must" and not k.covered}
+    fix_keywords = list(dict.fromkeys(s.keyword for s in swaps if s.ok and s.keyword in uncovered))
+    soft = check_soft_asks(kit.softAsks, g.fact_files)
+    weights = rules.scoring.capability.requirements.weights
+    total_w = sum(weights[i.importance] for i in a.scored)
+    direct_w = sum(weights[i.importance] for i in a.scored if i.label == "Direct")
+    card = CardInputs(
+        cap_low=cap.low,
+        cap_high=cap.high,
+        insufficient=cap.insufficient,
+        central_unsupported=cap.central_unsupported,
+        gate_failed=failed is not None,
+        gate_unclear=gate_unclear,
+        preferences_outside=score.preferences.outside,
+        coverage_pct=cov,
+        coverage_target=rules.scoring.keywordMap.targetCoveragePct,
+        coverage_gap_closable=kit.judgement.coverageGapClosable and bool(fix_keywords),
+        fix_keywords=fix_keywords,
+        direct_share=(direct_w / total_w) if total_w else None,
+        scope=kit.fit.scope,
+        competition=kit.judgement.competition,
+        company_type=kit.judgement.companyType,
+        outreach_hook=kit.outreachHook,
+        pitch60s=kit.pitch60s,
+    )
+    settings = g.repo.settings()
+    verdict = card_verdict(card, int(settings["fit.passCutoff"]), int(settings["fit.reviewBandFloor"]))
+    access = access_from_contacts(g.repo.contact_statuses_for(job.id))
+    view = KitView(
+        company=job.company,
+        title=job.title,
+        stem=g.stem,
+        lane=g.lane_text,
+        research=research["text"],
+        citations=[tuple(c) for c in research["citations"]],
+        gates=gates,
+        gate_failed=gate_failed,
+        capability=cap,
+        assessment=a,
+        soft_asks=soft,
+        preferences=score.preferences,
+        outlook=card_outlook(rules.scoring.outlook, card, access),
+        access=ACCESS_LABEL[access],
+        competition=COMPETITION_LABEL[kit.judgement.competition],
+        company_type=rules.networking.companyTypes[kit.judgement.companyType],
+        verdict=verdict,
+        keywords=keywords,
+        coverage_pct=cov,
+        target_pct=card.coverage_target,
+        swaps=swaps,
+        cannot_cover=kit.cannotCover,
+        proof_links=three_proof_links(kit.proofLinks),
+        outreach_hook=kit.outreachHook,
+        pitch60s=kit.pitch60s,
+        notes=notes,
+    )
+    return KitOutcome(
+        kit, gates, gate_failed, cap, a, score.preferences, keywords, cov, soft, swaps, card, view
+    )
+
+
+def _silent(gates: KitGates) -> KitGates:
+    """§6.2.2: with no JD text every model gate is silent → pass."""
+    return KitGates(
+        location=LocationReading(category="silent", evidenceLine=None),
+        workAuthorization=WorkAuthReading(category="silent", evidenceLine=None),
+        experience=ExperienceReading(
+            minYears=None,
+            isHardMinimum=False,
+            includesInternships=False,
+            alternativeMet=False,
+            ambiguous=False,
+            evidenceLine=None,
+        ),
+    )
+
+
+def _json_list(raw: str | None) -> list[dict]:
+    return json.loads(raw) if raw else []
+
+
+def _record_artifact(g: Gen, kind: str, name: str) -> None:
+    path = g.folder / name
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    rel = path.relative_to(g.cfg.data_dir).as_posix()
+    g.repo.add_artifact(g.job.id, kind, rel, "generated", sha, datetime.now(UTC).isoformat())

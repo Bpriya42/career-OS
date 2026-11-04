@@ -3231,6 +3231,15 @@ class ResumeResult(BaseModel):
     claims: list[Claim]
 ```
 
+**Phase 3 implementation notes (3.2), where the code differs from the blocks above:**
+- `KitResult.gates` is `KitGates {location, experience, workAuthorization}` (the readings §10.4 says the kit reuses); the plan's `ModelGate` was never defined.
+- `LikelihoodJudgement` became `KitJudgement {competition, coverageGapClosable, companyType}` and the field is `judgement`: under scoring v2 (ADR 0014/0015) scope comes from `fit.scope` and there is no seniority band or numeric likelihood. `evidence` and `fit` are the v2 `MustHave` / `FitBuckets`, scored by the same `score_evidence` code as screening, so the kit's capability range is computed exactly like screening's (with the stronger model's reading).
+- Every generation call uses **one** system text (archetype, master, lane files, standards, rubric, template, gold), so the whole ground truth is a single cached prefix across the kit, resume, audit, fit, score and fix calls. Quote verification still uses only master + lane files.
+- Code checks (`domain/kit.py`): a COVERED keyword whose quote fails → MISSING; a Direct/Transferable soft ask whose quote fails → **Unverified** with no resume wording; a phrasing swap whose "before" is not a real bullet, or whose "after" changes a number, is rejected and listed as such. Coverage % is `must_have_coverage_pct`. "Apply after a specific fix" needs the model's `coverageGapClosable` **and** at least one accepted swap for an uncovered must-have.
+- The kit's 2a re-check runs the proof rule against the JD. A `fail` with no override removes the job (`GATE FAILED: …`, actor `system`), records the kit artifact and stops. An `unclear` on a gate screening had passed sets the verdict to **Verify before applying**; one the user already approved in review is ignored.
+- The kit ends with the three-line summary in v2 terms: `Capability: …`, `Outlook: …`, `Verdict: …`.
+- The stem is assigned once, at the kit step (`_2`, `_3` when another job or an existing folder has it).
+
 Code checks after parsing `KitResult`: 15–25 must-have keywords (outside the range → one retry with the count stated, then accept and note it on the kit); exactly three proof links (pad with "no public proof" entries). `warmPath` is **not** asked of the model; it comes from contacts (§9.5). Coverage % is computed by `must_have_coverage_pct` (§7.9), not taken from the model. After the kit step, code computes `is_fresh`, the verdict (`decide_verdict`), `referral_first` and `first_move`, and stores them on the job. Changing a contact or the posted date later recomputes all four in code, with no model call.
 
 ### 10.6 Scorecard rendering (`render/scorecard.py`, literal)

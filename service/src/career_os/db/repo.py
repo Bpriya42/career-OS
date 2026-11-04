@@ -538,6 +538,55 @@ class Repo:
                 )
         return bool(n)
 
+    # ---------- generation (§10.5) ----------
+
+    def assign_stem(self, job_id: int, base: str, taken_on_disk) -> str:
+        """The job's stem, assigned once: `base`, or `base_2`, `base_3`… when another job (or a folder on disk
+        that no job owns) already has it (§7.10)."""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute("SELECT stem FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if cur is not None and cur["stem"]:
+                return cur["stem"]
+            n, stem = 1, base
+            while conn.execute(
+                "SELECT 1 FROM jobs WHERE stem = ? AND id != ?", (stem, job_id)
+            ).fetchone() or taken_on_disk(stem):
+                n += 1
+                stem = f"{base}_{n}"
+            conn.execute("UPDATE jobs SET stem = ? WHERE id = ?", (stem, job_id))
+        return stem
+
+    def remove_generating(self, job_id: int, reason: str, detail: str, at: str) -> None:
+        """Kit-step gate failure (A.2 stop condition): Queue → Removed with the GATE FAILED line."""
+        with connect(self.db_path) as conn, transaction(conn):
+            n = conn.execute(
+                "UPDATE jobs SET column_key = 'removed', processing_status = 'none', status_detail = NULL,"
+                " removal_reason = ?, removal_detail = ?, updated_at = ?"
+                " WHERE id = ? AND column_key = 'queue' AND processing_status = 'generating'",
+                (reason, detail, at, job_id),
+            ).rowcount
+            if n:
+                conn.execute(
+                    "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason, note)"
+                    " VALUES (?, 'queue', 'removed', ?, 'system', ?, ?)",
+                    (job_id, at, reason, detail),
+                )
+
+    def add_artifact(self, job_id: int, kind: str, path: str, origin: str, sha256: str, at: str) -> int:
+        """Record one artifact version; returns the version number (1, 2, …) for that kind."""
+        with connect(self.db_path) as conn, transaction(conn):
+            row = conn.execute(
+                "SELECT COALESCE(MAX(version), 0) AS v FROM artifacts WHERE job_id = ? AND kind = ?",
+                (job_id, kind),
+            ).fetchone()
+            version = int(row["v"]) + 1
+            conn.execute(
+                "INSERT INTO artifacts (job_id, kind, version, path, origin, sha256, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job_id, kind, version, path, origin, sha256, at),
+            )
+        return version
+
     # ---------- spend (§10.1a) ----------
 
     def insert_llm_call(
