@@ -170,6 +170,7 @@ export interface JobSummary {
   sameCompanyCount: number;
   rejectionOutcome: RejectionOutcome | null;
   closedOutcome: ClosedOutcome | null;
+  closedAt: string | null; // Archive drawer (D9)
   removalReason: string | null;
   removalDetail: string | null;
 }
@@ -185,7 +186,6 @@ export interface Job extends JobSummary {
   source: Source;
   employmentType: string;
   rejectedFrom: Column | null;
-  closedAt: string | null;
   gateOverride: boolean;
   laneSecondaryLabel: string | null;
   gateResults: GateOut[];
@@ -330,11 +330,21 @@ export interface NoteBody {
   note?: string;
 }
 
+/** One row of month-to-date spend: a pipeline step (llm_calls.purpose) on one model. */
+export interface SpendRow {
+  step: string;
+  provider: string;
+  model: string;
+  calls: number;
+  usd: number;
+}
+
 /** GET /spend: this calendar month (UTC) against the cap. */
 export interface Spend {
   monthUsd: number;
   capUsd: number;
   calls: number;
+  byStep: SpendRow[]; // most expensive first
 }
 
 export interface ContactList {
@@ -368,4 +378,39 @@ export interface SettingsOut {
   values: Record<string, string>;
   models: Record<Provider, string[]>;
   keys: Record<Provider, boolean>;
+  resumed?: number; // PATCH: jobs paused by the cap that a raised cap sent back to their step
+}
+
+export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview";
+
+export interface FunnelStage {
+  column: FunnelColumn;
+  reached: number;
+  conversionFromPrev: number | null;
+}
+
+/** Values the funnel filters can take, from the jobs the service has. */
+export interface FunnelOptions {
+  sources: string[];
+  lanes: string[];
+  laneLabels: Record<string, string>;
+  companies: string[];
+}
+
+/** GET /funnel (plan §9.7, FR-19/20). Counts come from stage events, so reopened cards count where they have been. */
+export interface FunnelReport {
+  stages: FunnelStage[];
+  rejected: Record<RejectionOutcome, number>;
+  removed: Record<string, number>; // gate_failed, low_score, manual, manual_borderline, other
+  closed: Record<ClosedOutcome, number>;
+  borderlineAwaiting: number;
+  options: FunnelOptions;
+}
+
+export interface FunnelFilters {
+  from?: string;
+  to?: string;
+  source?: string;
+  lane?: string;
+  company?: string;
 }

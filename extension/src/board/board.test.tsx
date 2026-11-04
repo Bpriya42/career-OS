@@ -99,7 +99,12 @@ describe("board", () => {
       if (path === "/meta") return json(meta);
       if (path === "/jobs") {
         return json({
-          jobs: [card({}), card({ id: 2, title: "Data Engineer", column: "removed" }), card({ id: 3, closedOutcome: "withdrew", column: "applied" })],
+          jobs: [
+            card({}),
+            card({ id: 2, title: "Data Engineer", column: "removed" }),
+            card({ id: 3, closedOutcome: "withdrew", column: "applied", closedAt: "2026-10-20T10:00:00Z" }),
+            card({ id: 4, title: "Applied Scientist", company: "Globex Labs", closedOutcome: "accepted", column: "interview", closedAt: "2026-10-28T10:00:00Z" }),
+          ],
         });
       }
       if (path === "/jobs/1/move" && init?.method === "POST") return json({ job: card({ column: "rejected" }) });
@@ -125,10 +130,28 @@ describe("board", () => {
     const headings = [...host.querySelectorAll(".column h2")].map((h) => h.firstChild?.textContent?.trim());
     expect(headings).toEqual(meta.columns.map((c) => meta.labels[c]));
     expect(host.querySelectorAll(".card")).toHaveLength(2);
-    expect(host.textContent).toContain("Archive (1)");
+    expect(host.textContent).toContain("Archive (2)");
     expect(host.textContent).toContain("Also at Acme Robotics: 1 card");
     const removed = [...host.querySelectorAll(".column")][6];
     expect([...removed.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Re-screen", "Send to To Apply"]);
+  });
+
+  it("lists closed cards in the Archive drawer by outcome, with no Reopen", async () => {
+    await act(async () => root.render(<App />));
+    await settle();
+    const toggle = [...host.querySelectorAll("button")].find((b) => b.textContent === "Archive (2)")!;
+    await act(async () => toggle.click());
+    const drawer = host.querySelector("aside[aria-label=Archive]")!;
+    const groups = [...drawer.querySelectorAll(".archive-group")].map((g) => g.getAttribute("data-outcome"));
+    expect(groups).toEqual(["accepted", "withdrew"]); // empty outcomes are not shown
+    const accepted = drawer.querySelector("[data-outcome=accepted]")!.textContent!;
+    expect(accepted).toContain("Applied Scientist · Globex Labs");
+    expect(accepted).toContain("from Interview · closed");
+    expect(drawer.querySelector("[data-outcome=withdrew]")!.textContent).toContain("from Applied");
+    expect([...drawer.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Close"]);
+    await act(async () => (drawer.querySelector(".archive-item") as HTMLElement).click());
+    expect(location.hash).toBe("#job=4");
+    history.replaceState(null, "", location.pathname);
   });
 
   it("dropping on Rejected shows the derived outcome, then posts the move", async () => {

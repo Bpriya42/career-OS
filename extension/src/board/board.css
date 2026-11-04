@@ -76,3 +76,25 @@ a.button.primary { background: var(--accent); color: var(--accent-text); }
   line-height: 1.4; white-space: pre; tab-size: 2; }
 .regenerate { margin: 12px 0; }
 .regenerate h3 { font-size: 13px; margin: 8px 0; }
+
+/* Phase 5: views, funnel bars (plain HTML/CSS, no chart library) */
+.views { display: flex; gap: 2px; }
+.funnel { max-width: 860px; }
+.funnel h3 { font-size: 13px; margin: 16px 0 6px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.filters label { flex: 0 1 150px; margin-bottom: 0; }
+.filters button { margin-bottom: 1px; }
+.bars { display: flex; flex-direction: column; gap: 4px; }
+.bar-row { display: grid; grid-template-columns: 180px 1fr 40px 130px; gap: 8px; align-items: center; }
+.bar-track { background: var(--chip); border-radius: 4px; height: 14px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.bar-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.tiles { display: flex; gap: 8px; flex-wrap: wrap; }
+.tile { flex: 1 1 140px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: var(--panel); }
+.tile-n { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .bar-row { grid-template-columns: 110px 1fr 32px; } .bar-note { display: none; } }
+.settings { max-width: 760px; display: flex; flex-direction: column; gap: 18px; }
+.settings section h2 { font-size: 14px; }
+.status-table th { width: 160px; font-weight: 600; }
+.status-table td.bad { color: var(--error); }
+.archive-group h3 { margin: 12px 0 2px; }

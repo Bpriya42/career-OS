@@ -158,6 +158,13 @@ def test_close_outcomes(client) -> None:
         assert r.status_code == 200, r.text
         assert r.json()["job"]["closedOutcome"] == outcome
         assert client.post(f"/jobs/{job['id']}/move", json={"to": "screening"}).status_code == 422
+        # Archive drawer (D9): the board list carries the outcome, the column and when it was closed
+        card = next(j for j in client.get("/jobs").json()["jobs"] if j["id"] == job["id"])
+        assert (card["closedOutcome"], card["column"]) == (outcome, "applied")
+        assert card["closedAt"] is not None
+        # closing is final (plan §7.8): no reopen, no second close
+        again = client.post(f"/jobs/{job['id']}/move", json={"closedOutcome": "withdrew"})
+        assert again.status_code == 422 and again.json()["detail"] == "card is closed"
 
     queued = create(client, url=f"{GH}-q", title="queued")
     r = client.post(f"/jobs/{queued['id']}/move", json={"closedOutcome": "accepted"})
