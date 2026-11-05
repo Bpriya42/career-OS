@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>twin Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;500&family=Young+Serif&display=swap">
+<style>
+/* Layout: app shell; top nav on desktop, bottom tab bar on phone; tour as a sticky note; popups as comic panels.
+   Look: black/white ground, thick ink outlines, hard offset shadows, square corners, highlighter colour = meaning. */
+:root{
+  --bg:#FFFFFF; --panel:#FFFFFF; --sunk:#F2F2EF; --line:#111111; --line2:#111111; --rule:#D4D4D4; --shadow:#111111;
+  --fg:#111111; --muted:#565656; --soft:#2B2B2B;
+  --hl-yellow:#FFE94D; --hl-blue:#8FD3FF; --hl-pink:#FF9AD5; --hl-purple:#C9AAFF; --hl-green:#8CF0A8; --hl-orange:#FFB45C; --hl-red:#FF8080;
+  --accent:#0B57D0; --accent-bg:var(--hl-blue); --accent-fg:#111111;
+  --camp:#A3106F; --camp-bg:var(--hl-pink);
+  --ok:#0A7331; --ok-bg:var(--hl-green); --warn:#A84700; --warn-bg:var(--hl-orange); --bad:#B81717; --bad-bg:var(--hl-red);
+  --ink-bg:#111111; --ink-fg:#FFFFFF; --sec:var(--hl-yellow);
+  --display:'Young Serif',Georgia,'Times New Roman',serif;
+  --sans:'Atkinson Hyperlegible','Segoe UI',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121212; --panel:#1C1C1C; --sunk:#272727; --line:#F2F2F2; --line2:#F2F2F2; --rule:#3B3B3B; --shadow:#F2F2F2;
+  --fg:#F5F5F5; --muted:#B9B9B9; --soft:#DCDCDC;
+  --accent:#8FD3FF; --camp:#FF9AD5; --ok:#8CF0A8; --warn:#FFB45C; --bad:#FF9494;
+  --ink-bg:#F5F5F5; --ink-fg:#111111; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121212; --panel:#1C1C1C; --sunk:#272727; --line:#F2F2F2; --line2:#F2F2F2; --rule:#3B3B3B; --shadow:#F2F2F2;
+  --fg:#F5F5F5; --muted:#B9B9B9; --soft:#DCDCDC;
+  --accent:#8FD3FF; --camp:#FF9AD5; --ok:#8CF0A8; --warn:#FFB45C; --bad:#FF9494;
+  --ink-bg:#F5F5F5; --ink-fg:#111111; color-scheme:dark}
+body[data-view="today"]{--sec:var(--hl-yellow)} body[data-view="jobs"]{--sec:var(--hl-blue)} body[data-view="people"]{--sec:var(--hl-pink)}
+body[data-view="interviews"]{--sec:var(--hl-purple)} body[data-view="insights"]{--sec:var(--hl-green)} body[data-view="memory"]{--sec:var(--hl-orange)} body[data-view="settings"]{--sec:var(--hl-yellow)}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.45}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+/* anything sitting on a highlighter fill reads in ink, in both themes */
+.chip.c-ok,.chip.c-warn,.chip.c-camp,.chip.c-bad,.tag[class*="t-"],.insight,.b-ok,.b-re,.b-bad,.field.filled,.field.you,.hood,.tour,
+[style*="ok-bg"],[style*="ok-bg"] *,[style*="warn-bg"],[style*="warn-bg"] *,[style*="camp-bg"],[style*="camp-bg"] *,[style*="bad-bg"],[style*="bad-bg"] *,[style*="accent-bg"],[style*="accent-bg"] *{color:#111111!important}
+.top{background:var(--panel);border-bottom:2px solid var(--line);position:sticky;top:env(safe-area-inset-top,0px);z-index:20}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:21;background:var(--panel)}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.topin{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:10px}
+.logo{font-family:var(--display);font-size:21px;letter-spacing:-.01em;white-space:nowrap}
+.logo span{background:var(--hl-yellow);color:#111;border:2px solid var(--line);padding:0 8px 2px;box-shadow:2px 2px 0 var(--shadow)}
+.nav{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.nav button{border:2px solid transparent;background:none;padding:6px 12px;color:var(--soft);min-height:40px;font-weight:700;display:inline-flex;align-items:center;gap:8px}
+.nav button:hover{border-color:var(--line)}
+.nav button[aria-current="page"]{background:var(--sec);color:#111;border-color:var(--line);box-shadow:3px 3px 0 var(--shadow)}
+.sw{display:inline-block;width:10px;height:10px;border:1.5px solid var(--line);flex:none}
+.nav button[aria-current="page"] .sw{border-color:#111}
+.status{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);align-items:center}
+.dot{display:inline-block;width:10px;height:10px;background:var(--hl-green);border:1.5px solid var(--line);margin-right:6px;vertical-align:-1px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.subbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding-block:6px 10px;border-top:1.5px solid var(--rule)}
+.tools2{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.b-bad .small{color:#111!important;font-weight:700}
+main.wrap{padding-block:24px 170px;display:flex;flex-direction:column;gap:18px}
+h1{font-family:var(--display);font-weight:400;font-size:30px;line-height:1.15;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{display:inline;width:fit-content;max-width:100%;align-self:flex-start;padding:0 6px;margin-left:-6px;background:linear-gradient(transparent 55%,var(--sec) 55%,var(--sec) 90%,transparent 90%);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+h2{font-family:var(--display);font-weight:400;font-size:19px;margin:0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) h1{background:linear-gradient(transparent 84%,var(--sec) 84%,var(--sec) 100%,transparent 100%)}}
+:root[data-theme="dark"] h1{background:linear-gradient(transparent 84%,var(--sec) 84%,var(--sec) 100%,transparent 100%)}
+.eyebrow{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500}
+.muted{color:var(--muted)}.small{font-size:14px}.xs{font-size:12.5px}.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.panel{background:var(--panel);border:2px solid var(--line);border-radius:0;padding:16px;box-shadow:4px 4px 0 var(--shadow)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.grow{flex:1 1 300px;min-width:0}
+.cols{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.main{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.side{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.btn{min-height:40px;padding:0 14px;border:2px solid var(--line);border-radius:0;background:var(--panel);color:var(--fg);font-weight:700;box-shadow:3px 3px 0 var(--shadow);transition:transform .06s,box-shadow .06s}
+.btn:hover{background:var(--sunk)}
+.btn:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--shadow)}
+.btn.pri{background:var(--hl-yellow);color:#111}
+.btn.pri:hover{background:#FFF27F}
+.btn.ink{background:var(--ink-bg);color:var(--ink-fg)}
+.btn.camp{background:var(--hl-pink);color:#111}
+.btn.bad{background:var(--hl-red);color:#111}
+.btn.link{border:0;background:none;box-shadow:none;color:var(--fg);padding:0 6px;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.btn.link:hover{background:var(--sec);color:#111}
+.btn.link:active{transform:none}
+.btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none;transform:none}
+.tag{font-family:var(--mono);font-size:11px;font-weight:500;padding:3px 7px;border:2px solid var(--line);background:var(--panel);color:var(--fg);white-space:nowrap;letter-spacing:.04em}
+.t-int{background:var(--hl-purple)}.t-reply{background:var(--hl-orange)}.t-apply{background:var(--hl-green)}.t-camp{background:var(--hl-pink)}.t-scan{background:var(--hl-blue)}
+.chip{font-size:12.5px;font-weight:700;padding:2px 8px;border:1.5px solid var(--line);background:var(--panel);color:var(--fg);white-space:nowrap}
+.c-ok{background:var(--hl-green)}.c-warn{background:var(--hl-orange)}.c-camp{background:var(--hl-pink)}.c-bad{background:var(--hl-red)}
+.q{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.q li{background:var(--panel);border:2px solid var(--line);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;box-shadow:3px 3px 0 var(--shadow)}
+.q .what{flex:1 1 300px;min-width:0}
+.hood{display:none;font-family:var(--mono);font-size:11px;background:var(--hl-purple);border:1.5px dashed #111;padding:2px 6px;margin-top:6px;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+body.show-hood .hood{display:block}
+.hood.ours{background:var(--hl-blue)}
+.targets{display:flex;flex-wrap:wrap;gap:8px}
+.targets span{border:2px solid var(--line);padding:3px 10px;font-size:13.5px;background:var(--panel)}
+.targets b{font-family:var(--mono)}
+.insight{background:var(--hl-blue);border:2px solid var(--line);padding:10px 14px;font-size:14px;font-weight:700}
+.subtabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:2px solid var(--line);padding-bottom:8px}
+.subtabs button{border:2px solid transparent;background:none;padding:6px 12px;color:var(--soft);min-height:40px;font-weight:700}
+.subtabs button:hover{border-color:var(--line)}
+.subtabs button[aria-selected="true"]{background:var(--sec);color:#111;border-color:var(--line);box-shadow:2px 2px 0 var(--shadow)}
+.list{display:flex;flex-direction:column}
+.item{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 0;border-top:1.5px solid var(--rule)}
+.item:first-child{border-top:0}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.steps button{text-align:left;border:2px solid var(--line);background:var(--panel);padding:9px 11px;min-height:58px;box-shadow:2px 2px 0 var(--shadow)}
+.steps button.done{background:var(--hl-green);color:#111}
+.steps button.cur{background:var(--hl-yellow);color:#111;box-shadow:4px 4px 0 var(--shadow)}
+.steps b{display:block;font-family:var(--mono);font-size:12px}.steps span{font-size:13px}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.dec div{border:2px solid var(--line);padding:10px 12px;background:var(--panel)}
+.dec div div{border:0;padding:0;background:none}
+.dec .lab{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.bullet{padding:10px 12px;border:2px solid var(--line)}
+.b-ok{background:var(--hl-green)}.b-re{background:var(--hl-blue)}.b-bad{background:var(--hl-red);box-shadow:4px 4px 0 var(--shadow)}
+.src{background:var(--panel);color:var(--fg)!important;border:2px dashed var(--line);padding:8px 10px;margin-top:8px;font-size:13px}
+.src *{color:var(--fg)!important}.src .muted{color:var(--muted)!important}
+del{color:var(--bad)!important}ins{color:var(--ok)!important;text-decoration:none;font-weight:700}
+.progress{height:12px;background:var(--panel);border:2px solid var(--line);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--hl-yellow);width:0;transition:width .25s}
+.draft{background:var(--sunk);border:2px dashed var(--line);padding:10px 12px;font-size:14px;white-space:pre-wrap}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.field{border:2px solid var(--line);padding:8px 10px;font-size:14px;background:var(--panel)}
+.field .v{color:var(--muted)}.field.filled{background:var(--hl-green)}.field.filled .v{color:#111}.field.you{background:var(--hl-orange)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--soft)}
+label.f input,label.f select,label.f textarea{min-height:40px;padding:0 10px;border:2px solid var(--line);border-radius:0;background:var(--panel);color:var(--fg);font-size:15px;font-weight:400}
+label.f textarea{padding:8px 10px;min-height:70px;resize:vertical}
+label.f input:focus,label.f select:focus,label.f textarea:focus{outline:none;box-shadow:3px 3px 0 var(--sec);border-color:var(--line)}
+.bar{display:grid;grid-template-columns:130px 1fr 52px;gap:8px;align-items:center;font-size:14px}
+.bar i{display:block;height:18px;background:var(--sec);border:2px solid var(--line)}
+table{border-collapse:collapse;width:100%}
+.tbl{overflow-x:auto}
+th{text-align:left;font-family:var(--mono);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:8px;border-bottom:2px solid var(--line)}
+td{padding:10px 8px;border-bottom:1.5px solid var(--rule);vertical-align:top}
+/* tour: a sticky note */
+.tour{position:fixed;right:max(16px,calc(env(safe-area-inset-right,0px) + 16px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:min(380px,calc(100vw - 32px));background:var(--hl-yellow);border:2px solid #111;padding:14px 16px;z-index:45;box-shadow:5px 5px 0 #111}
+.tour .tbtn{min-height:36px;padding:0 12px;border:2px solid #111;background:#FFFFFF;color:#111;font-weight:700;box-shadow:2px 2px 0 #111}
+.tour .tbtn:active{transform:translate(2px,2px);box-shadow:none}
+.tour .tbtn.go{background:#111;color:#FFFFFF!important}
+.tour .tbtn[disabled]{opacity:.45}
+.tour p{margin:6px 0 10px;font-size:14px}
+.tour.min p,.tour.min .tnav{display:none}
+/* popups */
+.ov{position:fixed;inset:0;background:rgb(0 0 0 / .55);z-index:40;display:flex;align-items:flex-start;justify-content:flex-end;padding:calc(env(safe-area-inset-top,0px) + 64px) max(16px,env(safe-area-inset-right,0px)) 16px 16px;overflow:auto}
+.pop{width:min(400px,100%);background:var(--panel);border:2px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:6px 6px 0 var(--shadow)}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:2px solid var(--line);background:var(--panel)}
+.seg button{min-height:36px;border:0;background:transparent;color:var(--muted);font-weight:700}
+.seg button+button{border-left:2px solid var(--line)}
+.seg3{grid-template-columns:repeat(3,minmax(0,1fr));min-width:210px}.seg3 button{min-height:34px;font-size:12.5px;padding:0 8px}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--ink-bg);color:var(--ink-fg)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 18px);background:var(--ink-bg);color:var(--ink-fg);border:2px solid var(--line);padding:9px 14px;z-index:50;font-weight:700;max-width:calc(100vw - 32px);overflow-wrap:anywhere;box-shadow:4px 4px 0 var(--sec)}
+/* phone: bottom tab bar */
+.tabbar{display:none}
+@media (max-width:720px){
+  .nav{display:none}
+  h1{font-size:25px}
+  .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--panel);border-top:2px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+  .tabbar button{border:0;background:none;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:700;color:var(--soft)}
+  .tabbar button+button{border-left:1.5px solid var(--rule)}
+  .tabbar button[aria-current="page"]{background:var(--sec);color:#111}
+  .tabbar button[aria-current="page"] .sw{border-color:#111}
+  .more{position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 66px);z-index:46;background:var(--panel);border:2px solid var(--line);box-shadow:4px 4px 0 var(--shadow);display:flex;flex-direction:column;min-width:180px}
+  .more button{border:0;background:none;min-height:48px;text-align:left;padding:0 14px;font-weight:700;display:flex;align-items:center;gap:10px}
+  .more button+button{border-top:1.5px solid var(--rule)}
+  main.wrap{padding-bottom:230px}
+  .tour{bottom:calc(env(safe-area-inset-bottom,0px) + 72px)}
+  .toast{bottom:calc(env(safe-area-inset-bottom,0px) + 72px)}
+  .ov{padding-top:calc(env(safe-area-inset-top,0px) + 16px);padding-bottom:80px;justify-content:center}
+  .steps{grid-template-columns:repeat(5,minmax(104px,1fr));overflow-x:auto;padding:0 4px 6px 0}
+  .tools{margin-left:auto}
+  .settings-btn{display:none}
+  .subbar .status{font-size:11px}
+  .status .hide-sm{display:none}
+}
+@media (prefers-reduced-motion:reduce){.progress i,.btn{transition:none}}
+</style>
+
+<header class="top"><div class="wrap topin">
+  <div class="logo"><span>twin</span></div>
+  <nav class="nav" id="nav" aria-label="Main"></nav>
+  <div class="tools">
+    <button class="btn" data-act="ext">Extension popup</button>
+    <button class="btn settings-btn" data-act="nav-settings">Settings</button>
+  </div>
+</div>
+<div class="wrap subbar"><div class="status" id="status"></div>
+  <div class="tools2">
+    <div class="seg seg3" role="group" aria-label="Theme" id="themeSeg"><button data-act="theme-system" aria-pressed="true" title="Follow your device setting">System</button><button data-act="theme-light" aria-pressed="false">Light</button><button data-act="theme-dark" aria-pressed="false">Dark</button></div>
+  </div>
+</div>
+</header>
+<main class="wrap" id="view"></main>
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<div id="moreHost"></div>
+<aside class="tour" id="tour" aria-live="polite"></aside>
+<div id="overlay"></div>
+<div id="toastHost"></div>
+
+<script>
+const S = {
+  view:'today', jobsTab:'discover', jobId:null, step:'decide', peopleSel:'p1', peopleView:'queue', camp:false,
+  day:0, spend:0, scanned:false, extTab:'job', tour:0, tourMin:(window.matchMedia&&matchMedia('(max-width:720px)').matches),
+  jobs:[
+    {id:'j1', title:'Software Engineer I, Integrations', co:'Cohere Health', loc:'Remote US', age:'9 h', tier:'A', src:'Greenhouse', sig:'New grad title', grp:'worth', stage:'discover', steps:{}, truth:'none', applied:false},
+    {id:'j2', title:'Engineer – Full Stack', co:'Verizon', loc:'Irving, TX', age:'14 h', tier:'B', src:'Company site', sig:'You know 1 · ex-Deloitte', warm:true, grp:'worth', stage:'discover', steps:{}, truth:'none', applied:false},
+    {id:'j3', title:'Software Engineer – New Grad, 2027', co:'Domino Data Lab', loc:'Remote US', age:'2 d', tier:'B', src:'Ashby', sig:'Reposted · 2nd time', grp:'worth', stage:'applied', steps:{decide:1,prepare:1,reach:1,apply:1}, truth:'ok', applied:true, appliedDay:-8},
+    {id:'j4', title:'AI Engineer', co:'Lumen Voice AI (sample)', loc:'Dallas, TX', age:'3 h', tier:'A', src:"HN Who's hiring", sig:'Asks 3+ yrs · above band', grp:'worth', stage:'discover', steps:{}, truth:'none', applied:false},
+    {id:'j5', title:'Applied AI Researcher', co:'Midstream Health', loc:'Remote US', age:'1 d', tier:'B', src:'Lever', sig:'Research-leaning', fit:[60,68], gap:'Publications, research depth', lane:'research', grp:'maybe', stage:'discover', steps:{}, truth:'none', applied:false},
+    {id:'j6', title:'Machine Learning Engineer II', co:'Home Depot', loc:'Atlanta, GA', age:'2 d', tier:'C', src:'Workday', sig:'Title II · 3+ yrs', fit:[58,66], gap:'3+ yrs production ML', grp:'maybe', stage:'discover', steps:{}, truth:'none', applied:false},
+    {id:'j7', title:'Sales Engineer, AI', co:'Example Corp (sample)', loc:'Remote US', age:'1 d', tier:'C', src:'Built In', sig:'Customer-facing sales', fit:[40,50], gap:'Sales quota experience', grp:'skip', stage:'discover', steps:{}, truth:'none', applied:false}
+  ],
+  people:[
+    {id:'p1', name:'[Head of Engineering]', co:'Northbeam AI (sample)', title:'Head of Engineering', camp:'DFW AI startups', status:'later', trigger:'When a job opens there', why:'Met at DFW AI meetup; voice agents', src:'Saved from LinkedIn', last:'Oct 17 · 18 days ago', log:['Oct 13 · met at DFW AI meetup','Oct 14 · connection note sent, accepted','Oct 17 · asked about their eval setup, replied']},
+    {id:'p2', name:'[Founder]', co:'Lumen Voice AI (sample)', title:'Founder', camp:'DFW AI startups', status:'ready', trigger:'Now', why:'Building voice agents; your voice assessment work fits', src:'Pasted link', log:['Nov 2 · added from a pasted profile link']},
+    {id:'p3', name:'[Engineer, UMass alum]', co:'Plano Robotics (sample)', title:'Software Engineer', camp:'UMass alumni in AI', status:'connected', trigger:'Nudge in 3 d', why:'Alumni', src:'Connections.csv', last:'Oct 29 · 6 days ago', log:['Oct 28 · imported from Connections.csv','Oct 29 · message 1 sent']},
+    {id:'p4', name:'[Recruiter]', co:'Databricks', title:'University Recruiter', camp:null, job:'—', status:'replied', trigger:'Reply waiting', why:'Owns new-grad hiring', src:'Added by hand', last:'Oct 30 · they replied Nov 3', log:['Oct 30 · note sent','Nov 3 · replied with advice']},
+    {id:'p5', name:'[Engineer, ex-Deloitte]', co:'Verizon', title:'Senior Engineer', camp:null, status:'known', trigger:'—', why:'Shared employer (Deloitte)', src:'Connections.csv', log:['In your LinkedIn connections']}
+  ],
+  cos:[{name:'Cohere Health',tier:'A',roles:3,people:'0',board:'Greenhouse · ok'},{name:'Verizon',tier:'B',roles:41,people:'1',board:'Company site · ok'},{name:'Northbeam AI (sample)',tier:'A',roles:0,people:'1 saved for later',board:'Ashby · ok'},{name:'Lumen Voice AI (sample)',tier:'A',roles:1,people:'1 in campaign',board:'HN · ok'}],
+  sugSeen:[{name:'Riverline Data (sample)',why:'2 roles seen on Lever this week'},{name:'Pecan Robotics (sample)',why:'1 role seen on Built In Dallas'}],
+  sugFund:[{name:'Mesquite AI (sample)',why:'Series A · announced Nov 3'},{name:'Lone Star Vision (sample)',why:'Seed · announced Nov 1'}],
+  coPreview:null,
+  boards:[{co:'Acme Robotics (sample)',st:'fail',msg:'Timed out on the last 2 scans'},{co:'Globex Labs (sample)',st:'fail',msg:'Board link returns "not found" (404) since Nov 2'}],
+  interview:null, debriefed:false, followDraft:false, sentNotes:0, refAsked:0
+};
+
+const TOUR = [
+  {view:'today', t:'Your morning', p:'The scan ran at 7:04 and everything that needs you today is in one ranked list: replies, jobs to apply to, notes due, decisions. Work it top to bottom.'},
+  {view:'jobs', tab:'discover', t:'Discover: what the scan found', p:'Free sorting by title and location put 4 jobs in "Worth a look". "Why didn\'t I see…?" shows what the filters removed. Click Evaluate on Cohere Health.'},
+  {job:'j1', step:'decide', t:'Decide', p:'The cheap screen gives five separate answers and suggests Tier A or Tier B from your rule. Tier A tailors a resume; Tier B attaches one of your general resumes from Twin at no cost. Choose "Tailor resume (Tier A)" here.'},
+  {job:'j1', step:'prepare', t:'Prepare: the truth view', p:'Build the resume. Every line shows where it came from. One line has no source, so the download is blocked until you remove or replace it.'},
+  {job:'j1', step:'reach', t:'Reach', p:'Suggested people for this job, warm paths first. Draft a note, copy it, send it yourself, then mark it sent.'},
+  {job:'j1', step:'apply', t:'Apply', p:'The form is filled field by field. Fields only you can answer are flagged. It stops before Submit: you click it on the real site, then tell twin.'},
+  {job:'j1', step:'follow', t:'Follow up', p:'A follow-up is scheduled for day 7. Use "Skip ahead 7 days" to see the draft appear on Today.'},
+  {view:'jobs', tab:'board', t:'Board view', p:'Every job by stage, Offer included. Use a card\'s menu to move it; Rejected asks where it was rejected, Offer asks for the outcome.'},
+  {ext:'person', t:'Save a person for later', p:'On a LinkedIn profile the extension opens on the Person tab. Save them to a campaign with a trigger such as "when a job opens there".'},
+  {view:'people', camp:true, t:'A campaign with no job', p:'Add people by uploading a list, pasting links, saving from LinkedIn, or by hand. "Later" people wake up on a date or when something happens.'},
+  {view:'people', camp:true, t:'A trigger fires', p:'Click "Simulate: Northbeam posts a job". The scan finds the role, the saved person wakes up, and a referral ask appears on Today.'},
+  {view:'today', t:'A reply becomes an interview', p:'On Today, click "Paste a reply" and load a sample email (rejection, invite, assessment, confirmation, offer). It is matched to a job, classified, and nothing changes until you confirm. The INVITE item works too.'},
+  {view:'interviews', t:'Interviews', p:'Each process shows its stages. After a round, record what they asked, insights and details, how it went and the next step. Patterns across all your interviews build up on the right.'},
+  {view:'insights', t:'Insights', p:'Where applications stall, which kind of access and which sources get screens, how fast you apply, and the patterns behind rejections.'},
+  {view:'settings', t:'Settings', p:'Models and spend cap, scan times and filters, weekly targets and caps, your Twin folder, and a developer area for tuning: every model call, prompt versions compared, and where you overrode a suggestion.'}
+];
+
+const $ = (s,r=document)=>r.querySelector(s);
+const job = id => S.jobs.find(j=>j.id===id);
+const person = id => S.people.find(p=>p.id===id);
+const hood = (t,ours) => `<div class="hood${ours?' ours':''}">${ours?'career-OS: ':'career-ops: '}${t}</div>`;
+function toast(m){const h=$('#toastHost');h.innerHTML=`<div class="toast" role="status">${m}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>h.innerHTML='',2400)}
+function go(view,extra={}){Object.assign(S,{view},extra);render();window.scrollTo({top:0})}
+
+/* ---------- Today ---------- */
+function queue(){
+  const q=[];
+  if(S.interview && !S.debriefed) q.push({tag:'INTERVIEW',cls:'t-int',w:100,what:`<b>Tomorrow 10:00 · ${S.interview.co} recruiter screen</b><div class="muted small">Phone · 30 min · [Recruiter] · record what happened afterwards</div>`,mins:5,btn:['Open','open-int']});
+  if(!S.interview) q.push({tag:'INVITE',cls:'t-reply',w:95,what:`<b>Domino Data Lab replied to your application</b><div class="muted small">“We'd like to set up a 30-minute call…” · reads like an interview invite</div>`,mins:3,btn:['Review','invite'],h:hood('reply-watch.mjs classifies the email, you confirm')});
+  const p4=person('p4'); if(p4.status==='replied') q.push({tag:'REPLY',cls:'t-reply',w:90,what:`<b>[Recruiter] at Databricks replied</b><div class="muted small">Advice given · next: thank, connect your fit, ask for a referral</div>`,mins:5,btn:['Open draft','reply-p4']});
+  const p1=person('p1'); if(p1.status==='woken') q.push({tag:'LATER → NOW',cls:'t-camp',w:88,what:`<b>${p1.name} at ${p1.co}: their team just posted a role</b><div class="muted small">Saved for later · trigger fired · referral ask drafted</div>`,mins:5,btn:['Open','person-p1']});
+  S.jobs.filter(j=>j.stage==='inprogress'&&!j.applied).forEach(j=>q.push({tag:'APPLY',cls:'t-apply',w:80,what:`<b>${j.title} · ${j.co}</b><div class="muted small">Posted ${j.age} · ${j.steps.prepare?'resume ready':'resume not built yet'} · ${j.warm?'you know someone there':'no contact yet'}</div>`,mins:20,btn:['Continue','job-'+j.id]}));
+  const disc=S.jobs.filter(j=>j.stage==='discover'&&j.grp==='worth').length;
+  if(disc) q.push({tag:'SCAN',cls:'t-scan',w:75,what:`<b>Morning scan: ${disc} worth a look</b><div class="muted small">126 seen → 46 new → 18 passed your filters · $0.00</div>`,mins:10,btn:['Review','discover'],h:hood('node scan.mjs --since 3 --verify --json, twice a day')});
+  const ready=S.people.filter(p=>p.status==='ready').length;
+  if(ready) q.push({tag:'CAMPAIGN',cls:'t-camp',w:60,what:`<b>DFW AI startups: ${ready} connection note${ready>1?'s':''} due</b><div class="muted small">No job in mind · drafts ready · daily cap 5</div>`,mins:5*ready,btn:['Work list','campaign']});
+  (S.tasks||[]).filter(t=>!t.done).forEach((t,i)=>q.push({tag:'NEEDS ACTION',cls:'t-reply',w:92,what:`<b>${t.co}: ${t.what}</b><div class="muted small">Due ${t.due} · from their email</div>`,mins:t.mins||60,btn:['Done','task-'+S.tasks.indexOf(t)]}));
+  S.jobs.filter(j=>j.applied&&!j.screen&&!j.rejected&&!j.offer&&(S.day-(j.appliedDay??S.day))>=7&&!j.followed).forEach(j=>q.push({tag:'FOLLOW UP',cls:'',w:50,what:`<b>${j.co} · applied ${S.day-j.appliedDay} days ago, no reply</b><div class="muted small">Short email to the hiring manager drafted</div>`,mins:5,btn:['Open draft','follow-'+j.id],h:hood('followup-cadence.mjs')}));
+  S.jobs.filter(j=>j.grp==='maybe'&&j.stage==='discover'&&j.id==='j5').forEach(j=>q.push({tag:'DECIDE',cls:'',w:40,what:`<b>${j.title} · ${j.co}</b><div class="muted small">Borderline · nothing is spent until you decide</div>`,mins:2,btn:['Decide','eval-'+j.id]}));
+  return q.sort((a,b)=>b.w-a.w);
+}
+function vToday(){
+  const q=queue(); const mins=q.reduce((a,b)=>a+b.mins,0);
+  const applied=S.jobs.filter(j=>j.applied).length;
+  return `
+  <div class="row between"><div><div class="eyebrow">Day ${S.day+1} · sample data</div><h1>${q.length} things, about ${mins} minutes</h1></div>
+  <div class="row"><button class="btn" data-act="reply-open">Paste a reply</button><button class="btn" data-act="ext">+ Save job or person</button></div></div>
+  <div class="targets"><span>Applications <b class="mono">${4+applied}/12</b></span><span>Messages <b class="mono">${11+S.sentNotes}/30</b></span><span>Referral asks <b class="mono">${1+S.refAsked}/4</b></span><span>New people <b class="mono">${3+S.people.length-5}/8</b></span><span>Prep hours <b class="mono">9/20</b></span></div>
+  <div class="insight">Referred applications reached a screen far more often than cold ones this month. Most jobs on today's list have no contact yet.</div>
+  <ol class="q">${q.map(i=>`<li><span class="tag ${i.cls}">${i.tag}</span><div class="what">${i.what}${i.h||''}</div><span class="xs muted">${i.mins} min</span><button class="btn ${i.w>=80?'pri':''}" data-act="${i.btn[1]}">${i.btn[0]}</button></li>`).join('')}</ol>
+  <div class="xs muted">Ranked by urgency × value: interviews, then replies, fresh jobs with resumes ready, notes due, follow-ups, decisions.</div>`;
+}
+
+/* ---------- Jobs ---------- */
+function vJobs(){
+  const t=S.jobsTab;
+  const counts={discover:S.jobs.filter(j=>j.stage==='discover').length,inprogress:S.jobs.filter(j=>j.stage==='inprogress').length,applied:S.jobs.filter(j=>j.applied).length};
+  const tabs=[['discover','Discover'],['inprogress','In progress'],['applied','Applied'],['board','Board view'],['companies','Companies']];
+  let body='';
+  if(t==='discover'){
+    const grp=(g,label,note,open)=>{const js=S.jobs.filter(j=>j.stage==='discover'&&j.grp===g);
+      return `<details class="panel" ${open?'open':''}><summary style="cursor:pointer;min-height:28px"><b>${label}</b> <span class="mono muted">${js.length}</span> <span class="small muted">· ${note}</span></summary>
+      <div class="list" style="margin-top:8px">${js.map(j=>`<div class="item"><div class="grow"><b>${j.title}</b><div class="small muted">${j.co} · ${j.loc} · Tier ${j.tier} · ${j.src}</div></div>
+      <span class="chip ${/h$/.test(j.age)?'c-ok':''}">${j.age}</span><span class="chip ${j.warm?'c-camp':/above|Reposted|3\+/.test(j.sig)?'c-warn':''}">${j.sig}</span>
+      <button class="btn" data-act="eval-${j.id}">Evaluate</button><button class="btn link" data-act="skip-${j.id}">Skip</button></div>`).join('')||'<div class="muted small" style="padding:8px 0">Nothing here.</div>'}</div></details>`};
+    body=`
+    <div class="panel row" style="gap:8px 22px"><span><span class="dot"></span><b>${S.scanned?'Scan done just now':'Morning scan done 7:04'}</b></span><span class="muted">214 companies · 6 boards</span><span class="muted"><b class="mono">126</b> seen → <b class="mono">46</b> new → <b class="mono">18</b> passed filters</span><span class="muted">5 closed postings dropped</span><span class="mono xs" style="color:var(--ok)">$0.00</span><span style="flex:1"></span><span class="small muted">Next scan 13:00</span><button class="btn" data-act="scan">Scan now</button>
+    ${hood('scan.mjs (55+ job sources) · liveness check · repost detection · zero-token title/location triage')}</div>
+    <div class="row">${(()=>{const n=S.jobs.filter(j=>j.stage==='discover'&&j.grp==='worth').length;return n?`<button class="btn pri" data-act="evalall">Evaluate all ${n} worth a look · est. $${(n*0.01).toFixed(2)}</button>`:''})()}<button class="btn" data-act="li-open" aria-expanded="${!!S.liOpen}">Paste a LinkedIn job alert</button></div>
+    ${S.liOpen?`<div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Paste a LinkedIn job alert</h2><label class="f" for="liText">The alert email, as you received it<textarea id="liText" style="min-height:120px;font-family:var(--mono);font-size:12.5px">From: LinkedIn Job Alerts\nSubject: 3 new jobs for "software engineer new grad"\n\nSoftware Engineer, New Grad · Pecan Robotics (sample) · Dallas, TX\nAI Engineer I · Mesquite AI (sample) · Remote\nSoftware Engineer I, Integrations · Cohere Health · Remote</textarea></label>
+    <div class="row"><button class="btn pri" data-act="li-import">Add jobs to Discover</button><button class="btn link" data-act="li-open">Cancel</button><span class="xs muted">No Google account needed · $0.00</span></div>${hood('linkedin-import.mjs')}</div>`:''}
+    <div class="cols"><div class="main">${grp('worth','Worth a look','title and location match',true)}${grp('maybe','Maybe','partial match, or location needs a move',true)}${grp('skip','Skip','kept so you can overrule',false)}</div>
+    <div class="side"><div class="panel small"><b>Why didn't I see…?</b><div class="muted">28 filtered out this scan</div><div class="mono xs" style="display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin-top:6px"><span>Senior / Staff title</span><span>17</span><span>Outside US</span><span>6</span><span>Off-target title</span><span>5</span></div></div>
+    <div class="panel small" style="display:flex;flex-direction:column;gap:8px"><div class="row between"><b>Board health</b>${S.boards.some(b=>b.st!=='ok')?`<button class="btn" style="min-height:32px" data-act="retry-all">Retry all</button>`:''}</div>
+    ${S.boards.map((b,i)=>`<div style="border-top:1px solid var(--line);padding-top:6px"><div class="row between"><b>${b.co}</b><span class="chip ${b.st==='ok'?'c-ok':b.st==='retrying'?'':'c-warn'}">${b.st==='ok'?'Working':b.st==='retrying'?'Retrying…':'Not responding'}</span></div><div class="xs muted">${b.msg}</div>${b.st==='fail'?`<div class="row" style="margin-top:4px"><button class="btn" style="min-height:32px" data-act="retry-${i}">Retry</button>${b.moved?`<button class="btn link" data-act="fixurl-${i}">Update board link</button>`:''}</div>`:''}</div>`).join('')}
+    ${hood('portal health log · validate-portals · dead-board detection')}</div></div></div>`;
+  } else if(t==='board'){
+    const cols=['In progress','Applied','Screen','Interview','Offer','Rejected','Skipped'];
+    body=`<div class="xs muted">Move a card with its menu (works on phone too). Moving to Rejected asks where it was rejected; moving to Offer asks for the outcome.</div>
+    <div style="overflow-x:auto;padding:4px 6px 10px 0"><div style="display:grid;grid-template-columns:repeat(7,minmax(210px,1fr));gap:12px;min-width:1520px">
+    ${cols.map(c=>{const js=S.jobs.filter(j=>boardCol(j)===c);return `<section class="panel" style="padding:10px;box-shadow:3px 3px 0 var(--shadow);display:flex;flex-direction:column;gap:8px" aria-label="${c}"><div class="row between"><h2 style="font-size:16px">${c}</h2><span class="mono xs">${js.length}</span></div>
+    ${js.map(j=>`<div style="border:2px solid var(--line);padding:8px;background:var(--panel);display:flex;flex-direction:column;gap:6px"><b class="small">${j.title}</b><div class="xs muted">${j.co}</div>
+    ${j.offer?`<span class="chip c-ok" style="width:fit-content">Offer · ${j.offerStatus||'pending'}</span>`:j.rejected?`<span class="chip c-bad" style="width:fit-content">Rejected ${j.rejFrom}</span>`:''}
+    ${S.boardAsk&&S.boardAsk.id===j.id?(S.boardAsk.to==='Rejected'?`<div class="xs"><b>Rejected from?</b></div><div class="row" style="gap:6px">${['no screen','after screen','after interview'].map(x=>`<button class="btn" style="min-height:30px;font-size:12.5px" data-act="bset-rej-${j.id}-${x.replace(/ /g,'_')}">${x}</button>`).join('')}</div>`:`<div class="xs"><b>Offer outcome?</b></div><div class="row" style="gap:6px">${['pending','accepted','declined'].map(x=>`<button class="btn" style="min-height:30px;font-size:12.5px" data-act="bset-off-${j.id}-${x}">${x}</button>`).join('')}</div>`):
+    `<label class="f" style="font-size:12px">Move to<select class="mv" data-id="${j.id}" style="min-height:32px;font-size:13px"><option value="">—</option>${cols.filter(x=>x!==c).map(x=>`<option>${x}</option>`).join('')}</select></label>`}</div>`).join('')||'<div class="xs muted">Empty</div>'}</section>`}).join('')}
+    </div></div>${hood('board rules from career-OS domain/board.py · Offer stage added (PB-D21)',true)}`;
+  } else if(t==='inprogress'||t==='applied'){
+    const js=S.jobs.filter(j=>t==='applied'?j.applied:(j.stage==='inprogress'));
+    body=`<div class="panel"><div class="list">${js.map(j=>`<div class="item"><div class="grow"><b>${j.title}</b><div class="small muted">${j.co} · ${j.loc}</div></div><span class="chip ${j.rejected?'c-bad':j.offer?'c-ok':''}">${j.offer?'Offer':j.rejected?'Rejected '+j.rejFrom:j.screen?'Screen':j.applied?'Applied · day '+(S.day-j.appliedDay)+(j.received?' · received':''):'Next: '+nextStep(j)}</span><button class="btn" data-act="job-${j.id}">Open</button></div>`).join('')||'<div class="muted small">Nothing yet. Evaluate a job in Discover.</div>'}</div></div>`;
+  } else {
+    body=`<div class="cols"><div class="main">
+    <div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Add companies</h2>
+    ${S.coPreview?`<div class="list">${S.coPreview.map(p=>`<div class="item"><div class="grow"><b>${p.name}</b><div class="small ${p.found?'muted':''}" style="${p.found?'':'color:var(--warn)'}">${p.found?p.board+' board found · '+p.roles+' open roles':'No public job board found · add a careers URL instead'}</div></div><span class="chip ${p.found?'c-ok':'c-warn'}">${p.found?'Ready':'Not found'}</span></div>`).join('')}</div>
+    <div class="row"><button class="btn pri" data-act="co-add" ${S.coPreview.some(p=>p.found)?'':'disabled'}>Add ${S.coPreview.filter(p=>p.found).length} to tracked companies</button><button class="btn link" data-act="co-cancel">Cancel</button></div>`:
+    `<label class="f" for="coNames">Company names, one per line<textarea id="coNames">Prairie AI (sample)\nBluebonnet ML (sample)\nTrinity Agents (sample)</textarea></label><div class="row"><button class="btn pri" data-act="co-resolve">Find job boards</button><span class="xs muted">Preview first · $0.00</span></div>`}
+    ${hood('discover-ats.mjs (zero-token, preview by default)')}</div>
+    <div class="panel"><div class="tbl"><table><thead><tr><th>Company</th><th>Tier</th><th>Open roles</th><th>People you know</th><th>Board</th></tr></thead><tbody>
+    ${S.cos.map((c,i)=>`<tr><td><b>${c.name}</b></td><td><label class="f" style="min-width:64px"><span class="sr" style="position:absolute;left:-9999px">Tier for ${c.name}</span><select class="tier" data-i="${i}" style="min-height:32px">${['A','B','C'].map(t=>`<option ${c.tier===t?'selected':''}>${t}</option>`).join('')}</select></label></td><td class="mono">${c.roles}</td><td class="small">${c.people}</td><td class="small">${c.board}</td></tr>`).join('')}</tbody></table></div>${hood('portals.yml is generated from this table by the bridge')}</div></div>
+    <div class="side">
+    <div class="panel small" style="display:flex;flex-direction:column;gap:6px"><b>Seen by your scans, not tracked</b>${S.sugSeen.length?S.sugSeen.map((c,i)=>`<div class="item" style="padding:8px 0"><div class="grow" style="flex-basis:140px"><b>${c.name}</b><div class="xs muted">${c.why}</div></div><button class="btn" style="min-height:32px" data-act="sug-add-seen-${i}">Add</button><button class="btn link" data-act="sug-dis-seen-${i}">Dismiss</button></div>`).join(''):'<div class="muted">Nothing new.</div>'}${hood('discover-new-companies.mjs')}</div>
+    <div class="panel small" style="display:flex;flex-direction:column;gap:6px"><b>Recently funded</b>${S.sugFund.length?S.sugFund.map((c,i)=>`<div class="item" style="padding:8px 0"><div class="grow" style="flex-basis:140px"><b>${c.name}</b><div class="xs muted">${c.why}</div></div><button class="btn" style="min-height:32px" data-act="sug-add-fund-${i}">Add</button><button class="btn link" data-act="sug-dis-fund-${i}">Dismiss</button></div>`).join(''):'<div class="muted">Nothing new.</div>'}<div class="xs muted">Funding also wakes people saved for later at that company.</div>${hood('company-funded.mjs (structured public feeds, report only)')}</div>
+    </div></div>`;
+  }
+  return `<h1>Jobs</h1><div class="subtabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" aria-selected="${t===k}" data-act="tab-${k}">${l}${counts[k]!=null?` <span class="mono xs">${counts[k]}</span>`:''}</button>`).join('')}</div>${body}`;
+}
+function boardCol(j){if(j.offer)return 'Offer';if(j.rejected)return 'Rejected';if(j.interviewStage)return 'Interview';if(j.screen)return 'Screen';if(j.applied)return 'Applied';if(j.stage==='inprogress')return 'In progress';if(j.grp==='skip')return 'Skipped';return null}
+function moveTo(j,to){const reset=()=>{j.offer=false;j.rejected=false;j.interviewStage=false;j.screen=false};
+  if(to==='In progress'){reset();j.applied=false;j.stage='inprogress'}
+  else if(to==='Applied'){reset();if(!j.applied){j.applied=true;j.appliedDay=S.day}j.stage='inprogress'}
+  else if(to==='Screen'){reset();j.applied=true;j.appliedDay??=S.day;j.screen=true;j.stage='inprogress'}
+  else if(to==='Interview'){reset();j.applied=true;j.appliedDay??=S.day;j.screen=true;j.interviewStage=true;j.stage='inprogress'}
+  else if(to==='Skipped'){reset();j.applied=false;j.stage='discover';j.grp='skip'}
+  else if(to==='Rejected'||to==='Offer'){S.boardAsk={id:j.id,to};return}
+  S.boardAsk=null;toast('Moved to '+to)}
+function nextStep(j){return !j.steps.decide?'Decide':!j.steps.prepare?'Prepare':!j.steps.reach?'Reach':!j.steps.apply?'Apply':'Follow up'}
+
+/* ---------- Job stepper ---------- */
+const BASE=[['Priya_Balakrishnan_Resume_FullStack_AI.pdf','fullstack'],['Priyamvadha_Balakrishnan_FullStack_AI_Engineer_Resume.pdf','fullstack'],['Priya_Balakrishnan_Research_Engineer_Resume.pdf','research'],['20260824_General_Research_Engineer_Resume.pdf','research']];
+function fitOf(j){return j.fit||[72,80]}
+function hoursOf(j){const m=String(j.age).match(/^(\d+)\s*(h|d)/);return m?(+m[1])*(m[2]==='d'?24:1):999}
+function suggest(j){const f=fitOf(j);const a=j.warm||(f[0]>=70&&hoursOf(j)<72);
+  const why=a?(j.warm?'You know someone at '+j.co+', so this application is worth a tailored resume.':'Fit '+f[0]+'–'+f[1]+' and posted '+j.age+' ago: it meets your Tier A rule, so a tailored resume (~$0.30) is worth it.')
+   :('Fit '+f[0]+'–'+f[1]+(j.gap?' (gap: '+j.gap+')':'')+', no contact there'+(hoursOf(j)>=72?', posted '+j.age+' ago':'')+'. It doesn\'t meet your Tier A rule, so a base resume is enough. Nothing is spent.');
+  return {tier:a?'A':'B',why}}
+function defaultBase(j){return (BASE.find(b=>b[1]===(j.lane||'fullstack'))||BASE[0])[0]}
+const STEPS=[['decide','Decide'],['prepare','Prepare'],['reach','Reach'],['apply','Apply'],['follow','Follow up']];
+function vJob(){
+  const j=job(S.jobId);
+  const stepHtml=STEPS.map(([k,l],i)=>{const done=k==='follow'?j.followed:j.steps[k];const cur=S.step===k;return `<button class="${cur?'cur':done?'done':''}" data-act="step-${k}"><b>${i+1} · ${l}</b><span>${done?'Done':cur?'Now':'—'}</span></button>`}).join('');
+  let b='';
+  if(S.step==='decide'){
+    const sg=suggest(j), f=fitOf(j);
+    b=`<div class="dec"><div><div class="lab">Eligibility</div><b style="color:var(--ok)">Pass · 4/4</b><div class="xs muted">US, entry title, 0–2 yrs</div></div>
+    <div><div class="lab">Capability</div><b class="mono">${f[0]}–${f[1]}</b><div class="xs muted">Gap: ${j.gap||'HL7/FHIR (learnable)'}</div></div>
+    <div><div class="lab">Preference</div><b>Good</b><div class="xs muted">Health AI · salary not listed</div></div>
+    <div style="background:var(--warn-bg)"><div class="lab">Access</div><b style="color:var(--warn)">${j.warm?'Warm':'Cold'}</b><div class="xs muted">${j.warm?'You know 1 person':'2 people suggested'}</div></div>
+    <div style="background:var(--ink-bg);color:var(--ink-fg);border-color:var(--ink-bg)"><div class="lab" style="color:inherit;opacity:.8">Action</div><b>${sg.tier==='A'?'Apply now · tailored':'Apply · base resume'}</b><div class="xs" style="opacity:.8">posted ${j.age}</div></div></div>
+    ${hood('modes/oferta.md (A–G evaluation) on the economy tier · ~$0.01',false)}${hood('scoring v2: five separate decisions (rules/scoring.json)',true)}
+    <div class="panel" style="display:flex;flex-direction:column;gap:10px;box-shadow:4px 4px 0 var(--hl-yellow)"><div class="row between"><b>Suggested: ${sg.tier==='A'?'Tier A · tailor a resume':'Tier B · quick apply with a base resume'}</b><span class="chip">Your Tier A rule</span></div>
+    <div class="small">${sg.why}</div>
+    <label class="f" for="baseRes">Base resume for quick apply · from Twin › 02_Resume_System/General_Resume<select id="baseRes">${BASE.map(([n])=>`<option ${n===(j.base||defaultBase(j))?'selected':''}>${n}</option>`).join('')}</select></label>
+    <div class="xs muted">The rule is in Settings › Targets and caps. You can always choose the other option.</div>${hood('domain/routing.py · Tier A rule from settings · base resumes listed from your Twin folder',true)}</div>
+    <div class="row"><button class="btn ${sg.tier==='A'?'pri':''}" data-act="tier-a">Tailor resume (Tier A)${sg.tier==='A'?' · suggested':''}</button><button class="btn ${sg.tier==='B'?'pri':''}" data-act="tier-b">Quick apply with base resume (Tier B · $0)${sg.tier==='B'?' · suggested':''}</button><button class="btn link" data-act="skipjob">Skip this job</button></div>`;
+  } else if(S.step==='prepare'){
+    if(j.base) b=`<div class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="row between"><h2>Base resume attached</h2><span class="chip c-ok">Tier B · $0</span></div>
+      <div class="mono small" style="overflow-wrap:anywhere">${j.base}</div><div class="xs muted">Twin › 02_Resume_System/General_Resume · used as it is, no tailoring for this job</div>
+      <div class="row"><button class="btn pri" data-act="step-reach">Continue to Reach</button><button class="btn" data-act="to-tier-a">Tailor instead (Tier A) · est. $0.30</button></div>${hood('base resume attached as-is; no generation call',true)}</div>`;
+    else if(j.truth==='none') b=`<div class="panel"><b>Build the tailored resume</b><p class="small muted">Uses your Master Resume and the matching lane file only. Every line is checked against those files, then compiled to one page.</p><div class="progress" id="pg"><i></i></div><div class="row" style="margin-top:10px"><button class="btn pri" data-act="build">Build resume · est. $0.30</button></div>${hood('Stage 0 truth gate · LaTeX one-page fit loop · 85-point rubric',true)}</div>`;
+    else b=`<div class="cols"><div class="main panel"><div class="row between"><h2>Resume · truth view</h2><span class="xs muted">green traced · blue reworded · red no source</span></div>
+      <div class="bullet b-ok">○ [Verified bullet with its number, copied from your lane file]</div>
+      <div class="bullet b-re">○ Built <b>REST API integrations</b> that [same verified outcome and number]<div class="src"><div class="muted">Source · Role_5_Software_Engineer_FullStack.md</div><div class="mono"><del>Built backend services</del> <ins>Built REST API integrations</ins> that [same outcome]</div><div class="muted">Wording only · number unchanged · keyword added</div></div></div>
+      ${j.truth==='bad'?`<div class="bullet b-bad">○ Integrated <b>HL7/FHIR</b> clinical data feeds for [claim]<div style="color:var(--bad);font-weight:600;margin-top:6px" class="small">No source in your Master Resume or lane files. Download is blocked.</div><div class="row" style="margin-top:8px"><button class="btn bad" data-act="fixtruth">Remove line</button><button class="btn" data-act="fixtruth">Replace with closest true bullet</button><button class="btn" data-act="contest">I have this experience</button></div></div>`:j.gapFixed?`<div class="bullet b-ok">○ ${j.cx.text}<div class="src"><div class="muted">Source · Master_Resume.md › ${j.cx.where}${j.gapFixed==='added'?' · added by you today':' · existing line'}</div><div class="muted">Your wording · no numbers added that the source doesn't have</div></div></div>`:`<div class="bullet b-ok">○ [Closest true bullet: verified integration work, with number]</div>`}
+      <div class="bullet b-ok">○ [Verified bullet]</div>${contestPanel(j)}</div>
+      <div class="side"><div class="panel"><div class="row between"><b>Score</b><span class="mono" style="font-size:22px">${j.gapFixed?90:88}</span></div><div class="small muted">1 page · 97% full · keywords ${j.gapFixed?88:84}%</div><div class="small" style="color:${j.truth==='bad'?'var(--bad)':'var(--ok)'}">${j.truth==='bad'?'Truth check: 1 line has no source':'Truth check: every line traced'}</div>
+      <button class="btn ${j.truth==='bad'?'':'pri'}" style="width:100%;margin-top:10px" ${j.truth==='bad'?'disabled':''} data-act="download">${j.truth==='bad'?'Download PDF (blocked)':'Download PDF'}</button></div>
+      <div class="panel small"><b>Honest gaps</b>${j.gapFixed?`<div style="color:var(--ok)">None open. HL7/FHIR is now backed by your Master Resume.</div>`:`<div class="muted">HL7/FHIR: no proof found in your Master Resume. Mention it as something you're learning, or contest it if you have done it.</div><button class="btn" style="margin-top:8px" data-act="contest">Contest this gap</button>`}</div>
+      <div class="panel small" style="display:flex;flex-direction:column;gap:8px"><b>Cover letter</b>${j.cover?`<div class="draft">Dear Cohere Health team,\n\nI'm applying for Software Engineer I, Integrations because your prior-authorization work removes manual review, which is the kind of problem I like solving. [Verified proof point from your Master Resume, with its number.] [Second verified proof point tied to integrations.]\n\nI'd welcome the chance to talk about how I can help the Integrations team.\n\n[Your name]</div><div class="row"><span class="xs muted mono">96 / 250 words · every claim traced</span><span style="flex:1"></span><button class="btn" style="min-height:32px" data-act="copy-cover">Copy</button></div>`:`<div class="muted">Only on request. Up to 250 words, same truth check as the resume.</div><button class="btn" style="width:fit-content" data-act="cover">Write a cover letter · est. $0.02</button>`}${hood('modes/cover.md (adapted)')}</div>
+      <div class="panel small" style="display:flex;flex-direction:column;gap:8px"><b>Application questions</b><div class="muted">${QA(j).length} found · drafted from your answer bank and Master Resume</div>
+      ${QA(j).map((x,i)=>`<div style="border-top:1px solid var(--line);padding-top:8px"><div style="font-weight:600">${x.q}</div><div class="muted" style="margin-top:2px">${x.a}</div>${x.note?`<div class="xs" style="color:var(--ok);margin-top:2px">${x.note}</div>`:''}
+      ${j.qaEdit===i?`<label class="f" for="qa${i}" style="margin-top:6px">What should change?<textarea id="qa${i}">Mention the voice assessment project and keep it under 100 words</textarea></label><div class="row" style="margin-top:6px"><button class="btn pri" data-act="qa-apply-${i}">Update answer</button><button class="btn link" data-act="qa-cancel">Cancel</button></div><div class="xs muted">New experience you mention goes through the same Master Resume check as Honest gaps.</div>`:`<button class="btn link" style="padding:0;min-height:32px" data-act="qa-edit-${i}">Ask for a change</button>`}</div>`).join('')}
+      ${hood('application-answers.mjs + modes/cover.md')}${hood('answers checked against Master Resume before saving',true)}</div></div></div>`;
+  } else if(S.step==='reach'){
+    const pp=j.warm?[person('p5')]:[{id:'sugg',name:'[Engineering Manager], Integrations',why:'Owns the role · posting under 7 days'},{id:'sugg2',name:'[Engineer], UMass alum',why:'Alumni warm path'}];
+    b=`<div class="cols"><div class="main panel"><h2>People for this job</h2><div class="small muted">Health-tech, Series C: message an employee first, ask for a referral on message 2 or 3.</div>
+    ${pp.map(p=>`<div class="item"><div class="grow"><b>${p.name}</b><div class="small muted">${p.why}</div></div><button class="btn" data-act="draft">Draft note</button></div>`).join('')}
+    ${j.draft?`<div class="draft" id="dr">Hi [Name], I saw the Integrations team is hiring and just applied for SWE I. I built [verified integration project] and I'm learning FHIR now. I'd value your take on what the team works on day to day.</div><div class="row"><span class="xs muted mono">212 / 300 characters · only verified facts</span><span style="flex:1"></span><button class="btn" data-act="copy">Copy</button><button class="btn pri" data-act="sent">I sent it</button></div>`:''}
+    ${hood('contacto mode · contact-lookup.mjs · linkedin-join.mjs (your Connections.csv)')}</div>
+    <div class="side"><div class="panel small"><b>Search LinkedIn</b><div class="mono xs muted" style="margin-top:6px;overflow-wrap:anywhere">"Cohere Health" integrations engineer</div><div class="muted" style="margin-top:6px">Opens a LinkedIn search in a new tab. Nothing is scraped.</div></div></div></div>`;
+  } else if(S.step==='apply'){
+    const F=[['Name','[Your name]'],['Email','[email]'],['Resume','Cohere_SWE_I_Resume.pdf'],['LinkedIn','linkedin.com/in/[you]'],['Work authorization','From your answer bank'],['Years of experience','1'],['Why Cohere Health?','Drafted from your kit'],['Demographic questions','You answer these']];
+    const n=j.fill||0;
+    b=`<div class="cols"><div class="main panel"><div class="row between"><h2>Fill the application</h2><span class="chip c-warn">Stops before Submit</span></div>
+    <div class="small muted">Opens the real form on Greenhouse and fills it with you. Knock-out check first: experience, degree and work authorization all pass.</div>
+    <div class="form">${F.map((f,i)=>`<div class="field ${i<n?(i===7?'you':'filled'):''}"><div class="xs muted">${f[0]}</div><div class="v">${i<n?f[1]:'…'}</div></div>`).join('')}</div>
+    <div class="row">${n<8?`<button class="btn pri" data-act="fill">${n?'Filling…':'Fill the form'}</button>`:`<span class="small">Filled 7 of 8. Review it, answer the flagged field, and click Submit on the site yourself.</span><span style="flex:1"></span><button class="btn pri" data-act="submitted">I submitted it</button>`}</div>
+    ${hood('apply mode (Playwright, never submits) · knock-out pre-scan · ATS quirks for Ashby, Greenhouse, Lever, Workable')}</div></div>`;
+  } else {
+    b=`<div class="panel"><h2>Follow up</h2>${j.applied?`<p class="small">Applied on day ${j.appliedDay+1}. If there's no reply, a short email to the hiring manager is due on day ${j.appliedDay+8}.</p>
+    <div class="row"><button class="btn" data-act="skip7">Skip ahead 7 days</button><button class="btn" data-act="reply-open">Paste a reply</button><button class="btn" data-act="today">Back to Today</button></div>`:'<p class="small muted">Available after you apply.</p>'}${hood('followup-cadence.mjs · reply-watch.mjs')}</div>`;
+  }
+  return `<button class="btn link" data-act="nav-jobs" style="width:fit-content">‹ Jobs</button>
+  <div><h1>${j.title}</h1><div class="muted">${j.co} · ${j.loc} · posted ${j.age} · ${j.src}</div></div>
+  <nav class="steps" aria-label="Steps">${stepHtml}</nav>${b}`;
+}
+
+/* ---------- Application questions ---------- */
+function QA(j){ if(!j.qa) j.qa=[
+  {q:'Why Cohere Health?',a:'Your work on prior-authorization automation matches what I enjoy building: integrations that remove manual review. [Verified proof point]'},
+  {q:'Are you authorized to work in the US?',a:'Yes. [Answer from your answer bank]'},
+  {q:'Describe a system you integrated with a third party.',a:'[Drafted from your Master Resume integration bullet, with its number]'}
+]; return j.qa; }
+
+/* ---------- Contest a gap ---------- */
+const WHERE=['[Employer] · [Title] (Master Resume)','[Project name] (Master Resume)','Coursework (Master Resume)','Not on my Master Resume yet'];
+function contestPanel(j){
+  const c=j.contest; if(!c||j.gapFixed) return '';
+  if(c==='open') return `<div class="panel" style="border:2px solid var(--accent);display:flex;flex-direction:column;gap:10px"><h2>I have this experience</h2>
+  <div class="small muted">Say what you did and where. It is checked against your cached Master Resume before anything on the resume changes.</div>
+  <label class="f" for="cx1">What did you do?<textarea id="cx1">${j.cx?.text||'Parsed HL7 v2 messages and mapped them to FHIR resources for a patient intake service'}</textarea></label>
+  <label class="f" for="cx2">Where?<select id="cx2">${WHERE.map((w,i)=>`<option value="${i}" ${j.cx&&j.cx.wi==i?'selected':''}>${w}</option>`).join('')}</select></label>
+  <label class="f" for="cx3">Proof link (optional)<input id="cx3" placeholder="Repo, demo or write-up" value="${j.cx?.proof||''}"></label>
+  <div class="row"><button class="btn pri" data-act="cx-check">Check against Master Resume</button><button class="btn link" data-act="cx-cancel">Cancel</button></div>
+  ${hood('verify: claim must match a line in the cached Master_Resume.md (same check as Stage 0)',true)}</div>`;
+  if(c==='checking') return `<div class="panel"><b>Checking your cached Master Resume…</b><div class="progress" style="margin-top:8px"><i style="width:70%"></i></div></div>`;
+  if(c==='found') return `<div class="panel" style="border:2px solid var(--ok);display:flex;flex-direction:column;gap:8px"><b style="color:var(--ok)">Match found in your Master Resume</b>
+  <div class="src" style="margin-top:0"><div class="muted">Master_Resume.md › ${j.cx.where}</div><div class="mono">[Your existing line about HL7/FHIR integration work]</div></div>
+  <div class="small muted">The resume line will use your wording. Any number has to appear in that source line.</div>
+  <div class="row"><button class="btn pri" data-act="cx-apply">Update resume</button><button class="btn link" data-act="cx-edit">Edit</button></div></div>`;
+  if(c==='new') return `<div class="panel" style="border:2px solid var(--warn);display:flex;flex-direction:column;gap:8px"><b style="color:var(--warn)">Not in your Master Resume yet</b>
+  <div class="small">Add it as a new fact? This changes your source of truth, so future resumes can use it too.</div>
+  <div class="src mono" style="margin-top:0"><ins>+ ${j.cx.text}</ins><div class="muted" style="margin-top:4px">Section: [pick a role or project] · added by you today${j.cx.proof?' · proof: '+j.cx.proof:''}</div></div>
+  <div class="row"><button class="btn pri" data-act="cx-add">Add to Master Resume and update resume</button><button class="btn link" data-act="cx-edit">Edit wording</button></div></div>`;
+  return '';
+}
+
+/* ---------- People & campaign ---------- */
+function contactQueue(){
+  const q=[];
+  S.jobs.filter(j=>j.stage==='inprogress'&&!j.applied&&!j.steps.reach).forEach(j=>q.push({w:j.warm?85:70,who:j.warm?'[Your connection] at '+j.co:'[Hiring manager or team engineer] at '+j.co,ctx:'Job · '+j.title,due:'Connection note',last:'Never',act:'jobreach-'+j.id,btn:'Find & draft'}));
+  S.people.forEach(p=>{const m={woken:[95,'Referral ask (their team is hiring)'],replied:[90,'Reply: thank and ask for a referral'],ready:[60,'Connection note'],connected:[50,'Nudge due in 3 d']}[p.status];if(m)q.push({w:m[0],who:p.name+' at '+p.co,ctx:p.camp?'Campaign · '+p.camp:'Job · Databricks SWE New Grad',due:m[1],last:p.last||'Never',act:'sel-'+p.id,btn:'Open'})});
+  return q.sort((a,b)=>b.w-a.w);
+}
+function queuePanel(){const q=contactQueue();return `<div class="main panel"><div class="row between"><h2 style="font-size:20px">To contact</h2><span class="xs muted">jobs and campaigns together · most urgent first</span></div>
+  <div class="tbl"><table><thead><tr><th>Person</th><th>For</th><th>What's due</th><th>Last contacted</th><th></th></tr></thead><tbody>${q.map(i=>`<tr><td><b>${i.who}</b></td><td class="small"><span class="chip ${i.ctx.startsWith('Campaign')?'c-camp':''}">${i.ctx}</span></td><td class="small">${i.due}</td><td class="small">${i.last==='Never'?'<span class="muted">Never</span>':i.last}</td><td><button class="btn" data-act="${i.act}">${i.btn}</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Nobody due. Nice.</td></tr>'}</tbody></table></div>
+  <div class="xs muted">Daily cap: 5 new connection notes. Replies and referral asks don't count toward it.</div></div>`}
+function lastC(p){return p.last?p.last:'<span class="muted">Never</span>'}
+function statusChip(p){const m={later:['Later','c-camp'],ready:['Ready · note drafted',''],connected:['Connected','' ],replied:['Replied','c-ok'],known:['In your connections',''],woken:['Woken: job opened','c-warn'],sent:['Note sent','']};const s=m[p.status]||[p.status,''];return `<span class="chip ${s[1]}">${s[0]}</span>`}
+function vPeople(){
+  if(S.camp){
+    const ps=S.people.filter(p=>p.camp==='DFW AI startups');
+    return `<button class="btn link" data-act="camp-off" style="width:fit-content">‹ People</button>
+    <div class="row between"><div><span class="tag t-camp">CAMPAIGN · NO JOB</span><h1 style="margin-top:6px">DFW AI startups</h1><div class="muted">Goal: be known to 20 people at seed–Series B AI teams in Dallas before they post a new-grad role</div></div></div>
+    <div class="cols"><div class="main">
+    <div class="panel"><h2>Add people</h2><div class="dec" style="margin-top:10px">
+      <div><b>Upload a list</b><div class="small muted">CSV or Connections.csv. Match columns, preview, import.</div><button class="btn" style="margin-top:8px" data-act="upload">Upload sample CSV</button></div>
+      <div><b>Paste profile links</b><div class="small muted">One LinkedIn URL per line.</div><button class="btn" style="margin-top:8px" data-act="paste">Add a pasted link</button></div>
+      <div><b>Save from LinkedIn</b><div class="small muted">Extension on a profile, or Share from your phone.</div><button class="btn" style="margin-top:8px" data-act="ext-person">Open extension</button></div>
+      <div><b>Add by hand</b><div class="small muted">Met at an event? One line on why.</div><button class="btn" style="margin-top:8px" data-act="paste">+ Person</button></div></div></div>
+    <div class="panel"><div class="tbl"><table><thead><tr><th>Person</th><th>Why them</th><th>Status</th><th>Last contacted</th><th>When</th><th>Source</th></tr></thead><tbody>
+    ${ps.map(p=>`<tr><td><b>${p.name}</b><div class="xs muted">${p.co}</div></td><td class="small">${p.why}</td><td>${statusChip(p)}</td><td class="small">${lastC(p)}</td><td class="small">${p.trigger}</td><td class="xs muted">${p.src}</td></tr>`).join('')}</tbody></table></div></div></div>
+    <div class="side"><div class="panel small"><b>“Later” wakes up when…</b><div style="margin-top:6px;display:flex;flex-direction:column;gap:4px"><span>☑ A date you pick</span><span>☑ A job opens at their company</span><span>☑ Their company raises money</span><span>☐ You mark yourself ready</span></div>
+    <button class="btn camp" style="margin-top:10px;width:100%" data-act="trigger" ${person('p1').status!=='later'?'disabled':''}>Simulate: Northbeam posts a job</button>${hood('scan.mjs finds the role · company:funded for funding news')}</div>
+    <div class="panel small"><b>Sequence</b><div class="mono xs" style="display:grid;grid-template-columns:44px 1fr;gap:4px 8px;margin-top:6px"><span>D0</span><span>Note, no ask</span><span>D+2</span><span>One easy question</span><span>D+30</span><span>Stay in touch</span><span>Job</span><span>Ask for a referral</span></div></div>
+    <div class="panel small"><b>Guardrails</b><div class="muted">Daily cap of 5 new notes. You send every message. Only what you can see is saved; no scraping.</div></div></div></div>`;
+  }
+  const p=person(S.peopleSel);
+  return `<h1>People</h1><div class="cols">
+  <div class="side" style="flex-basis:260px"><button class="btn ${S.peopleView==='queue'?'pri':''}" data-act="pq">To contact · ${contactQueue().length}</button><div class="panel" style="padding:10px"><div class="eyebrow" style="padding:4px 6px">Campaigns</div>
+  <button class="btn link" data-act="camp-on" style="display:block;min-height:36px">DFW AI startups · ${S.people.filter(x=>x.status==='ready').length} due</button><button class="btn link" style="display:block;min-height:36px" data-act="camp-on">UMass alumni in AI</button></div>
+  <div class="panel" style="padding:10px"><div class="eyebrow" style="padding:4px 6px">Everyone</div><div class="list">${S.people.map(x=>`<button class="btn link" style="text-align:left;min-height:40px;${x.id===S.peopleSel?'font-weight:700':''}" data-act="sel-${x.id}">${x.name} <span class="xs muted">· ${x.co}</span></button>`).join('')}</div></div>
+  <div class="panel small" style="display:flex;flex-direction:column;gap:6px"><b>Your LinkedIn connections</b><div class="muted">Upload the Connections.csv from LinkedIn's data export. It's matched against companies in your jobs and campaigns. Only matches are kept.</div><button class="btn" data-act="import-conn" ${S.connImported?'disabled':''}>${S.connImported?'Imported · 2 matches':'Import Connections.csv'}</button>${hood('linkedin-join.mjs · zero tokens, no network calls')}</div></div>
+  ${S.peopleView==='queue'?queuePanel():''}<div class="main panel" ${S.peopleView==='queue'?'hidden':''}><div class="row between"><div><h2 style="font-size:20px">${p.name}</h2><div class="muted">${p.title} · ${p.co}</div><div class="row" style="margin-top:6px">${statusChip(p)}${p.camp?`<span class="chip">Campaign: ${p.camp}</span>`:''}<span class="chip">${p.src}</span></div></div>
+  <div class="row">${p.status==='woken'?`<button class="btn pri" data-act="ask-ref">Copy referral ask</button>`:p.status==='replied'?`<button class="btn pri" data-act="ask-p4">Copy reply</button>`:`<button class="btn pri" data-act="contact-now">Contact now</button>`}</div></div>
+  <div class="dec"><div><div class="lab">Your notes</div><div class="small">${p.why}</div></div><div><div class="lab">Last contacted</div><div class="small">${lastC(p)}</div></div><div><div class="lab">Next</div><div class="small">${p.trigger}</div></div></div>
+  ${p.status==='woken'?`<div class="draft">Hi [Name], congrats on the new AI Engineer opening on your team. Since we talked about eval at the meetup, I've [verified recent work]. Would you be open to referring me, or pointing me to the right person?</div>`:''}
+  ${p.status==='replied'?`<div class="draft">Thanks for the advice on the new-grad timeline. It matches what I've been building: [verified proof]. Would you be comfortable referring me for SWE New Grad 2027?</div>`:''}
+  <div><div class="eyebrow" style="margin-bottom:6px">Timeline</div><div class="list">${p.log.map(l=>`<div class="item small">${l}</div>`).join('')}</div></div></div></div>`;
+}
+
+/* ---------- Interviews ---------- */
+function vInterviews(){
+  const past=`<div class="panel small"><b>Past interview processes</b><div class="list" style="margin-top:6px">
+  <div class="item"><div class="grow"><b>[Company A] · SWE new grad</b><div class="xs muted">Online assessment → debugging round → rejected after interview</div></div></div>
+  <div class="item"><div class="grow"><b>[Company B] · Forward deployed eng.</b><div class="xs muted">Take-home → live coding scheduled</div></div></div></div></div>
+  <div class="panel small"><b>Across all your interviews</b><div class="mono xs" style="display:grid;grid-template-columns:1fr auto;gap:3px 8px;margin-top:6px"><span>Asked: walk through a project</span><span>4×</span><span>Asked: debugging under time</span><span>3×</span><span>Went badly: explaining trade-offs</span><span>2×</span>${S.debriefed?'<span>Asked: salary expectations</span><span>1×</span>':''}</div><div class="xs muted" style="margin-top:6px">Built from what you record after each round.</div></div>`;
+  if(!S.interview) return `<h1>Interviews</h1><div class="cols"><div class="main"><div class="panel"><b>No active interviews.</b><div class="small muted">When a reply is an invite, the job moves to Screen and its first round appears here. Try the INVITE item on Today.</div><button class="btn" style="margin-top:10px" data-act="today">Go to Today</button></div></div><div class="side">${past}</div></div>`;
+  const R=S.interview.rounds;
+  const stages=['Applied','Recruiter screen','Technical','Onsite / final','Offer'];
+  const reached=Math.max(1,...R.map(r=>stages.indexOf(r.stage)));
+  return `<h1>Interviews</h1><div class="cols"><div class="main">
+  <div class="panel"><div class="row between"><div><b style="font-size:16px">${S.interview.co} · ${S.interview.role}</b><div class="muted small">Interview process · started from their reply</div></div><button class="btn" data-act="add-round">+ Add round</button></div>
+  <div class="steps" style="margin-top:12px">${stages.map((s,i)=>`<button class="${i<reached?'done':i===reached?'cur':''}" tabindex="-1"><b>${s}</b><span>${i<reached?'Done':i===reached?'Current':'—'}</span></button>`).join('')}</div></div>
+  ${S.addRound?`<div class="panel" style="border:2px solid var(--accent);display:flex;flex-direction:column;gap:10px"><h2>Add a round</h2><div class="form">
+  <label class="f" for="nr1">Stage<select id="nr1"><option>Recruiter screen</option><option>Online assessment</option><option>Take-home</option><option selected>Technical</option><option>Hiring manager</option><option>Onsite / final</option><option>Other</option></select></label>
+  <label class="f" for="nr2">Date and time<input id="nr2" placeholder="e.g. Nov 12, 2:00 pm"></label>
+  <label class="f" for="nr3">Format<input id="nr3" placeholder="e.g. Live coding · 60 min"></label>
+  <label class="f" for="nr4">Interviewer(s)<input id="nr4" placeholder="Name, role"></label></div>
+  <div class="row"><button class="btn pri" data-act="round-add">Add round</button><button class="btn link" data-act="add-round">Cancel</button></div></div>`:''}
+  ${R.map((r,i)=>`<div class="panel" style="${r.status==='scheduled'?'border:2px solid var(--accent)':''}"><div class="row between"><div><b>Round ${i+1} · ${r.stage}</b><div class="muted small">${r.date} · ${r.fmt} · ${r.who}</div></div><div class="row"><span class="chip ${r.status==='done'?'c-ok':r.status==='scheduled'?'':'c-warn'}">${r.status==='done'?'Recorded':r.status==='scheduled'?'Scheduled':'To schedule'}</span>${r.del?`<span class="small">Delete this round?</span><button class="btn bad" style="min-height:32px" data-act="delyes-${i}">Delete</button><button class="btn link" data-act="delno-${i}">Keep</button>`:`<button class="btn link" data-act="del-${i}" aria-label="Delete round ${i+1}">Delete</button>`}</div></div>
+  ${r.status==='done'?`<div class="dec" style="margin-top:10px"><div><div class="lab">What they asked</div><div class="small">${r.asked}</div></div><div><div class="lab">Insights & details</div><div class="small">${r.notes}</div></div><div><div class="lab">How it went</div><div class="small">${r.felt}</div></div><div><div class="lab">Next step</div><div class="small">${r.next}</div></div></div>`:
+  r.status==='scheduled'?`<div class="form" style="margin-top:10px"><label class="f" for="r${i}a">What did they ask?<textarea id="r${i}a">Walk me through a project; why Domino; salary expectations</textarea></label><label class="f" for="r${i}n">Insights and details (team, process, people, anything useful later)<textarea id="r${i}n">Team of 6 on the model-serving platform. Hiring manager is [Name]. Next round is a 60-minute live coding in Python.</textarea></label><label class="f" for="r${i}f">How it went<select id="r${i}f"><option>Went well</option><option>Mixed</option><option>Went badly</option></select></label><label class="f" for="r${i}x">Next step they mentioned<input id="r${i}x" value="Technical round next week"></label></div>
+  <button class="btn ink" style="margin-top:10px" data-act="rec-${i}">Record this round</button>`:`<div class="small muted" style="margin-top:6px">Add the date and details once it's booked.</div>`}
+  </div>`).join('')}
+  ${hood('interview/debrief.md (round notes) · outcome.mjs · funnel stages')}</div>
+  <div class="side">${past}</div></div>`;
+}
+
+/* ---------- Insights ---------- */
+function vInsights(){
+  const applied=S.jobs.filter(j=>j.applied).length+40;
+  const bars=(rows)=>rows.map(([l,v,n])=>`<div class="bar"><span>${l}</span><i style="width:${v}%"></i><span class="mono">${n}</span></div>`).join('');
+  return `<h1>Insights</h1><div class="small muted">Sample numbers. With real data, rates are hidden until a group has 20 applications.</div>
+  <div class="dec" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Funnel, last 30 days</b>${bars([['Applied',100,applied],['Screen',12,S.interview?5:4],['Interview',5,2],['Offer',1,0]])}<div class="insight">Applied → screen is low. More access will help more than more resumes.</div></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Screen rate by access</b>${bars([['Cold',8,'4%'],['Contact replied',30,'15%'],['Referred',70,'35%']])}<div class="small muted">Tells you how to split next week's hours.</div></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Screen rate by lane</b>${bars([['SWE full stack',40,'11%'],['AI engineer',30,'8%'],['ML engineer',18,'5%']])}</div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Rejections by stage</b>${(()=>{const r=S.jobs.filter(j=>j.rejected);const c=(k)=>r.filter(j=>j.rejFrom&&j.rejFrom.includes(k)).length;return `<div class="dec"><div><div class="lab">No screen</div><b class="mono">${18+c('no screen')}</b><div class="xs">Fix: access and timing</div></div><div><div class="lab">After screen</div><b class="mono">${3+c('after screen')}</b><div class="xs">Fix: pitch, assessments</div></div><div><div class="lab">After interview</div><b class="mono">${1+c('after interview')}</b><div class="xs">Fix: technical depth</div></div></div>`})()}</div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Screen rate by source</b>${bars([['Company boards',36,'9%'],['LinkedIn alert',16,'4%'],["HN Who's hiring",24,'6%'],['Built In',12,'3%']])}</div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Days from posting to apply</b>${bars([['0–2 days',48,'12%'],['3–7 days',24,'6%'],['8+ days',8,'2%']])}<div class="small muted">Applying in the first two days is worth protecting.</div></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Patterns and skill gaps</b><div class="list small"><div class="item">Most common blocker in skipped roles: <b>Kubernetes</b> (4 roles)</div><div class="item">Rejected without a screen: mostly roles asking 3+ years</div><div class="item">Interview rough spot: debugging under time (3 rounds)</div></div>${hood('analyze-patterns.mjs · skip-blockers.mjs · upskill.mjs (ported)')}</div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>Do scores predict outcomes?</b><div class="small">Screens came from jobs scored 70+ more often than below, but the sample is still small.</div>${hood('calibrate.mjs · analyze-patterns.mjs · funnel-velocity.mjs')}</div></div>`;
+}
+
+/* ---------- Memory (Twin) ---------- */
+const MEM=[
+  {g:'Facts about you',f:[['Master_Resume.md','02_Resume_System','Your verified history. Every resume line must trace here.','Prepare · truth check · answers · outreach drafts']]},
+  {g:'Role lanes',f:[['Role_1_Agentic_AI_Engineer.md','02_Resume_System/Role_Variants','Bullet bank for agentic AI roles.','Prepare'],['Role_3_FullStack_AI_Engineer.md','02_Resume_System/Role_Variants','Bullet bank for full-stack AI roles.','Prepare'],['Role_5_Software_Engineer_FullStack.md','02_Resume_System/Role_Variants','Bullet bank for SWE full-stack roles.','Prepare'],['+ 4 more lanes','02_Resume_System/Role_Variants','Role_2, 4, 6, 7.','Prepare']]},
+  {g:'Rules',f:[['candidate_archetype.md','01_Profile','Gates, capability, preferences, access, action.','Decide'],['Resume_Standards.md','02_Resume_System','How bullets are written.','Prepare'],['Resume_Scoring_Rubric.md','02_Resume_System','The 85-point send gate.','Prepare'],['Resume_Template.tex','02_Resume_System','Layout only, never content.','Prepare']]},
+  {g:'Proof',f:[['Gold_Resumes/','02_Resume_System','Resumes that got real outcomes.','Prepare (calibration)']]},
+  {g:'Networking',f:[['Networking_Strategy.md','06_Networking','Who to contact, when, in what order.','Reach · campaigns'],['Outreach_Message_Frames.md','06_Networking','Message frames by recipient.','Reach · campaigns']]},
+  {g:'Built by the app',f:[['Answer bank','twin app','Approved answers to common application questions.','Prepare'],['Interview records','twin app','Rounds, questions asked, insights.','Interviews · Insights']]}
+];
+function vMemory(){
+  const all=MEM.flatMap(g=>g.f); const sel=all.find(f=>f[0]===S.memSel)||all[0];
+  const changes=[];
+  if(job('j1').gapFixed==='added') changes.push(['Today','Master_Resume.md','+ HL7/FHIR fact (added by you after contesting a gap)']);
+  if(S.debriefed) changes.push(['Today','Interview records','+ Domino Data Lab recruiter screen']);
+  changes.push(['Nov 3','candidate_archetype.md','Scoring v2 wording (edited in Twin)'],['Oct 28','Role_5_Software_Engineer_FullStack.md','2 bullets reworded (edited in Twin)']);
+  return `<div class="row between"><div><h1>Memory</h1><div class="muted small">Your Twin folder: the source of truth every step reads. Edit here or in Twin; both stay in sync.</div></div></div>
+  <div class="panel row" style="gap:8px 22px"><span><span class="dot"></span><b>In sync with Twin</b></span><span class="muted small">Last read 7:04 today · 24 files</span><span class="small" style="color:var(--warn)">1 drift warning: a Role_5 bullet's number differs from Master_Resume.md</span><span style="flex:1"></span><button class="btn" data-act="toast-drift">Review drift</button>${hood('reads Twin at run time · hash check on every run (roadmap P7.4)',true)}</div>
+  <div class="cols"><div class="side" style="flex-basis:300px">${MEM.map(g=>`<div class="panel" style="padding:10px"><div class="eyebrow" style="padding:4px 6px">${g.g}</div>${g.f.map(f=>`<button class="btn link" style="display:block;text-align:left;min-height:36px;${f[0]===sel[0]?'font-weight:700':''}" data-act="mem-${encodeURIComponent(f[0])}">${f[0]}</button>`).join('')}</div>`).join('')}</div>
+  <div class="main"><div class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="row between"><div><h2 style="font-size:18px">${sel[0]}</h2><div class="xs muted mono">Twin/${sel[1]}</div></div><div class="row"><button class="btn" data-act="toast-edit">Edit</button><button class="btn link" data-act="toast-hist">History</button></div></div>
+  <div class="small">${sel[2]}</div><div class="small muted">Used by: ${sel[3]}</div>
+  <div class="draft mono" style="font-size:12px">[File contents shown here, read from your Twin folder.]${sel[0]==='Master_Resume.md'&&job('j1').gapFixed==='added'?`\n\n<ins>+ ${job('j1').cx.text}  (added by you today)</ins>`:''}</div></div>
+  <div class="panel"><h2>Recent changes</h2><div class="list" style="margin-top:6px">${changes.map(c=>`<div class="item small"><span class="mono xs muted" style="min-width:56px">${c[0]}</span><b>${c[1]}</b><span class="muted">${c[2]}</span></div>`).join('')}</div></div></div></div>`;
+}
+
+/* ---------- Paste a reply ---------- */
+const SAMPLES={
+ reject:{label:'Rejection',text:'From: Alex Rivera (sample) <alex.rivera@dominodatalab.example>\nSubject: Your application to Domino Data Lab\n\nHi,\nThank you for your interest in the Software Engineer – New Grad, 2027 role at Domino Data Lab. After careful review, we have decided to move forward with other candidates whose experience more closely matches our needs.\nWe wish you the best in your search.\n\nAlex Rivera\nUniversity Recruiter, Domino Data Lab'},
+ invite:{label:'Interview invite',ics:true,text:'From: Sam Patel (sample) <sam.patel@dominodatalab.example>\nSubject: Next steps – Domino Data Lab\n\nHi Priya,\nThanks for applying for the Software Engineer – New Grad role. We would like to schedule a 30-minute phone screen with you. I have sent a calendar invite for Nov 12 at 2:00 pm CT; let me know if that time does not work.\n\nSam Patel\nTechnical Recruiter'},
+ assess:{label:'Assessment request',text:'From: Domino Data Lab Careers <no-reply@dominodatalab.example>\nSubject: Complete your online assessment\n\nThank you for applying to Software Engineer – New Grad, 2027. The next step is a 70-minute HackerRank assessment. Please complete it by Nov 9.\n\nDomino Data Lab Talent Team'},
+ auto:{label:'Auto-confirmation',text:'From: Cohere Health Careers <no-reply@cohere-health.example>\nSubject: We received your application\n\nThank you for applying to Software Engineer I, Integrations at Cohere Health. Your application has been received and our team will review it.\n\nCohere Health Recruiting'},
+ offer:{label:'Offer',text:'From: Sam Patel (sample) <sam.patel@dominodatalab.example>\nSubject: Offer – Software Engineer, New Grad\n\nHi Priya,\nWe are pleased to offer you the Software Engineer – New Grad, 2027 position at Domino Data Lab. Your offer letter is attached. Please let us know your decision by Nov 20.\n\nSam Patel'}
+};
+function classifyReply(t){
+  const x=t.toLowerCase();
+  const hit=(re)=>{const m=x.match(re);return m?m[0]:null};
+  let c,ev;
+  if((ev=hit(/pleased to offer|offer letter|offer of employment/))) c='Offer';
+  else if((ev=hit(/move forward with other candidates|not to move forward|decided not to proceed|unfortunately/))) c='Rejected';
+  else if((ev=hit(/assessment|hackerrank|codesignal|take-home|complete it by/))) c='Needs action';
+  else if((ev=hit(/schedule a [^.]*?(screen|interview|call)|phone screen|calendar invite|your availability/))) c='Interview invite';
+  else if((ev=hit(/received your application|application has been received|thank you for applying/))) c='Auto-confirmation';
+  else if(/^from: (?!.*(no-?reply|careers|talent|team))/im.test(t)) {c='Responded';ev='a person wrote back';}
+  else {c='Noise';ev='no application signal';}
+  const job=S.jobs.find(j=>x.includes(j.co.replace(' (sample)','').toLowerCase())&&j.applied)||S.jobs.find(j=>x.includes(j.co.replace(' (sample)','').toLowerCase()));
+  const fm=t.match(/^from:\s*([^<\n]+?)\s*<([^>]+)>/im);
+  let person=null; if(fm&&!/no-?reply|careers|team|recruiting$/i.test(fm[1]+fm[2])) person={name:fm[1].trim(),email:fm[2].trim(),title:(t.match(/\n([A-Z][A-Za-z ]*(Recruiter|Talent[A-Za-z ]*|Hiring Manager))/)||[])[1]||'Recruiter'};
+  const due=(t.match(/by (Nov|Dec|Jan|Feb) \d{1,2}/)||[])[0];
+  return {c,ev,job,person,due};
+}
+function suggestions(r){
+  const j=r.job; if(!j) return [];
+  const s=[];
+  if(r.c==='Rejected'){s.push(`Move ${j.co} to Rejected (${j.screen?'after screen':'no screen'})`,'Stop its follow-up reminders');}
+  if(r.c==='Interview invite'){s.push(`Move ${j.co} to Screen`,'Create the interview process with round 1: recruiter screen'+(S.reply.ics?' (Nov 12, 2:00 pm CT, from the .ics file)':''));}
+  if(r.c==='Needs action'){s.push(`Add a task on Today: complete the assessment${r.due?' '+r.due.replace('by','by'):''}`);}
+  if(r.c==='Auto-confirmation'){if(!j.applied)s.push(`Mark ${j.co} as Applied (you haven't yet)`);s.push('Note “application received” and keep the day-7 follow-up');}
+  if(r.c==='Offer'){s.push(`Move ${j.co} to Offer`,`Record the decision deadline${r.due?' ('+r.due.replace('by ','')+')':''}`);}
+  if(r.c==='Responded'){s.push('Add it to the job timeline; a reply draft is ready');}
+  return s;
+}
+function vReply(){
+  const R=S.reply; const r=R.result;
+  return `<div class="ov" data-act="reply-close-bg"><div class="pop" role="dialog" aria-label="Paste a reply" style="width:min(640px,100%)">
+  <div class="row between"><h2>Paste an employer email</h2><button class="btn link" data-act="reply-close">Close</button></div>
+  ${!r?`<div class="xs muted">Load a sample:</div><div class="row" style="gap:6px">${Object.entries(SAMPLES).map(([k,v])=>`<button class="btn" style="min-height:32px" data-act="rs-${k}">${v.label}</button>`).join('')}</div>
+  <label class="f" for="rtext">Email text (include From and Subject if you have them)<textarea id="rtext" style="min-height:180px;font-family:var(--mono);font-size:12px">${R.text||''}</textarea></label>
+  <label class="row small" style="gap:8px"><input type="checkbox" id="rics" ${R.ics?'checked':''}> Calendar invite (.ics) attached</label>
+  <div class="row"><button class="btn pri" data-act="reply-classify">Classify</button><span class="xs muted">Matching and classification run locally · $0.00</span></div>
+  ${hood('reply-matcher.mjs · invite-match.mjs · ics-interview.mjs · contact-extract.mjs · paste-reply.mjs (ported)')}`:
+  `<div class="dec"><div><div class="lab">Matched to</div>${r.job?`<b>${r.job.co}</b><div class="xs muted">${r.job.title}${r.job.applied?'':' · not marked applied yet'}</div>`:`<b style="color:var(--warn)">No match</b><div class="xs muted">Pick the job below</div>`}</div>
+  <div><div class="lab">Classified as</div><b>${r.c}</b><div class="xs muted">because it says “${r.ev}”</div></div></div>
+  ${r.job?'':`<label class="f" for="rjob">Which application is this?<select id="rjob">${S.jobs.map(j=>`<option value="${j.id}">${j.co} · ${j.title}</option>`).join('')}</select></label><button class="btn" data-act="reply-pickjob">Use this job</button>`}
+  ${suggestions(r).length?`<div><div class="eyebrow" style="margin-bottom:4px">Suggested changes</div><ul style="margin:0;padding-left:18px" class="small">${suggestions(r).map(x=>`<li>${x}</li>`).join('')}</ul></div>`:(r.job?`<div class="small muted">${r.c==='Noise'?'Nothing to change. It will be ignored.':''}</div>`:'')}
+  ${r.person&&r.job?`<label class="row small" style="gap:8px"><input type="checkbox" id="rsave" checked> Save ${r.person.name} (${r.person.title}) to People, linked to ${r.job.co}</label>`:''}
+  <div class="row"><button class="btn pri" data-act="reply-confirm" ${r.job?'':'disabled'}>Confirm changes</button><button class="btn" data-act="reply-back">Back</button><span class="xs muted">Nothing changes until you confirm</span></div>`}
+  </div></div>`;
+}
+
+/* ---------- Settings ---------- */
+function vSettings(){
+  const steps=[['Screening','Haiku 5.5 · cheap'],['Company research','Haiku 5.5 · cheap'],['Application kit','Haiku 5.5 · cheap'],['Resume writing','Opus 5.5 · strong'],['Truth audit','Opus 5.5 · strong'],['Outreach and answers','Haiku 5.5 · cheap']];
+  return `<h1>Settings</h1><div class="small muted">Sample values. Saved on this computer.</div>
+  <div class="dec" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+  <div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Models and spend</h2>
+  ${steps.map(([k,v],i)=>`<label class="f" for="m${i}">${k}<select id="m${i}"><option ${v.includes('Haiku')?'selected':''}>Haiku 5.5 · cheap</option><option ${v.includes('Opus')?'selected':''}>Opus 5.5 · strong</option></select></label>`).join('')}
+  <label class="f" for="cap">Monthly AI spend cap (USD)<input id="cap" type="number" value="15" min="0"></label><div class="xs muted">Generation stops, and says so, when the cap is reached.</div></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Scan</h2>
+  <label class="f" for="st">Scan times<input id="st" value="07:00, 13:00"></label>
+  <label class="f" for="tp">Titles to include<input id="tp" value="Software Engineer, SWE, SDE, AI Engineer, ML Engineer, Full Stack, Backend, Forward Deployed, New Grad, Early Career"></label>
+  <label class="f" for="tn">Titles to exclude<input id="tn" value="Senior, Sr, Staff, Principal, Lead, Manager, Director"></label>
+  <label class="f" for="lo">Location<input id="lo" value="United States, US remote"></label>
+  <div class="form"><label class="f" for="yr">Your years of experience<input id="yr" type="number" value="1"></label><label class="f" for="ab">Roles above your band<select id="ab"><option selected>Label them</option><option>Hide them</option></select></label></div>
+  <div class="xs muted">214 tracked companies · 6 job boards · edit them in Jobs › Companies.</div></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Targets and caps</h2>
+  <div class="form"><label class="f" for="t1">Applications / week<input id="t1" type="number" value="12"></label><label class="f" for="t2">Messages / week<input id="t2" type="number" value="30"></label><label class="f" for="t3">Referral asks / week<input id="t3" type="number" value="4"></label><label class="f" for="t4">New people / week<input id="t4" type="number" value="8"></label><label class="f" for="t5">Prep hours / week<input id="t5" type="number" value="20"></label><label class="f" for="t6">New notes / day (cap)<input id="t6" type="number" value="5"></label><label class="f" for="t7">Follow up after (days)<input id="t7" type="number" value="7"></label></div>
+  <label class="f" for="tr">Tier A (tailored resume) when<select id="tr"><option selected>Fit 70+ and posted under 72 h, or you know someone there</option><option>Always ask me</option></select></label></div>
+  <div class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Twin and developer</h2>
+  <label class="f" for="tw">Twin folder<input id="tw" value="…\\Documents\\Twin"></label><div class="xs muted">Every step reads your facts and rules from here. View and edit them in Memory.</div>
+  <label class="row small" style="gap:8px"><input type="checkbox" id="hood" ${document.body.classList.contains('show-hood')?'checked':''}> Show "Under the hood" labels (which code each part comes from)</label>
+  <div class="xs muted">Developer setting, off by default.</div></div></div>
+  <details class="panel" ${S.devOpen?'open':''}><summary style="cursor:pointer;min-height:28px" data-act="dev-toggle"><b>Developer: runs and tuning</b> <span class="small muted">· off by default · everything stays on this computer · sample data</span></summary>
+  <div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
+  <div><b class="small">Recent model calls</b><div class="tbl"><table><thead><tr><th>Time</th><th>Step</th><th>Prompt</th><th>Model</th><th>Tokens in / out</th><th>Cost</th><th>What you did</th></tr></thead><tbody>
+  ${[['07:12','Screening','screening@v7','Haiku 5.5','3.1k / 0.4k','$0.004','Accepted'],['07:30','Resume writing','resume@v12','Opus 5.5','18k (12k cached) / 2.2k','$0.21','Edited 2 lines'],['07:31','Truth audit','audit@v5','Opus 5.5','9k / 0.8k','$0.06','1 line had no source'],['07:44','Outreach note','contact-note@v3','Haiku 5.5','4.0k / 0.3k','$0.005','Copied as-is']].map(r=>`<tr>${r.map((c,i)=>`<td class="${i===0||i>=4&&i<=5?'mono ':''}small">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+  <div class="dec" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <div><div class="lab">Prompt versions · resume writing</div><div class="mono xs" style="display:grid;grid-template-columns:1fr auto auto;gap:3px 12px;margin-top:6px"><span></span><b>v11 (34)</b><b>v12 (12)</b><span>Used as-is</span><span>41%</span><span>58%</span><span>Truth-check fails</span><span>9%</span><span>4%</span><span>Avg cost</span><span>$0.24</span><span>$0.21</span></div></div>
+  <div><div class="lab">Where you overrode a suggestion</div><div class="small" style="margin-top:6px">Tier suggestion: you chose A when B was suggested <b>4×</b>, all at Tier A companies. Consider adding company tier to the rule.</div><div class="small" style="margin-top:6px">Discover: you restored <b>3</b> skipped jobs, all "Forward Deployed" titles.</div></div>
+  <div><div class="lab">Errors this week</div><div class="small" style="margin-top:6px">Board check timed out 2× (Acme Robotics, sample). Retried, then marked not responding.</div></div></div>
+  <div class="row"><button class="btn" data-act="dev-export">Export runs (JSONL)</button><button class="btn" data-act="dev-replay">Replay 12 saved cases · est. $1.40</button><span class="xs muted">Replays only when you click · counts toward the monthly cap</span></div>
+  ${hood('llm/client.py traces every call · prompt registry · decision log · feedback events · data/logs/*.jsonl',true)}</div></details>
+  <div class="row"><button class="btn pri" data-act="settings-save">Save settings</button></div>`;
+}
+
+/* ---------- Extension overlay ---------- */
+function vExt(){
+  const isJob=S.extTab==='job';
+  return `<div class="ov" data-act="ext-close-bg"><div class="pop" role="dialog" aria-label="Extension popup" data-stop="1">
+  <div class="row between"><b class="logo" style="font-size:18px"><span>twin</span></b><span class="xs muted">${S.extManual?'No page · adding by hand':isJob?'Greenhouse posting detected':'LinkedIn profile detected'}</span></div>
+  <div class="seg" role="tablist"><button role="tab" aria-selected="${isJob}" data-act="et-job">Job</button><button role="tab" aria-selected="${!isJob}" data-act="et-person">Person</button></div>
+  ${isJob?`<label class="f" for="ej1">Role title<input id="ej1" value="${S.extManual?'':'Backend Engineer, New Grad'}"></label><label class="f" for="ej2">Company<input id="ej2" value="${S.extManual?'':'Riverline Data (sample)'}"></label>
+  <div class="form"><label class="f" for="ej3">Location<input id="ej3" value="${S.extManual?'':'Austin, TX'}"></label><label class="f" for="ej4">Posted<input id="ej4" type="date" value="2026-11-04"></label></div>
+  <label class="f" for="ej5">Job description<textarea id="ej5">${S.extManual?'':'[Full JD captured, editable]'}</textarea></label><div class="xs muted">Salary, work mode, posted time and URL are editable too.</div>
+  <button class="btn pri" data-act="save-job">Save to Jobs</button>`:
+  `<label class="f" for="ep1">Name<input id="ep1" value="${S.extManual?'':'[Staff Engineer]'}"></label><div class="form"><label class="f" for="ep2">Title<input id="ep2" value="${S.extManual?'':'Staff Engineer'}"></label><label class="f" for="ep3">Company<input id="ep3" value="${S.extManual?'':'Northbeam AI (sample)'}"></label></div>
+  <label class="f" for="ep4">Add to<select id="ep4"><option>Campaign: DFW AI startups</option><option>A job: [pick from open jobs]</option><option>Just save for later</option></select></label>
+  <label class="f" for="ep5">Contact when<select id="ep5"><option>When a job opens at their company</option><option>Now (draft a note)</option><option>On a date…</option><option>When I mark ready</option></select></label>
+  <label class="f" for="ep6">Why them / where you met<input id="ep6" value="Spoke on LLM eval at DFW AI meetup"></label>
+  <button class="btn camp" data-act="save-person">Save person</button><div class="xs muted" style="text-align:center">Saves only what is visible on this page</div>`}
+  <div class="row between">${S.extManual?`<button class="btn link" data-act="ext-page">Use the page instead</button>`:`<button class="btn link" data-act="ext-manual">Add by hand (no page)</button>`}<button class="btn link" data-act="ext-close">Close</button></div></div></div>`;
+}
+
+/* ---------- Tour ---------- */
+function vTour(){
+  const t=TOUR[S.tour];
+  return `<div class="row between"><b class="xs" style="opacity:.8">Guided tour · ${S.tour+1} of ${TOUR.length}</b><button class="tbtn" data-act="tour-min" aria-label="${S.tourMin?'Expand tour':'Collapse tour'}">${S.tourMin?'Show':'Hide'}</button></div>
+  <div style="font-weight:600;margin-top:4px">${t.t}</div><p>${t.p}</p>
+  <div class="row tnav"><button class="tbtn" data-act="tour-prev" ${S.tour===0?'disabled':''}>Back</button><button class="tbtn" data-act="tour-here">Take me there</button><span style="flex:1"></span><button class="tbtn go" data-act="tour-next">${S.tour===TOUR.length-1?'Restart':'Next'}</button></div>`;
+}
+function tourGo(){
+  const t=TOUR[S.tour]; S.ext=false;
+  if(t.job){S.view='job';S.jobId=t.job;S.step=t.step;const j=job(t.job);if(j.stage==='discover')j.stage='inprogress';}
+  else if(t.ext){S.ext=true;S.extTab=t.ext}
+  else {S.view=t.view;if(t.tab)S.jobsTab=t.tab;S.camp=!!t.camp}
+  render();window.scrollTo({top:0});
+}
+
+/* ---------- Render ---------- */
+function render(){
+  const navs=[['today','Today'],['jobs','Jobs'],['people','People'],['interviews','Interviews'],['insights','Insights'],['memory','Memory']];
+  const active=S.view==='job'?'jobs':S.view;
+  const SW={today:'yellow',jobs:'blue',people:'pink',interviews:'purple',insights:'green',memory:'orange'};
+  document.body.dataset.view=active;
+  $('#nav').innerHTML=navs.map(([k,l])=>`<button data-act="nav-${k}" ${active===k?'aria-current="page"':''}><span class="sw" style="background:var(--hl-${SW[k]})" aria-hidden="true"></span>${l}</button>`).join('');
+  const moreActive=['insights','memory','settings'].includes(active);
+  const NAME={insights:'Insights',memory:'Memory',settings:'Settings'};
+  $('#tabbar').innerHTML=navs.slice(0,4).map(([k,l])=>`<button data-act="nav-${k}" ${active===k?'aria-current="page"':''}><span class="sw" style="background:var(--hl-${SW[k]})" aria-hidden="true"></span>${l}</button>`).join('')+`<button data-act="more" ${moreActive?'aria-current="page"':''} aria-expanded="${!!S.more}"><span class="sw" style="background:var(--hl-${moreActive&&SW[active]?SW[active]:'green'})" aria-hidden="true"></span>${moreActive?NAME[active]:'More'}</button>`;
+  $('#moreHost').innerHTML=S.more?`<div class="more" role="menu">${navs.slice(4).map(([k,l])=>`<button role="menuitem" data-act="nav-${k}"><span class="sw" style="background:var(--hl-${SW[k]})" aria-hidden="true"></span>${l}</button>`).join('')}<button role="menuitem" data-act="nav-settings"><span class="sw" style="background:var(--panel)" aria-hidden="true"></span>Settings</button></div>`:'';
+  $('#status').innerHTML=`<span><span class="dot"></span>Agent idle</span><span class="mono">AI spend $${(3.1+S.spend).toFixed(2)} / $15 this month</span><span>Nothing sent · nothing submitted</span>`;
+  $('#view').innerHTML={today:vToday,jobs:vJobs,job:vJob,people:vPeople,interviews:vInterviews,insights:vInsights,memory:vMemory,settings:vSettings}[S.view]();
+  $('#overlay').innerHTML=S.ext?vExt():S.reply?vReply():'';
+  const tr=$('#tour'); tr.className='tour'+(S.tourMin?' min':''); tr.innerHTML=vTour();
+}
+
+/* ---------- Actions ---------- */
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]'); if(!el) return;
+  const a=el.dataset.act;
+  if(a.endsWith('-close-bg')&&e.target!==el) return;
+  const j=S.jobId?job(S.jobId):null;
+  if(a.startsWith('theme-')){setTheme(a.slice(6));toast(a==='theme-system'?'Theme follows your device':'Theme: '+a.slice(6));return}
+  if(a==='more'){S.more=!S.more;return render()}
+  if(a.startsWith('nav-')) return go(a.slice(4),{camp:false,peopleView:'queue',more:false});
+  if(a.startsWith('tab-')){S.jobsTab=a.slice(4);return render()}
+  if(a.startsWith('job-')){const jj=job(a.slice(4));return go('job',{jobId:jj.id,step:jj.applied?'follow':nextStep(jj).toLowerCase().replace('follow up','follow')})}
+  if(a.startsWith('eval-')){const jj=job(a.slice(5));jj.stage='inprogress';S.spend+=.01;toast('Screened for $0.01');return go('job',{jobId:jj.id,step:'decide'})}
+  if(a.startsWith('skip-')){job(a.slice(5)).grp='skip';toast('Moved to Skip');return render()}
+  if(a.startsWith('step-')){S.step=a.slice(5);return render()}
+  if(a.startsWith('rec-')){const i=+a.slice(4);const r=S.interview.rounds[i];r.asked=$('#r'+i+'a').value;r.notes=$('#r'+i+'n').value;r.felt=$('#r'+i+'f').value;r.next=$('#r'+i+'x').value;r.status='done';r.date=r.date.replace('Tomorrow','Nov 5');S.debriefed=true;if(/technical/i.test(r.next)&&!S.interview.rounds.some(x=>x.stage==='Technical'))S.interview.rounds.push({stage:'Technical',date:'Next week',fmt:'Live coding · 60 min',who:'[Interviewer]',status:'todo'});toast('Round recorded. Next round added.');return render()}
+  if(a.startsWith('delyes-')){S.interview.rounds.splice(+a.slice(7),1);toast('Round deleted');return render()}
+  if(a.startsWith('delno-')){S.interview.rounds[+a.slice(6)].del=false;return render()}
+  if(a.startsWith('del-')){S.interview.rounds[+a.slice(4)].del=true;return render()}
+  if(a==='co-resolve'){const names=($('#coNames').value||'').split('\n').map(x=>x.trim()).filter(Boolean);S.coPreview=names.map(n=>{const h=[...n].reduce((s,c)=>s+c.charCodeAt(0),0)%3;return {name:n,found:h!==2,board:h===0?'Greenhouse':'Ashby',roles:1+(h*3+n.length)%7}});return render()}
+  if(a==='co-cancel'){S.coPreview=null;return render()}
+  if(a==='co-add'){const add=S.coPreview.filter(p=>p.found&&!S.cos.some(c=>c.name===p.name));add.forEach(p=>S.cos.push({name:p.name,tier:'B',roles:p.roles,people:'0',board:p.board+' · ok'}));S.coPreview=null;toast(add.length+' companies added. They are scanned from the next run.');return render()}
+  if(a.startsWith('sug-')){const m=a.match(/^sug-(add|dis)-(seen|fund)-(\d+)$/);const list=m[2]==='seen'?S.sugSeen:S.sugFund;const c=list.splice(+m[3],1)[0];if(m[1]==='add'){S.cos.push({name:c.name,tier:'B',roles:m[2]==='seen'?2:0,people:'0',board:'Found on next scan'});toast(c.name+' added to tracked companies')}else toast('Dismissed '+c.name);return render()}
+  if(a==='reply-open'){S.reply={text:'',ics:false,result:null};S.ext=false;return render()}
+  if(a==='reply-close'||a==='reply-close-bg'){S.reply=null;return render()}
+  if(a.startsWith('rs-')){const k=a.slice(3);S.reply.text=SAMPLES[k].text;S.reply.ics=!!SAMPLES[k].ics;return render()}
+  if(a==='reply-classify'){S.reply.text=$('#rtext').value;S.reply.ics=$('#rics').checked;if(!S.reply.text.trim()){toast('Paste an email first');return}S.reply.result=classifyReply(S.reply.text);return render()}
+  if(a==='reply-back'){S.reply.result=null;return render()}
+  if(a==='reply-pickjob'){S.reply.result.job=job($('#rjob').value);return render()}
+  if(a==='reply-confirm'){const r=S.reply.result,jj=r.job,save=$('#rsave')&&$('#rsave').checked;
+    if(r.c==='Rejected'){jj.rejected=true;jj.rejFrom=jj.screen?'after screen':'(no screen)';jj.followed=true;if(S.interview&&S.interview.co===jj.co)S.interview=null;}
+    if(r.c==='Interview invite'){jj.screen=true;S.interview={co:jj.co,role:jj.title,rounds:[{stage:'Recruiter screen',date:S.reply.ics?'Nov 12, 2:00 pm CT':'[Date to confirm]',fmt:S.reply.ics?'Video · 30 min · link from invite':'Phone · 30 min',who:r.person?r.person.name:'[Recruiter]',status:S.reply.ics?'scheduled':'todo'}]};}
+    if(r.c==='Needs action'){S.tasks=S.tasks||[];S.tasks.push({co:jj.co,what:'complete the HackerRank assessment',due:r.due?r.due.replace('by ',''):'soon',mins:70});}
+    if(r.c==='Auto-confirmation'){if(!jj.applied){jj.applied=true;jj.appliedDay=S.day;jj.steps.apply=1;}jj.received=true;}
+    if(r.c==='Offer'){jj.offer=true;}
+    if(save&&r.person&&!S.people.some(p=>p.name===r.person.name))S.people.push({id:'r'+S.people.length,name:r.person.name,co:jj.co,title:r.person.title,camp:null,status:'replied',trigger:'—',why:'Wrote to you about '+jj.title,src:'From an email',last:'Today (they wrote)',log:['Today · '+r.c.toLowerCase()+' email pasted']});
+    const c=r.c; S.reply=null; toast(c+': changes applied'+(save&&r.person?' · contact saved':''));
+    return go(c==='Interview invite'?'interviews':c==='Needs action'?'today':'jobs',{jobsTab:'applied'})}
+  if(a.startsWith('task-')){S.tasks[+a.slice(5)].done=true;toast('Marked done');return render()}
+  if(a==='evalall'){const js=S.jobs.filter(j=>j.stage==='discover'&&j.grp==='worth');js.forEach(j=>j.stage='inprogress');S.spend+=js.length*.01;toast(js.length+' jobs screened for $'+(js.length*.01).toFixed(2));return go('jobs',{jobsTab:'inprogress'})}
+  if(a==='li-open'){S.liOpen=!S.liOpen;return render()}
+  if(a==='li-import'){const add=[['Software Engineer, New Grad','Pecan Robotics (sample)','Dallas, TX','worth'],['AI Engineer I','Mesquite AI (sample)','Remote US','worth']];let n=0;add.forEach(([t,c,l,g],i)=>{if(!S.jobs.some(j=>j.co===c&&j.title===t)){S.jobs.push({id:'li'+i,title:t,co:c,loc:l,age:'from alert',tier:'B',src:'LinkedIn alert',sig:'From your alert',grp:g,stage:'discover',steps:{},truth:'none',applied:false});n++}});S.liOpen=false;toast(n+' jobs added · 1 already tracked (Cohere Health)');return render()}
+  if(a.startsWith('bset-')){const m=a.match(/^bset-(rej|off)-([a-z0-9]+)-(.+)$/);const jj=job(m[2]);const v=m[3].replace(/_/g,' ');jj.offer=false;jj.rejected=false;jj.applied=true;jj.appliedDay??=S.day;jj.stage='inprogress';if(m[1]==='rej'){jj.rejected=true;jj.rejFrom=v==='no screen'?'(no screen)':v;jj.followed=true}else{jj.offer=true;jj.offerStatus=v}S.boardAsk=null;toast(m[1]==='rej'?'Moved to Rejected '+jj.rejFrom:'Moved to Offer · '+v);return render()}
+  if(a==='cover'){j.cover=true;S.spend+=.02;return render()}
+  if(a==='copy-cover'){toast('Copied');return}
+  if(a==='settings-save'){toast('Settings saved');return}
+  if(a==='dev-toggle'){S.devOpen=!S.devOpen;return}
+  if(a==='dev-export'){toast('Exported 214 runs to data/exports/runs.jsonl');return}
+  if(a==='dev-replay'){toast('Sample: replayed 12 cases on resume@v12 · 10 better or equal, 2 worse · $1.38');return}
+  if(a==='ext-manual'){S.extManual=true;return render()}
+  if(a==='ext-page'){S.extManual=false;return render()}
+  if(a.startsWith('mem-')){S.memSel=decodeURIComponent(a.slice(4));return render()}
+  if(a==='toast-drift'){toast('Sample: a Role_5 bullet says [X]%, Master Resume says [Y]%. Master wins: fix the lane file?');return}
+  if(a==='toast-edit'){toast('Opens the file to edit. Saving writes back to your Twin folder.');return}
+  if(a==='toast-hist'){toast('Shows every change to this file, with who made it (you in Twin, or you via the app).');return}
+  if(a.startsWith('sel-')){S.peopleSel=a.slice(4);S.peopleView='person';if(S.view!=='people')S.view='people';S.camp=false;return render()}
+  if(a==='pq'){S.peopleView='queue';return render()}
+  if(a.startsWith('jobreach-')){const jj=job(a.slice(9));return go('job',{jobId:jj.id,step:'reach'})}
+  if(a==='import-conn'){S.connImported=true;if(!person('c1'))S.people.push({id:'c1',name:'[Engineer, 1st-degree connection]',co:'Cohere Health',title:'Software Engineer',camp:null,status:'known',trigger:'—',why:'1st-degree connection · works at a company in your jobs',src:'Connections.csv',log:['Today · matched from your Connections.csv']});const j1=job('j1');j1.warm=true;j1.sig='You know 1 · connection';toast('412 connections read · 2 work at companies you track · warm paths added');S.peopleSel='c1';S.peopleView='person';return render()}
+  if(a==='retry-all'||a.startsWith('retry-')){const idx=a==='retry-all'?S.boards.map((_,i)=>i).filter(i=>S.boards[i].st==='fail'):[+a.slice(6)];idx.forEach(i=>S.boards[i].st='retrying');render();setTimeout(()=>{idx.forEach(i=>{const b=S.boards[i];if(i===0){b.st='ok';b.msg='Back up · 2 new roles found, both filtered out (Senior)'}else{b.st='fail';b.moved=true;b.msg='Still 404. The company likely moved boards: Ashby link found on their careers page'}});render()},900);return}
+  if(a.startsWith('fixurl-')){const b=S.boards[+a.slice(7)];b.st='ok';b.moved=false;b.msg='Link updated to the new Ashby board · rescanned · 1 new role';toast('Board link updated and rescanned');return render()}
+  if(a.startsWith('qa-edit-')){j.qaEdit=+a.slice(8);return render()}
+  if(a==='qa-cancel'){j.qaEdit=null;return render()}
+  if(a.startsWith('qa-apply-')){const i=+a.slice(9);const req=($('#qa'+i)||{}).value||'';const x=QA(j)[i];x.a=x.a.replace(/\s*\[Updated.*\]$/,'')+' [Updated for: “'+req.slice(0,60)+(req.length>60?'…':'')+'”]';x.note='Updated · every claim checked against your Master Resume';j.qaEdit=null;S.spend+=.01;toast('Answer updated');return render()}
+  if(a.startsWith('follow-')){const jj=job(a.slice(7));jj.followed=true;toast('Follow-up draft copied. Send it from your email.');return render()}
+  if(a.startsWith('person-')){return go('people',{peopleSel:a.slice(7),camp:false,peopleView:'person'})}
+  switch(a){
+    case 'today': return go('today');
+    case 'discover': return go('jobs',{jobsTab:'discover'});
+    case 'campaign': return go('people',{camp:true});
+    case 'camp-on': S.camp=true; return render();
+    case 'camp-off': S.camp=false; return render();
+    case 'scan': S.scanned=true; if(!job('j8')) S.jobs.push({id:'j8',title:'Software Engineer, AI Platform (New Grad)',co:'Riverline Data (sample)',loc:'Austin, TX',age:'40 min',tier:'B',src:'Lever',sig:'New grad title',grp:'worth',stage:'discover',steps:{},truth:'none',applied:false}); toast('Scan done: 1 new job worth a look · $0.00'); return render();
+    case 'tier-a': j.base=null; j.steps.decide=1; S.step='prepare'; return render();
+    case 'tier-b': {const sel=$('#baseRes'); j.base=sel?sel.value:defaultBase(j); j.steps.decide=1; j.steps.prepare=1; j.truth='ok'; S.step='reach'; toast(j.base+' attached · $0'); return render();}
+    case 'to-tier-a': j.base=null; j.truth='none'; j.steps.prepare=0; S.step='prepare'; return render();
+    case 'skipjob': j.stage='discover'; j.grp='skip'; return go('jobs',{jobsTab:'discover'});
+    case 'build': {const pg=$('#pg i');let w=0;el.disabled=true;const t=setInterval(()=>{w+=20;if(pg)pg.style.width=w+'%';if(w>=100){clearInterval(t);j.truth='bad';S.spend+=.3;render()}},220);return}
+    case 'fixtruth': j.truth='ok'; toast('Line fixed. Every line traced; download unlocked.'); return render();
+    case 'contest': j.contest='open'; return render();
+    case 'cx-cancel': j.contest=null; return render();
+    case 'cx-edit': j.contest='open'; return render();
+    case 'cx-check': {const wi=+$('#cx2').value;j.cx={text:$('#cx1').value.trim()||'[your experience]',wi,where:WHERE[wi].replace(' (Master Resume)',''),proof:$('#cx3').value.trim()};j.contest='checking';render();setTimeout(()=>{j.contest=wi===3?'new':'found';render()},900);return}
+    case 'cx-apply': case 'cx-add': {if(a==='cx-add')j.cx.where='[Section you pick]';j.gapFixed=a==='cx-add'?'added':'found';j.truth='ok';j.contest=null;toast(a==='cx-add'?'Added to Master Resume. Resume updated; download unlocked.':'Resume updated from your Master Resume. Download unlocked.');return render()}
+    case 'download': j.steps.prepare=1; toast('Cohere_SWE_I_Resume.pdf ready'); S.step='reach'; return render();
+    case 'draft': j.draft=true; S.spend+=.01; return render();
+    case 'copy': {const d=$('#dr');const txt=d?d.textContent:'';const done=()=>toast('Copied. Paste it into LinkedIn.');try{navigator.clipboard.writeText(txt).then(done,()=>{const r=document.createRange();r.selectNodeContents(d);const s=getSelection();s.removeAllRanges();s.addRange(r);toast('Selected. Press Ctrl+C to copy.')})}catch(_){toast('Select the text to copy it')}return}
+    case 'sent': j.steps.reach=1; S.sentNotes++; S.step='apply'; toast('Marked sent. Follow-up reminder set.'); return render();
+    case 'fill': {el.disabled=true;let n=j.fill||0;const t=setInterval(()=>{n++;j.fill=n;render();if(n>=8)clearInterval(t)},260);return}
+    case 'submitted': j.applied=true; j.appliedDay=S.day; j.steps.apply=1; S.step='follow'; toast('Marked applied. Follow-up due in 7 days.'); return render();
+    case 'skip7': S.day+=7; toast('7 days later…'); return go('today');
+    case 'ext': S.ext=true; return render();
+    case 'ext-person': S.ext=true; S.extTab='person'; return render();
+    case 'ext-close': case 'ext-close-bg': S.ext=false; S.extManual=false; return render();
+    case 'et-job': S.extTab='job'; return render();
+    case 'et-person': S.extTab='person'; return render();
+    case 'save-job': S.ext=false; if(!job('j9')) S.jobs.push({id:'j9',title:$('#ej1').value,co:$('#ej2').value,loc:$('#ej3').value,age:'just now',tier:'B',src:'Saved by you',sig:'Saved from the extension',grp:'worth',stage:'discover',steps:{},truth:'none',applied:false}); toast('Saved to Jobs › Discover'); return go('jobs',{jobsTab:'discover'});
+    case 'save-person': S.ext=false; S.people.push({id:'p'+(S.people.length+1),name:$('#ep1').value,co:$('#ep3').value,title:$('#ep2').value,camp:'DFW AI startups',status:'later',trigger:$('#ep5').value,why:$('#ep6').value,src:'Saved from LinkedIn',log:['Today · saved from their LinkedIn profile']}); toast('Saved for later in DFW AI startups'); return go('people',{camp:true});
+    case 'upload': [['[Engineer]','Prairie AI (sample)'],['[Recruiter]','Bluebonnet ML (sample)'],['[CTO]','Trinity Agents (sample)']].forEach(([n,c],i)=>{if(!S.people.find(p=>p.co===c))S.people.push({id:'u'+i,name:n,co:c,title:n.replace(/[\[\]]/g,''),camp:'DFW AI startups',status:i===2?'ready':'later',trigger:i===2?'Now':'Dec 1',why:'From your uploaded list',src:'Uploaded CSV',log:['Today · imported from CSV']})}); toast('3 people imported. 1 ready now, 2 saved for later.'); return go('people',{camp:true});
+    case 'paste': if(!S.people.find(p=>p.src==='Pasted link'&&p.id==='pl'))S.people.push({id:'pl',name:'[Product Engineer]',co:'Lumen Voice AI (sample)',title:'Product Engineer',camp:'DFW AI startups',status:'ready',trigger:'Now',why:'Added from a pasted link',src:'Pasted link',log:['Today · added from a pasted link']}); toast('Added from link'); return go('people',{camp:true});
+    case 'trigger': {const p1=person('p1');p1.status='woken';p1.trigger='Job opened: AI Engineer';p1.log.push('Today · scan found an AI Engineer role at their company');if(!job('j10'))S.jobs.push({id:'j10',title:'AI Engineer',co:'Northbeam AI (sample)',loc:'Dallas, TX',age:'1 h',tier:'A',src:'Ashby',sig:'You know 1 · saved for later',warm:true,grp:'worth',stage:'discover',steps:{},truth:'none',applied:false});toast('Trigger fired: Northbeam AI posted a job. Check Today.');return render()}
+    case 'ask-ref': {const p=person(S.peopleSel);p.status='sent';p.last='Today';p.log.push('Today · referral ask sent');S.refAsked++;toast('Copied. Send it on LinkedIn.');return render()}
+    case 'ask-p4': case 'reply-p4': {if(a==='reply-p4')return go('people',{peopleSel:'p4',camp:false,peopleView:'person'});const p=person('p4');p.status='sent';p.last='Today';p.log.push('Today · thanked and asked for a referral');S.refAsked++;toast('Copied. Send it on LinkedIn.');return render()}
+    case 'contact-now': {const p=person(S.peopleSel);p.status='sent';p.last='Today';S.sentNotes++;p.log.push('Today · connection note sent');toast('Note drafted and copied');return render()}
+    case 'invite': {const j3=job('j3');j3.screen=true;S.interview={co:j3.co,role:j3.title,rounds:[{stage:'Recruiter screen',date:'Tomorrow 10:00',fmt:'Phone · 30 min',who:'[Recruiter]',status:'scheduled'}]};toast('Classified as interview invite. Domino moved to Screen.');return go('interviews')}
+    case 'add-round': S.addRound=!S.addRound; return render();
+    case 'round-add': {S.interview.rounds.push({stage:$('#nr1').value,date:$('#nr2').value||'[Date]',fmt:$('#nr3').value||'[Format]',who:$('#nr4').value||'[Interviewer]',status:$('#nr2').value?'scheduled':'todo'});S.addRound=false;toast('Round added');return render()}
+    case 'open-int': return go('interviews');
+    case 'debrief': S.debriefed=true; toast('Debrief saved'); return render();
+    case 'tour-next': S.tour=(S.tour+1)%TOUR.length; return tourGo();
+    case 'tour-prev': S.tour=Math.max(0,S.tour-1); return tourGo();
+    case 'tour-here': return tourGo();
+    case 'tour-min': S.tourMin=!S.tourMin; return render();
+  }
+});
+document.addEventListener('change',e=>{const t=e.target;if(t.matches&&t.matches('select.mv')&&t.value){moveTo(job(t.dataset.id),t.value);render();return}if(t.matches&&t.matches('select.tier')){S.cos[+t.dataset.i].tier=t.value;toast('Tier set to '+t.value)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.ext){S.ext=false;render()}});
+document.addEventListener('change',e=>{if(e.target.id==='hood')document.body.classList.toggle('show-hood',e.target.checked)});
+function setTheme(t){
+  if(!['system','light','dark'].includes(t)) t='system';
+  const root=document.documentElement;
+  if(t==='system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme',t);
+  document.querySelectorAll('#themeSeg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.act==='theme-'+t)));
+  try{localStorage.setItem('careeros-theme',t)}catch(_){}
+}
+(function(){let t='system';try{t=localStorage.getItem('careeros-theme')||'system'}catch(_){}setTheme(t)})();
+render();
+</script>
