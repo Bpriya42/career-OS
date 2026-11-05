@@ -1,7 +1,7 @@
 # twin v2: Autopilot (Workflow 2)
 
 How to build all of `implementation_plan_v2.md` with Claude coordinating everything, so Priya only starts one
-coordinator per phase and does one manual test at the end.
+coordinator per phase, checks the app on her real data after each phase, and approves anything private.
 
 ## Who does what
 
@@ -21,7 +21,8 @@ its prompt to `high` (this costs more, because the head chef runs the whole phas
 
 Progress files (outside the repo, because WP A14 owns `docs/**`):
 - `C:\Users\bpriy\PROJECT\career-OS-autopilot\log.md`: one line per step. A new head chef resumes from it.
-- `C:\Users\bpriy\PROJECT\career-OS-autopilot\final_manual_test.md`: checks that need you, collected per wave.
+- `C:\Users\bpriy\PROJECT\career-OS-autopilot\phase_checks.md`: checks that need you, collected per wave and
+  handed to you at the end of each phase.
 - `C:\Users\bpriy\PROJECT\career-OS-autopilot\followups.md`: the inspectors' "nice" findings, not fixed.
 
 ## What you do
@@ -32,9 +33,28 @@ Progress files (outside the repo, because WP A14 owns `docs/**`):
    worktree**, set model Opus 5.5, effort medium, permission mode Auto, and paste the **head chef prompt** below
    with `<PHASE>` filled in. Then leave it.
 3. **If it goes quiet** (the app stops waking it after many automatic turns in a row), type: `continue`.
-4. **If it asks you something** (only for a real STOP: contract change, product decision, real data, money),
-   answer in that session.
-5. **At the end:** run the final manual test (bottom of this file), then `git push origin main --tags`.
+4. **If it asks you something,** answer in that session. It asks only for a real STOP (contract change, product
+   decision) or for your approval of anything private (see "What needs your approval").
+5. **After each phase:** the head chef gives you that phase's checklist and waits. Do the checks (table at the
+   bottom of this file; 15–30 minutes), then reply `Phase <X> checked`, or describe what is wrong and it runs
+   fix-ups and asks you again. The next phase's head chef will not start until the log says you checked.
+6. **After Phase F is checked:** `git push origin main --tags`.
+
+## What needs your approval
+
+Builders, inspectors and head chefs never touch your private things. Anything below happens only when you do it
+yourself or you approve it in chat, one action at a time:
+- reading or writing the real `data/` folder, the database, `profile/`, or your Twin folder
+  (`C:\Users\bpriy\OneDrive\Documents\Twin`); running a script on real data, such as `import_applications.py`,
+  `seed_companies.py` or a Connections.csv import
+- using a real API key, or any step that costs money
+- starting the real service (`uv run career-os`)
+- any network action beyond package installs and the public job-board reads that WP prompts allow
+- pushing, deleting an unmerged branch, or reverting a merge that is already tagged
+- your real emails, LinkedIn, the Chrome extension on real sites, or any job application form
+
+When the head chef needs one of these, it sends you one short message: what, why, cost, and the exact command
+for you to run. It never runs it for you.
 
 Phase → waves (from §7.2): A = A-1 … A-5 (A-5 includes WP B1) · B = B-1 … B-3 · C = C-1 … C-3 ·
 D = D-1 … D-3 · E = E-1 … E-3 · F = F-1 … F-4.
@@ -58,7 +78,8 @@ READ FIRST
 PRE-FLIGHT (once)
 - `git status --short` shows nothing except `_to_delete/`, and you are on main. Otherwise STOP and tell Priya.
 - Phase A only: if tag `autopilot-start` is missing, `git tag autopilot-start` on HEAD. It is the
-  "previous-wave-tag" for wave A-1. For later phases, the previous phase's last wave tag must exist.
+  "previous-wave-tag" for wave A-1. For later phases, the previous phase's last wave tag must exist, and the log
+  must contain the line "Phase <previous> checked by Priya". If either is missing, STOP and tell Priya.
 - First time on this machine (log says not done): after wave A-1 merges, `cd web; npx playwright install chromium`.
   Phase B, after B1 is on main: `cd vendor/career-ops; npm ci --omit=dev; npx playwright install chromium`.
 
@@ -132,15 +153,29 @@ FOR EACH WAVE OF PHASE <PHASE>, IN §7.2 ORDER
    - for each merged branch: git worktree remove ..\career-OS-wp-<id> (or ..\career-OS-fix-…), then
      git branch -d <branch> (lowercase -d only; it refuses unmerged branches; if it refuses, STOP).
    - Priya approves archiving: archive this wave's builder and inspector sessions.
-   - Append to final_manual_test.md, under "Wave <W>", every Acceptance item of the wave's WPs that needs Priya's
-     real data, a real API key, the real Twin folder, a real browser extension install, or her eyes, plus the
-     wave's live checks from §6.5. Do not ask her to do them now.
+   - Append to phase_checks.md, under "Phase <PHASE> / Wave <W>", every Acceptance item of the wave's WPs that
+     needs Priya's real data, a real API key, the real Twin folder, a real browser extension install, or her
+     eyes, plus the wave's live checks from §6.5. Write each as a step she can follow, with the exact command.
+     Do not ask her to do them now; they wait for the phase check.
    - Log: wave <W> done, tag, verdict, number of fix-ups.
 
-PHASE END
-After the last wave of the phase: write a 10-line summary to the log (waves, tags, fix-ups, open followups) and
-tell Priya in 3 lines: Phase <PHASE> done, what is now usable (§7.2 last column), and "start the Phase <NEXT> head
-chef". Phase F: say the build is complete and point to final_manual_test.md.
+PHASE END (Priya checks every phase)
+1. Write a 10-line summary to the log (waves, tags, fix-ups, open followups).
+2. Send Priya one message: Phase <PHASE> done; what is now usable (§7.2 last column); then the phase checklist:
+   the "Phase <PHASE>" row of the "Phase checks" table in docs/plans/autopilot.md, followed by the items you
+   collected in phase_checks.md for this phase, as numbered steps with exact commands and the expected result.
+   Say which steps cost money (with the estimate) and which touch her real data.
+3. Wait for her reply. Do none of the steps yourself.
+   - "Phase <PHASE> checked" → log "Phase <PHASE> checked by Priya <date>", then tell her: "start the Phase
+     <NEXT> head chef" (Phase F: "the build is complete; push with git push origin main --tags").
+   - She reports a problem → turn it into fix-up prompts (§8.4 format; describe it without quoting her private
+     data), run them as in step 7 (fix-up branch, gate, merge, re-inspect), then send her only the checks
+     affected and wait again.
+
+PRIVATE THINGS
+Anything listed under "What needs your approval" in docs/plans/autopilot.md: never do it. If the build needs one,
+send Priya one short message (what, why, cost, the exact command for her to run) and wait. An approval covers
+that one action only.
 
 YOUR OWN RULES
 - You only run git, the check scripts, and session tools. You never edit files on main; changes always come
@@ -178,21 +213,18 @@ If the head chef stops being woken, type this in its session:
 continue
 ```
 
-## Final manual test (you, once, after Phase F)
+## Phase checks (you, after each phase)
 
-The head chef also lists wave-specific items in `C:\Users\bpriy\PROJECT\career-OS-autopilot\final_manual_test.md`.
-Do those along with these:
+Every phase starts the same way: `cd service; uv run career-os`, open `http://127.0.0.1:4317/app/today`. The app
+loads on your real data, the status strip shows your month spend, there is no error toast, and it also works at
+phone width. The head chef adds the wave-specific steps it collected in
+`C:\Users\bpriy\PROJECT\career-OS-autopilot\phase_checks.md`.
 
-1. `cd service; uv run career-os`, open `http://127.0.0.1:4317/app/today`: the app loads on your real data, the
-   status strip shows your month spend, and there is no error toast.
-2. Click through Today, Jobs (list, Board, Discover, Companies), People, Interviews, Insights, Memory, Settings, at
-   desktop width and on your phone.
-3. Live checks from §6.5 (about $0.31 in total):
-   - Screen one real job: its `llm_calls` row has a prompt id and version, a run uid and a latency.
-   - Tailor one real resume end to end: the truth view shows sources from your real Twin.
-   - `POST /scans` with 3 real companies, one with a deliberately wrong board URL.
-   - Import your real Connections.csv and spot-check 5 warm paths.
-   - Paste 3 real employer emails: a rejection, an invite with .ics, an auto-confirmation.
-   - Fill one real Greenhouse form without submitting: Submit is untouched, demographics are flagged.
-4. Load the rebuilt extension in Chrome: the popup Person tab works and the apply filler never clicks Submit.
-5. Then `git push origin main --tags`. CI runs as a second opinion.
+| Phase | What you check | Private / cost |
+|---|---|---|
+| A | Settings: six model rows, cap, Twin folder. Run `import_applications.py` to bring in past applications. Jobs list, Board with Offer and Rejected, Set status, Funnel, job page with Decide and Prepare, resume editing. Edit a Twin file → the next run uses it. Screen one real job (its `llm_calls` row has prompt id, version, run uid, latency). Tailor one real resume end to end; the truth view shows your real Twin sources; contest one gap. The old extension board is gone. | Real data, real key · ≈ $0.31 |
+| B | Run `seed_companies.py` with your JobRadar CSV. `POST /scans` with 3 real companies, one with a deliberately wrong board URL: sensible receipt counts, board health shows the wrong one failing. Discover groups and Companies look right. | Real data, public job boards · $0 |
+| C | Import your real Connections.csv; spot-check 5 warm paths. People, a campaign, the Reach step on a job, and the popup Person tab (reload the extension in Chrome). Nothing is sent. | Real contacts, LinkedIn page in the extension · $0 |
+| D | Today is the home page. Move a job to Applied → follow-ups appear. Paste 3 real employer emails: a rejection, an invite with .ics, an auto-confirmation; each is matched and classified correctly. | Real emails · $0 |
+| E | A screened job waits for your Tier A/B choice. Draft and approve one answer (it lands in your Answer Bank) and one cover letter. Fill one real Greenhouse form without submitting: Submit is untouched, demographics are flagged. | Real form, real key · a few cents |
+| F | Interviews, Insights, Memory, and the Developer view (turn it on in Settings) show your real runs. Then `git push origin main --tags`; CI runs as a second opinion. | Real data · $0 |
