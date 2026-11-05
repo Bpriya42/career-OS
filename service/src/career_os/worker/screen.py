@@ -70,7 +70,7 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
             repo.apply_screening(job_id, lane=lane, report=report, score=None, route=route, at=now)
             return
 
-        profile = load_profile(cfg.profile_dir, rules.lanes)
+        profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
         lanes = [lane.primary] + ([lane.secondary] if lane.secondary else [])
         system_text, opened = ground_truth_system(profile, lanes)
         repo.save_profile_hashes(run_id, opened)

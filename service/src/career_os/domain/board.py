@@ -4,13 +4,14 @@ from career_os.domain.types import Column, RejectionOutcome
 MANUAL_TRANSITIONS: dict[Column, tuple[Column, ...]] = {
     "queue": ("removed",),
     "to_apply": ("applied", "removed", "queue"),
-    "applied": ("screening", "interview", "rejected", "to_apply"),
-    "screening": ("interview", "rejected", "applied"),
-    "interview": ("rejected", "screening"),
+    "applied": ("screening", "interview", "offer", "rejected", "to_apply"),
+    "screening": ("interview", "offer", "rejected", "applied"),
+    "interview": ("offer", "rejected", "screening"),
+    "offer": ("interview", "rejected"),  # reopen or rescinded
     "rejected": ("applied", "screening", "interview"),  # reopen (mistake): history kept
     "removed": ("queue", "to_apply"),  # FR-18: re-screen, or "send anyway"
 }
-CLOSABLE_FROM: tuple[Column, ...] = ("applied", "screening", "interview")
+CLOSABLE_FROM: tuple[Column, ...] = ("applied", "screening", "interview", "offer")
 
 
 def can_move(src: Column, dst: Column) -> bool:
@@ -23,7 +24,7 @@ def derive_rejection_outcome(src: Column) -> RejectionOutcome:
             return "rejected_direct"
         case "screening":
             return "rejected_after_screen"
-        case "interview":
+        case "interview" | "offer":
             return "rejected_after_interview"
         case _:
             raise ValueError(f"cannot reject from {src}")

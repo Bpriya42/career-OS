@@ -1,12 +1,13 @@
 from typing import Literal
 
-Column = Literal["queue", "to_apply", "applied", "screening", "interview", "rejected", "removed"]
+Column = Literal["queue", "to_apply", "applied", "screening", "interview", "offer", "rejected", "removed"]
 COLUMNS: tuple[Column, ...] = (
     "queue",
     "to_apply",
     "applied",
     "screening",
     "interview",
+    "offer",
     "rejected",
     "removed",
 )
@@ -16,6 +17,7 @@ COLUMN_LABEL: dict[Column, str] = {
     "applied": "Applied",
     "screening": "Screening",
     "interview": "Interview",
+    "offer": "Offer",
     "rejected": "Rejected",
     "removed": "Removed",
 }
@@ -37,7 +39,21 @@ ProcessingStatus = Literal[
 RejectionOutcome = Literal["rejected_direct", "rejected_after_screen", "rejected_after_interview"]
 ClosedOutcome = Literal["accepted", "withdrew", "closed_business_needs"]
 RemovalReason = Literal["gate_failed", "low_score", "manual_borderline", "manual", "duplicate", "stale"]
-Source = Literal["linkedin", "greenhouse", "lever", "ashby", "workday", "jsonld", "manual", "jobradar"]
+Source = Literal[
+    "linkedin",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "workday",
+    "jsonld",
+    "manual",
+    "jobradar",
+    "scan",
+    "linkedin_alert",
+    "twin_import",
+]
+OfferOutcome = Literal["pending", "accepted", "declined"]
+StageKey = Literal["in_progress", "applied", "screen", "interview", "offer", "rejected", "skipped"]
 WorkMode = Literal["remote", "hybrid", "onsite", "unknown"]
 EvidenceLabel = Literal["Direct", "Transferable", "Unknown", "Missing"]
 Verdict = Literal[

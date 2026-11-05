@@ -47,3 +47,38 @@ def test_other_paths_are_allowed(repo: Path) -> None:
     (repo / "notes.md").write_text("ok\n", encoding="utf-8")
     git(repo, "add", "notes.md")
     assert git(repo, "commit", "-q", "-m", "notes").returncode == 0
+
+
+def stage(repo: Path, rel: str, content: str = "x\n") -> subprocess.CompletedProcess[str]:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    git(repo, "add", "-f", rel)
+    return git(repo, "commit", "-q", "-m", "t")
+
+
+@pytest.mark.parametrize(
+    "rel", ["data/x.sqlite", ".env", "eval/cases/a.json", "data/logs/2026-11-06.jsonl", "data/token.txt"]
+)
+def test_private_paths_are_blocked(repo: Path, rel: str) -> None:
+    result = stage(repo, rel)
+    assert result.returncode != 0
+    assert rel in result.stderr
+
+
+@pytest.mark.parametrize("rel", [".env.example", "profile/README.md"])
+def test_example_paths_are_allowed(repo: Path, rel: str) -> None:
+    assert stage(repo, rel).returncode == 0
+
+
+def test_key_shaped_string_is_blocked_and_never_echoed(repo: Path) -> None:
+    value = "sk-" + "ant-" + "a1B2c3D4e5" * 3  # built from parts: this file holds no key-shaped literal
+    result = stage(repo, "notes.md", f"key = {value}\n")
+    assert result.returncode != 0
+    assert "notes.md" in result.stderr
+    assert value not in result.stderr and value not in result.stdout
+
+
+def test_fake_test_key_is_allowed(repo: Path) -> None:
+    value = "sk-" + "ant-" + "TESTKEY" + "0" * 20
+    assert stage(repo, "notes.md", f"key = {value}\n").returncode == 0
