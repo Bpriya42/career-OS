@@ -6,6 +6,7 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: { "@shared": r("../shared") } },
   build: {
     outDir: "dist",
     emptyOutDir: true,
