@@ -114,3 +114,8 @@ Candidate work-authorisation facts (current, from the candidate): {settings.work
    salary: read the JD text as well as the Salary field above; a pay range stated anywhere in the JD counts as listed (compare its top with the candidate's floor and target).
    aiSignals: named tools, models or systems in the JD (not the word "AI").
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(id="screening", version="1", module=__name__, includes=("career_os.prompts.preamble",))

@@ -22,3 +22,8 @@ def audit_prompt(tex: str, manual: bool = False) -> str:
 {tex}
 </resume_tex>
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(id="audit", version="1", module=__name__, includes=("career_os.prompts.preamble",))
