@@ -1549,23 +1549,36 @@ if __name__ == "__main__":
 9. `web/playwright.config.ts`:
 
 ```ts
+import { execSync } from "node:child_process";
 import { defineConfig } from "@playwright/test";
+
+// Parallel worktrees run e2e at the same time, so never hard-code the port. E2E_PORT wins when set;
+// otherwise ask the OS for a free port once, in the main process. Setting process.env here makes
+// Playwright's worker processes (spawned after the config loads) inherit the same value.
+if (!process.env.E2E_PORT) {
+  process.env.E2E_PORT = execSync(
+    `node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})"`,
+  ).toString().trim();
+}
+const port = Number(process.env.E2E_PORT);
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,
-  use: { baseURL: "http://127.0.0.1:4399/app/", trace: "retain-on-failure" },
+  use: { baseURL: `http://127.0.0.1:${port}/app/`, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { viewport: { width: 1280, height: 860 } } },
     { name: "phone", use: { viewport: { width: 400, height: 860 }, isMobile: true, hasTouch: true } },
   ],
   webServer: {
-    command: "uv run --project ../service python ../scripts/run_fake_service.py --port 4399",
-    cwd: ".", url: "http://127.0.0.1:4399/health", reuseExistingServer: false, timeout: 60_000,
+    command: `uv run --project ../service python ../scripts/run_fake_service.py --port ${port}`,
+    cwd: ".", url: `http://127.0.0.1:${port}/health`, reuseExistingServer: false, timeout: 60_000,
   },
 });
 ```
 
    The service serves `web/dist`, so `npm run build` must run before `npm run e2e` (documented in Section 6).
+   No spec or helper may hard-code a port: pages use the config's `baseURL` (relative paths such as `page.goto("today")`), and API calls from a spec use `apiBase()`, which `e2e/helpers.ts` exports as `` `http://127.0.0.1:${process.env.E2E_PORT}` ``. `shell.spec.ts` calls `/health` through `apiBase()` once, so a broken port setup fails loudly. Later UI WPs follow the same rule.
 10. `e2e/shell.spec.ts`: nav switches sections and sets `aria-current`; status strip shows "Nothing sent · nothing submitted"; theme switch to Dark sets `data-theme="dark"` and survives reload; phone project shows the tab bar and hides the header Settings button. `e2e/settings.spec.ts`: change Resume writing model to another fake-priced model (only `fake` exists in fake mode: change effort instead), save → toast "Settings saved"; reload shows the new value; invalid retention (0) → error sentence shown.
 
 **Tests**: Vitest for `StatusStrip` (fixture `StatusOut` typed with `satisfies`), `ThemeSwitch`, `ModelsPanel` (six rows), `Hood` visibility. Playwright specs above (both projects).
@@ -3430,7 +3443,7 @@ class Ctx:
 
 
 def main() -> int:
-    base, token, data_dir, stop = start(port=4398)
+    base, token, data_dir, stop = start(port=smoke_port())   # SMOKE_PORT, else a free port from the OS
     ctx = Ctx(...)
     problems: list[str] = []
     try:
@@ -3502,7 +3515,7 @@ Phase modules (each WP named in 6.2's table creates its module; each returns a l
 ### 6.8 Windows notes
 
 - Run everything in PowerShell from the worktree root; `uv` and `npm` resolve per worktree (each worktree has its own `.venv` and `node_modules`; first run in a new worktree takes a few minutes).
-- Ports: real service 4317, e2e fake service 4399, smoke 4398. Stop a stray service before starting another (`career-os` refuses a busy port).
+- Ports: real service 4317. E2E and smoke never use a fixed port, because 2–3 worktrees run checks at the same time: Playwright uses `E2E_PORT` or asks the OS for a free one (A7's `playwright.config.ts`), and the smoke runner uses `SMOKE_PORT` or a free one (`smoke_port()` binds port 0 on 127.0.0.1, reads the port, closes the socket). `run_fake_service.py --port` still defaults to 4399 for manual runs. Stop a stray service before starting another (`career-os` refuses a busy port).
 - Line endings: `.gitattributes` keeps `vendor/**` byte-exact; snapshot files are written with `newline="\n"`.
 - Long paths: worktrees live next to the repo (`C:\Users\bpriy\PROJECT\career-OS-wp-a1`), short enough for Node.
 - Hooks: in each new worktree run `git config core.hooksPath .githooks` (the runbook includes it).
