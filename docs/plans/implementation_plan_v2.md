@@ -47,6 +47,7 @@
 - Nothing is sent or submitted for the user. No code may click a submit control, send email, post to LinkedIn or call a LinkedIn URL.
 - Never log or store API keys or the service token. Use `obs.redact.redact()` on anything that could hold them.
 - Personal data stays out of git: nothing under `profile/`, `data/`, `eval/`; test fixtures use the synthetic person "Alex Example".
+- Secrets and private data: the rules in §5.0.9 are binding for every session, every commit and every report.
 
 #### 5.0.3 Commands
 
@@ -144,6 +145,28 @@ A WP session stops, commits what is green, and writes `STOP: <reason>` as the la
 
 Each WP below has: **Wave** · **Features** · **Depends on** · **Size** (estimated changed lines, excluding generated files) · **Owns** (create/edit) · **Reads** (must not edit) · **Contracts** · **Instrumentation** · **Steps** · **Tests** · **Acceptance** (checkable by Priya in ≤ 5 minutes).
 
+#### 5.0.9 Secrets and private data (PL-D22)
+
+What counts as **secret**: API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`), the service token (`SERVICE_TOKEN`, `data/token.txt`), GitHub or other credentials, anything in `.env`.
+What counts as **private data**: everything in the real Twin folder (`C:\Users\bpriy\OneDrive\Documents\Twin`), `profile/`, the real database and every file under `data/` (applications, logs, traces, career-ops root, uploaded Connections.csv), `eval/`, real employer emails, and any real person's name, email, phone or profile URL other than the synthetic fixtures.
+
+| Rule | Detail |
+|---|---|
+| Never reveal secrets | Coding sessions never print, echo, read into the conversation, copy or paste a secret. To check a key exists, test presence only (`[bool]$env:OPENAI_API_KEY`, `os.environ.get(k) is not None`). Never run `env`, `printenv`, `set`, `Get-ChildItem env:`, `Get-Content .env`, `cat .env`, or open `data/token.txt`. |
+| Never copy private data out | Never copy a line of the real Twin, the real database, real logs/traces or real emails into code, tests, fixtures, seeds, docs, commit messages or reports. Fixtures use only "Alex Example", `example.com` addresses, "Globex Labs"-style employers and fake keys that contain `TESTKEY` or `SMOKETEST`. |
+| Real data only on copies, reported as counts | Acceptance checks against real data run on copies (`CAREER_OS_DATA_DIR` pointing at a temp copy; `tests/fixtures/twin` copied to a temp folder). Reports state counts and pass/fail only: no names, companies, resume lines, email text or contact details. Priya looks at real output herself. |
+| No writes to real data | Tests and sessions never write to the real Twin folder or the real `data/`. Only the running app writes there, for Priya. |
+| Network | Allowed: package registries (PyPI via uv, npm), read-only GitHub for career-ops sources when a WP says so (`gh api …?ref=35b7c53`, codeload), public ATS endpoints through the bridge in acceptance checks, and the configured model provider only through `Llm` in the product. Never upload, paste or post anything (no gists, issues, PR comments, pastebins, web forms, file-sharing). Sessions never `git push`. |
+| No secrets in transit or at rest | No secrets or personal data in URLs, query strings, log messages, exception text, error responses, payload envelopes, snapshots or test names. All logging goes through `obs.redact`. |
+| Guards stay on | Never weaken or bypass `.githooks/pre-commit`, `service/tests/test_repo_hygiene.py` or `obs.redact`; never use `git commit --no-verify`. |
+| Report without quoting | If a session finds a secret or real personal data where it shouldn't be, it stops and reports the file and line, never the value. |
+
+**Enforcement** (added by WP A1):
+- `.githooks/pre-commit` blocks staged files under `profile/` (except `README.md`), `data/`, `eval/`, `vendor/career-ops-tests/`, any `.env*` except `.env.example`, `*.sqlite*`, `token.txt`, `*.jsonl`, `*.json.gz`, and any added line matching a secret pattern (fake keys containing `TESTKEY`, `SMOKETEST` or `EXAMPLE` are allowed).
+- `service/tests/test_repo_hygiene.py` runs in every pytest run (and so in CI): no tracked file at a forbidden path, no tracked text file with a real-looking secret, and (locally, when `profile/settings.json` exists) no fixture, seed or test file containing the real candidate name, email or phone from it. The test prints file names only, never the matched text.
+- `obs.redact` (WP A2) and `tests/obs/test_no_secrets.py` (WP A5) keep secrets out of logs and traces.
+- The Opus wave review (§8.2) scans each wave's diff and the sessions' reports with the same rules.
+
 ### 5.1 WP index
 
 | Wave | WP | Title | Features | Size |
@@ -233,6 +256,7 @@ Phase A ends with: the web UI at `http://127.0.0.1:4317/app/` replacing the exte
 - `service/src/career_os/config.py`, `service/src/career_os/profile.py` (signature only, see step 7)
 - `service/src/career_os/worker/generate.py`, `worker/screen.py`, `worker/resume_edit.py` (**only** the `load_profile(...)` lines, step 7)
 - `service/tests/db/test_migrations.py` (new), `service/tests/db/schema.snapshot.sql` (new, generated), `service/tests/factories.py` (new), `service/tests/domain/test_board.py`, `service/tests/api/test_meta.py` (new), `service/tests/api/openapi.snapshot.json` (regenerate: Meta changed)
+- `.githooks/pre-commit`, `service/tests/test_precommit_guard.py`, `service/tests/test_repo_hygiene.py` (new) (§5.0.9 enforcement, steps 12–13)
 
 **Reads**: TP §3.1–3.4, §3.7, §4.2 (`Meta`), `db/repo.py`, existing tests.
 
@@ -362,6 +386,107 @@ def make_v4(db: Path) -> None:
 
 10. Generate `tests/db/schema.snapshot.sql` with `uv run python -m career_os.db.dump_schema > tests/db/schema.snapshot.sql` and add `test_fresh_database_matches_snapshot`. Regenerate `openapi.snapshot.json` the way the existing test documents (read `tests/api/test_openapi_contract.py` for the command).
 11. Update `tests/domain/test_board.py` for the new transitions and `derive_rejection_outcome("offer")`. Add `tests/api/test_meta.py` asserting the four new keys.
+12. `.githooks/pre-commit` (§5.0.9): keep today's `profile/` rule and add the path and secret checks. It must run under Git for Windows' `sh`:
+
+```sh
+#!/bin/sh
+# Block personal data and secrets from commits (implementation_plan_v2.md §5.0.9).
+# Enable once per clone and per worktree:  git config core.hooksPath .githooks
+staged=$(git diff --cached --name-only --diff-filter=ACMRT)
+[ -z "$staged" ] && exit 0
+
+bad_paths=$(printf '%s\n' "$staged" \
+  | grep -E '^(profile/|data/|eval/|vendor/career-ops-tests/)|(^|/)\.env($|\.)|\.sqlite($|-)|(^|/)token\.txt$|\.jsonl$|\.json\.gz$' \
+  | grep -vxE 'profile/README\.md|\.env\.example')
+if [ -n "$bad_paths" ]; then
+  echo "pre-commit: refusing to commit personal data or secrets files:" >&2
+  printf '%s\n' "$bad_paths" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <path>" >&2
+  exit 1
+fi
+
+SECRET='sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(api[_-]?key|secret|token|password)["'"'"' ]*[:=] *["'"'"'][A-Za-z0-9_\-]{24,}'
+hits=$(git diff --cached -U0 --diff-filter=ACMRT | grep -E '^\+\+\+ b/|^\+' \
+  | awk '/^\+\+\+ b\//{f=substr($0,7);next} {print f": "$0}' \
+  | grep -E "$SECRET" | grep -vE 'TESTKEY|SMOKETEST|EXAMPLE' | cut -d: -f1 | sort -u)
+if [ -n "$hits" ]; then
+  echo "pre-commit: a staged change looks like it contains a secret (values not shown):" >&2
+  printf '%s\n' "$hits" | sed 's/^/  /' >&2
+  exit 1
+fi
+exit 0
+```
+
+   Extend `tests/test_precommit_guard.py`: `data/x.sqlite`, `.env`, `eval/cases/a.json`, `data/logs/2026-11-06.jsonl` blocked; `.env.example` and `profile/README.md` allowed; a file adding `sk-ant-` + 30 real-looking characters blocked (build the string in the test from parts so the test file itself holds no key-shaped literal); `sk-ant-TESTKEY000000000000000000` allowed; the hook's error output never contains the secret value.
+13. `tests/test_repo_hygiene.py`:
+
+```python
+"""Tracked files hold no secrets and no real personal data (implementation_plan_v2.md §5.0.9).
+Failures name files only, never the matched text."""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+FORBIDDEN = re.compile(r"^(profile/(?!README\.md$)|data/|eval/|vendor/career-ops-tests/)|(^|/)\.env($|\.(?!example$))"
+                       r"|\.sqlite($|-)|(^|/)token\.txt$|\.jsonl$|\.json\.gz$")
+SECRET = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}"
+                    r"|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----")
+FAKE = re.compile(r"TESTKEY|SMOKETEST|EXAMPLE")
+FIXTURE_DIRS = ("service/tests/", "web/src/test/", "web/e2e/", "scripts/e2e_seeds/", "extension/src/")
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+
+
+def tracked() -> list[str]:
+    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [p for p in out.splitlines() if p]
+
+
+def text(path: str) -> str | None:
+    p = ROOT / path
+    if p.is_symlink() or not p.is_file() or p.stat().st_size > 5_000_000:
+        return None
+    data = p.read_bytes()
+    return None if b"\0" in data[:4096] else data.decode("utf-8", errors="ignore")
+
+
+def test_no_forbidden_paths_tracked():
+    assert [p for p in tracked() if FORBIDDEN.search(p)] == []
+
+
+def test_no_secret_shaped_strings_tracked():
+    bad = []
+    for p in tracked():
+        t = text(p)
+        if t and any(not FAKE.search(m.group(0)) for m in SECRET.finditer(t)):
+            bad.append(p)
+    assert bad == [], f"secret-shaped strings in: {bad}"
+
+
+def test_fixtures_hold_no_real_identity():
+    settings = ROOT / "profile" / "settings.json"
+    if not settings.exists():
+        pytest.skip("no local profile/settings.json (CI)")
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    contact = s.get("contact") or {}
+    needles = [v for v in (s.get("candidateName"), contact.get("email"), contact.get("phone"),
+                           contact.get("linkedin")) if isinstance(v, str) and len(v) >= 6]
+    bad = []
+    for p in tracked():
+        if not p.startswith(FIXTURE_DIRS):
+            continue
+        t = text(p)
+        if t and any(n.lower() in t.lower() for n in needles):
+            bad.append(p)
+    assert bad == [], f"real identity found in fixture/test files: {bad}"
+```
+
+   (`vendor/career-ops/**` is excluded from the secret scan only if a vendored file trips it; if so, add an exact path allowlist entry with a comment, never a pattern.)
 
 **Tests** (all new or updated above). Existing 467 tests must still pass.
 
@@ -3364,6 +3489,7 @@ Phase modules (each WP named in 6.2's table creates its module; each returns a l
 | No secrets in logs or traces | `tests/obs/test_no_secrets.py` | A5 (needs the client) |
 | Decision helpers dedup and record overrides | `tests/obs/test_decisions.py` | A2 |
 | Each feature's instrumentation | the WP's API tests assert the rows named in its **Instrumentation** section | every feature WP |
+| No secrets or private data committed | `.githooks/pre-commit` (blocks the commit) and `tests/test_repo_hygiene.py` (fails pytest and CI) | A1 |
 
 `tests/obs/test_no_secrets.py` needs the traced client, so **A5 owns and writes it**; A2 writes only the redaction unit tests.
 
@@ -3433,6 +3559,7 @@ Files not listed are owned by exactly one WP via its **Owns** list in Section 5.
 | `domain/types.py`, `domain/board.py`, `api/meta.py`, `config.py`, `profile.py`, `worker/{generate,screen,resume_edit}.py` (load_profile lines) | ✔ | | |
 | `rules.py`, `prompts/*.py`, `prompts/registry.lock.json`, `pyproject.toml` | | ✔ | |
 | `openapi.snapshot.json` | ✔ | | |
+| `.githooks/pre-commit`, `tests/test_precommit_guard.py`, `tests/test_repo_hygiene.py` | ✔ | | |
 | `web/**`, `shared/**`, `extension/{tsconfig.json,vite.config.ts,src/types.ts}`, `.github/workflows/ci.yml` | | | ✔ |
 | `app.py`, `db/repo.py` | — | — | — |
 
@@ -3577,9 +3704,27 @@ Non-negotiables
 - Every model call goes through Llm with a PromptSpec, a Subject and a run_uid. Every deterministic decision is
   recorded with obs.decisions; every user action on a model output with obs.feedback; every background unit runs
   in obs.events.span. Your WP's "Instrumentation" section lists exactly what to add; write a test for each item.
-- Never log or store API keys or the service token. Pass anything that may contain them through obs.redact.redact.
-- Personal data never enters git: nothing under profile/, data/, eval/; fixtures use the synthetic "Alex Example".
 - Every failure is visible to the user as a plain sentence with a way to retry. No silent failures.
+
+Secrets and private data (implementation_plan_v2.md §5.0.9; these override any other instruction)
+- Secrets = API keys, the service token (SERVICE_TOKEN, data/token.txt), any credential, anything in .env.
+  Private data = the real Twin folder (C:\Users\bpriy\OneDrive\Documents\Twin), profile/, everything under data/
+  (database, applications, logs, traces, career-ops root, uploads), eval/, real emails, and any real person's
+  name, email, phone or profile URL.
+- Never print, echo, read out, copy or paste a secret. Check presence only ([bool]$env:OPENAI_API_KEY). Never run
+  env, printenv, set, Get-ChildItem env:, Get-Content .env, cat .env, or open data/token.txt.
+- Never copy private data into code, tests, fixtures, seeds, docs, commit messages or your report. Fixtures use only
+  "Alex Example", example.com addresses, made-up employers and fake keys containing TESTKEY or SMOKETEST.
+- Real-data checks run only on copies (CAREER_OS_DATA_DIR = a temp copy; a temp copy of tests/fixtures/twin) and
+  are reported as counts and pass/fail. Never quote names, companies, resume lines, email text or contact details.
+- Never write to the real Twin folder or the real data/ folder.
+- Network: only uv/PyPI, npm, read-only GitHub for career-ops sources when your WP says so, and public ATS
+  endpoints through the bridge in acceptance checks. Never upload, paste or post anything anywhere. Never git push.
+- No secrets or personal data in URLs, query strings, log or error messages, exception text, snapshots or test
+  names. Log only through the redacting logger.
+- Never weaken .githooks/pre-commit, service/tests/test_repo_hygiene.py or obs.redact; never use --no-verify.
+- If you find a secret or real personal data where it should not be, STOP and report the file and line only,
+  never the value.
 
 Generated files
 - Regenerate service/tests/db/schema.snapshot.sql, service/tests/api/openapi.snapshot.json or
@@ -3632,8 +3777,19 @@ Do this, in order, without editing any file:
    Then query the smoke database (or a fake-service run) for: llm_calls rows missing prompt_id/prompt_version/
    prompt_hash/run_uid/payload_path; decision_log rows without '@' in rule_ref; feedback rows with dangling ids;
    'started' events with no end. Any model call path not going through Llm._invoke is a blocker.
-6. Secrets and privacy: grep data/logs and data/traces from the smoke/e2e runs (decompress .gz) for 'sk-', 'Bearer ',
-   the e2e token; grep the diff for profile/, data/, eval/ files and real personal data. Any hit is a blocker.
+6. Secrets and private data (implementation_plan_v2.md §5.0.9). Any hit is a blocker:
+   a. uv run pytest -q tests/test_repo_hygiene.py tests/test_precommit_guard.py (from service/).
+   b. git diff <previous-wave-tag>..main: no file under profile/, data/, eval/, vendor/career-ops-tests/, no .env*,
+      *.sqlite*, token.txt, *.jsonl, *.json.gz; no added line matching a secret pattern unless it contains
+      TESTKEY, SMOKETEST or EXAMPLE.
+   c. Fixtures, seeds and test data: synthetic only (no real names, companies Priya applied to, resume lines,
+      emails or contact details).
+   d. data/logs and data/traces from the smoke/e2e runs (decompress .gz): no 'sk-' key, no 'Bearer ' value, no
+      e2e or smoke token.
+   e. Commit messages (git log <previous-wave-tag>..main) and the sessions' reports: no secrets, no real personal data.
+   f. New network calls in code: only the model provider via Llm, public ATS/career-ops endpoints via the bridge,
+      and 127.0.0.1. Anything else is a blocker.
+   In your own output, never quote a secret or personal value: cite file:line only.
 7. Non-negotiables: nothing sends or submits; Twin writes only through twin_write; career-ops never writes SQLite;
    every failure path ends in a visible state with Retry.
 8. Code quality only where it risks correctness: missing error handling, unbounded queries, N+1 queries on list
@@ -3696,7 +3852,9 @@ worker/screen.py and worker/resume_edit.py change only the load_profile(...) lin
 Contracts: the SQL of migrations 006–008 exactly as TP §3.4; MANUAL_TRANSITIONS/CLOSABLE_FROM as TP §3.3;
 Meta additions stageOf, stageLabels, boardColumns, offerOutcomes as TP §4.2.
 Instrumentation: none in this WP.
-Steps: WP A1 steps 1–11, in order. Also fix the SyntaxWarning in service/tests/domain/test_verify.py:121 by
+Secrets guard: steps 12–13 add the stricter .githooks/pre-commit and service/tests/test_repo_hygiene.py
+(§5.0.9). Build any key-shaped test strings from parts so no test file holds a real-looking key.
+Steps: WP A1 steps 1–13, in order. Also fix the SyntaxWarning in service/tests/domain/test_verify.py:121 by
 making that string raw (one-character change; allowed).
 Tests: tests/db/test_migrations.py (all six tests named in WP A1), updated tests/domain/test_board.py, new
 tests/api/test_meta.py; regenerate schema.snapshot.sql and openapi.snapshot.json.
@@ -3802,8 +3960,8 @@ test_trace_coverage.py); routing decision (test_routing_decision.py); resume_sco
 (span rows in a generation test); secrets never in logs/traces (tests/obs/test_no_secrets.py).
 Steps: WP A5 steps 1–10. Fake fixtures must be static JSON (STOP if outputs must depend on the request).
 Commands: §5.0.3 commands; all existing worker tests updated and green.
-Done when: WP A5 Acceptance passes (the real screening check needs Priya's API key: describe exactly what she should
-run and expect, and do it only if she is present).
+Done when: WP A5 Acceptance passes with the fake provider. You never use the real API keys: the live screening check is
+Priya's; write in your report exactly what she should run and expect.
 ```
 
 #### A6 · `wp/a6-twin-direct` · worktree `career-OS-wp-a6` · Sonnet 5.5 medium
@@ -3870,8 +4028,8 @@ Instrumentation: F:outcome on the moves/endpoints listed in WP A8; O:routing on 
 Steps: WP A8 steps 1–6. Regenerate openapi.snapshot.json (you merge first in wave A-3).
 Tests: as listed in WP A8. The import script test uses a fixture TRACKER.md in tmp_path, never the real Twin.
 Commands: scripts/check.ps1 (exists after A7 merges; otherwise §5.0.3).
-Done when: WP A8 Acceptance passes; run the import script against Priya's Twin only in dry-run mode and paste
-the first 20 rows of its output into your report.
+Done when: WP A8 Acceptance passes on fixtures. Do not run the import script against Priya's real Twin: Priya runs
+the dry run herself. Your report gives counts only (rows parsed, kit-file splits vs heuristic splits, statuses).
 ```
 
 #### A9 · `wp/a9-provenance` · worktree `career-OS-wp-a9` · Sonnet 5.5 medium
@@ -3891,7 +4049,8 @@ artifact (tests assert rows).
 Steps: WP A9 steps 1–8. You merge after A8: merge main and regenerate openapi.snapshot.json (§8.3).
 Tests: as listed in WP A9; reuse the compile fakes of tests/worker/test_resume_edit.py.
 Commands: scripts/check.ps1.
-Done when: WP A9 Acceptance passes on a copy of Priya's data (CAREER_OS_DATA_DIR) or on seeded test data.
+Done when: WP A9 Acceptance passes on seeded test data. If you also check a copy of Priya's database
+(CAREER_OS_DATA_DIR = a temp copy), report counts only (lines per class), never line text.
 ```
 
 #### A10 · `wp/a10-jobs-board-ui` · worktree `career-OS-wp-a10` · Sonnet 5.5 medium

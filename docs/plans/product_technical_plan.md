@@ -833,6 +833,7 @@ def redact(value: Any) -> Any:
 
 - Applied to log records, event details, bridge stderr, trace payload envelopes and error strings stored in `llm_calls.error`.
 - Retention settings (§3.6): payload files `obs.payloadRetentionDays` (90); log files `obs.logRetentionDays` (30); `pipeline_events` rows `obs.eventsRetentionDays` (180); total `data/traces` + `data/logs` capped at `obs.maxDiskMb` (500), oldest files deleted first. `llm_calls`, `decision_log` and `feedback_events` rows are kept forever; purged payloads set `llm_calls.payload_path = NULL`.
+- **Coding agents and the repository (PL-D22).** Sessions that build twin never reveal secrets (presence checks only), never copy private data (real Twin, `profile/`, `data/`, `eval/`, real emails, real people) into code, fixtures, docs, commits or reports, run real-data checks only on copies and report counts, never write to the real Twin or `data/`, and never upload or push. Enforced by `.githooks/pre-commit` (forbidden paths and secret patterns), `service/tests/test_repo_hygiene.py` (tracked files; fixture identity check when `profile/settings.json` exists), redaction tests, and the Opus wave review. Rules: `implementation_plan_v2.md` §5.0.9 and §8.1.
 - Test: `tests/obs/test_no_secrets.py` sets `ANTHROPIC_API_KEY=sk-ant-TESTKEY000000000000` and `OPENAI_API_KEY=sk-TESTKEY0000000000000000`, runs one fake-provider generation, one bridge run with a fake node script, and one failing request, then greps every file under the test's `data/logs` and `data/traces` (decompressed) for those values and the service token.
 
 #### ADR-0035: Developer view and eval replay (OBS-6, OBS-7)
@@ -1803,7 +1804,7 @@ Defaults are inserted with `INSERT OR IGNORE` by `Repo.ensure_default_settings()
 | `tier.rule` | `fit70_fresh72_or_warm` | `fit70_fresh72_or_warm` \| `always_ask` | E |
 | `tier.fitMin` | `70` | int 0–100 | E |
 | `tier.freshHours` | `72` | int 1–720 | E |
-| `tier.baseResumeByLane` | `{"research":"02_Resume_System/General_Resume/20260824_General_Research_Engineer_Resume.pdf","*":"02_Resume_System/General_Resume/Priya_Balakrishnan_Resume_FullStack_AI.pdf"}` | JSON object lane-key or `*` → Twin-relative path of an existing `.pdf` | E |
+| `tier.baseResumeByLane` | `{}` (no preselection until Priya sets it in Settings; real file names never appear in code, PL-D22) | JSON object lane-key or `*` → Twin-relative path of an existing `.pdf` | E |
 
 ### 3.7 Enum catalogue (`domain/types.py` additions)
 
@@ -3145,6 +3146,7 @@ export interface ApplyProgress { type: "apply_progress"; fillId: number; fields:
 | PL-D19 | 2026-11-05 | Playwright e2e and the smoke run are local only; GitHub CI runs unit, contract and build checks. | Sections 6–7 Q1 |
 | PL-D20 | 2026-11-05 | Opus reviews the merged result after every wave. | Sections 6–7 Q2 |
 | PL-D21 | 2026-11-05 | Branches merge locally with `git merge --no-ff` in the stated order; `main` is pushed once at the end of each green wave. | Sections 6–7 Q3 |
+| PL-D22 | 2026-11-05 | Prompts and coding agents must never reveal secrets or let private data out: presence-only key checks, synthetic fixtures, real-data checks on copies reported as counts, no writes to real data, no uploads or pushes by sessions; enforced by a stricter pre-commit hook, a repo hygiene test (WP A1), redaction tests and the wave review. Code defaults never contain Priya's real file names. | Priya, after setup |
 | PL-D10 | 2026-11-05 | Plan split into `product_technical_plan.md` (what/why, contracts) and `implementation_plan_v2.md` (how: WPs, code, tests, waves, prompts). | Priya, Section 3 reply |
 
 
