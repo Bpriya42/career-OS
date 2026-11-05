@@ -1,4 +1,3 @@
-# service/src/career_os/db/repos/base.py   (created by WP A1)
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
