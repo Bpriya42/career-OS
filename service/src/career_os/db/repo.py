@@ -806,7 +806,8 @@ class Repo:
         start = (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         with connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS n FROM llm_calls WHERE at >= ?",
+                "SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS n FROM llm_calls"
+                " WHERE at >= ? AND status != 'cap_blocked'",
                 (start.isoformat(),),
             ).fetchone()
         return float(row["usd"]), int(row["n"])
@@ -820,7 +821,8 @@ class Repo:
         with connect(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT purpose, provider, model, COUNT(*) AS calls, SUM(cost_usd) AS usd FROM llm_calls"
-                " WHERE at >= ? GROUP BY purpose, provider, model ORDER BY usd DESC, purpose, model",
+                " WHERE at >= ? AND status != 'cap_blocked'"
+                " GROUP BY purpose, provider, model ORDER BY usd DESC, purpose, model",
                 (start.isoformat(),),
             ).fetchall()
         return [dict(r) for r in rows]

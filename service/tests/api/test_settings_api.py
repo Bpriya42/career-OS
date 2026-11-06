@@ -136,3 +136,25 @@ def test_twin_root_must_hold_the_master_resume(client, tmp_path) -> None:
     (tmp_path / "02_Resume_System").mkdir()
     (tmp_path / "02_Resume_System" / "Master_Resume.md").write_text("x", encoding="utf-8")
     assert client.patch("/settings", json={"twin.root": str(tmp_path)}).status_code == 200
+
+
+def test_spend_leaves_cap_blocked_calls_out(client) -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from career_os.db.repos.obs import ObsRepo
+    from career_os.obs.trace import LlmCallRow
+
+    repo = ObsRepo(client.app.state.repo)
+    at = datetime.now(UTC).isoformat()
+    row = LlmCallRow(
+        "u1", None, None, "anthropic", "m", None, None, "sent_step", "1", "h", 1, 1, 0, 0, 0, 0.01, 1,
+        "ok", None, 0, None, None, None, None, "t.json.gz", at,
+    )  # fmt: skip
+    repo.insert_llm_call(row)
+    repo.insert_llm_call(
+        replace(row, call_uid="u2", prompt_id="blocked_step", status="cap_blocked", cost_usd=0.0)
+    )
+    spend = client.get("/spend").json()
+    assert spend["calls"] == 1
+    assert [r["step"] for r in spend["byStep"]] == ["sent_step"]
