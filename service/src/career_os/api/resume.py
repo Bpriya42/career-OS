@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from career_os.domain.models import Job
 from career_os.latex.fit import LatexUnavailable
 from career_os.llm.client import Llm, LlmError, SpendCapReached
+from career_os.obs import feedback
 from career_os.worker.resume_edit import BUSY, EditError, apply_manual_edit, job_lock
 
 router = APIRouter(prefix="/jobs", tags=["resume"])
@@ -172,6 +173,17 @@ def regenerate(job_id: int, body: RegenerateBody, request: Request) -> Regenerat
             req = body.section if body.scope == "section" else "all"
             if not repo.request_regeneration(job_id, req, datetime.now(UTC).isoformat()):
                 raise EditError(409, "the job changed meanwhile; reload")
+            feedback.record(
+                repo,
+                "regenerated",
+                subject_type="job",
+                subject_id=job_id,
+                detail={
+                    "scope": body.scope,
+                    "section": body.section,
+                    "confirmedOverwrite": body.confirmOverwrite,
+                },
+            )
     except EditError as e:
         return refusal(e)
     log.info("job %s regenerate requested: %s", job_id, body.scope)

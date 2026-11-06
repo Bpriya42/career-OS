@@ -16,6 +16,7 @@ from career_os.domain.models import JobDraft
 from career_os.llm.client import Llm, ModelRefused
 from career_os.llm.providers.base import Usage
 from career_os.llm.schemas import ScreeningResult
+from career_os.profile import load_profile
 from career_os.worker import loop
 from career_os.worker.screen import run_screening
 
@@ -23,7 +24,6 @@ QUOTE = (
     "Built a retrieval-augmented support assistant in Python and FastAPI"
     " that answered 1,200 tickets per week."
 )
-QUOTE_FILE = "ground_truth/Master_Resume.md"
 USAGE = Usage(input_tokens=6000, output_tokens=900, cache_read_tokens=5000)
 
 JD = """Acme Robotics is hiring a Machine Learning Engineer to ship perception models.
@@ -77,7 +77,7 @@ def must(text: str, importance: str, label: str, quote: str = QUOTE) -> dict:
         "jdQuote": text,
         "label": label,
         "provingQuote": quote if proven else None,
-        "sourceFile": QUOTE_FILE if proven else None,
+        "sourceFile": None,  # the checker finds the file; no layout is assumed here
         "gapNote": "bridge: Python ML services" if label == "Transferable" else "",
     }
 
@@ -497,7 +497,11 @@ def test_invented_requirement_is_dropped(screen) -> None:
     assert job.fitBreakdown.droppedRequirements == ["10+ years of Haskell"]
 
 
-def test_fit_breakdown_and_gates_are_stored(screen, repo, rules) -> None:
+def loaded_profile(cfg, rules):
+    return load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
+
+
+def test_fit_breakdown_and_gates_are_stored(screen, repo, rules, cfg) -> None:
     job, _ = screen(result(**HIGH))
     b = job.fitBreakdown
     assert (b.version, b.total, b.high, job.fitTotal) == ("v2", 100, 100, 100)
@@ -505,7 +509,7 @@ def test_fit_breakdown_and_gates_are_stored(screen, repo, rules) -> None:
     assert [c.key for c in b.criteria] == ["requirements", "centralWork", "scope"]
     assert b.criteria[0].justification == "synthetic requirements"
     assert [r.label for r in b.requirements] == ["Direct", "Direct"]
-    assert b.requirements[0].proofFile == QUOTE_FILE
+    assert b.requirements[0].proofFile == loaded_profile(cfg, rules).master.rel_path
     assert [p.key for p in b.preferences] == [
         "workLane",
         "titleLane",
@@ -531,12 +535,13 @@ def test_no_jd_text_screens_on_title_only(screen) -> None:
     assert "no_jd_text" in [f.kind for f in job.softFlags]
 
 
-def test_prompt_puts_job_data_only_in_the_user_message(screen) -> None:
+def test_prompt_puts_job_data_only_in_the_user_message(screen, cfg, rules) -> None:
     _, provider = screen(result(**HIGH))
     call = provider.calls[0]
     assert "<job_description>" in call["user"] and "Acme Robotics is hiring" not in call["system_text"]
-    assert '<file path="ground_truth/Master_Resume.md">' in call["system_text"]
-    assert '<file path="ground_truth/role_variants/Role_2_AIML_Engineer.md">' in call["system_text"]
+    profile = loaded_profile(cfg, rules)
+    assert f'<file path="{profile.master.rel_path}">' in call["system_text"]
+    assert f'<file path="{profile.lanes["aiml"].rel_path}">' in call["system_text"]
     assert (call["model"], call["effort"]) == ("claude-haiku-5-5", "low")
 
 
@@ -668,7 +673,7 @@ def test_worker_dispatches_awaiting_jobs(cfg, rules, repo, monkeypatch) -> None:
 
 def test_spend_endpoint(client) -> None:
     body = client.get("/spend").json()
-    assert body == {"monthUsd": 0.0, "capUsd": 40.0, "calls": 0, "byStep": []}
+    assert body == {"monthUsd": 0.0, "capUsd": 15.0, "calls": 0, "byStep": []}
 
 
 class repo_settings:

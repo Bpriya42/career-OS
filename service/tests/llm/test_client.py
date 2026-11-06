@@ -1,9 +1,10 @@
-"""The Llm façade: provider per step, spend cap before every call, cost recording (plan §10.1a)."""
+"""The Llm façade: provider per group, spend cap before every call, cost recording (plan §10.1a)."""
 
 import pytest
 
-from career_os.llm.client import Llm, ModelRefused, ProviderUnavailable, SpendCapReached
+from career_os.llm.client import Llm, ModelRefused, ProviderUnavailable, SpendCapReached, Subject
 from career_os.llm.providers.base import Usage
+from career_os.prompts.screening import PROMPT
 
 
 class Stub:
@@ -22,7 +23,7 @@ class Stub:
 def make(repo, rules, out, **settings):
     repo.ensure_default_settings(rules)
     base = repo.settings()
-    llm = Llm(repo, rules.pricing, lambda: base | settings)
+    llm = Llm(repo, rules.pricing, lambda: base | settings, sleep=lambda s: None)
     stub = Stub(out)
     llm._providers["anthropic"] = stub
     return llm, stub
@@ -30,13 +31,19 @@ def make(repo, rules, out, **settings):
 
 def ask(llm):
     return llm.structured(
-        step="screening", run_id=None, purpose="screening", system_text="s", user="u", schema=None
+        group="screening",
+        prompt=PROMPT,
+        subject=Subject("job", 1),
+        run_uid="r1",
+        system_text="s",
+        user="u",
+        schema=str,
     )
 
 
 def test_cost_uses_pricing_json(repo, rules) -> None:
     llm, _ = make(repo, rules, "parsed")
-    assert ask(llm) == "parsed"
+    assert ask(llm).value == "parsed"
     p = rules.pricing.models["claude-haiku-5-5"]
     expected = p.input + 0.1 * p.output + 2 * p.cacheRead + 0.4 * p.cacheWrite5m
     assert repo.month_spend() == (pytest.approx(expected), 1)
@@ -64,11 +71,11 @@ def test_refusal_is_prefixed_and_billed(repo, rules) -> None:
     assert repo.month_spend()[1] == 1
 
 
-def test_provider_errors_are_not_prefixed(repo, rules) -> None:
-    llm, _ = make(repo, rules, ProviderUnavailable("Anthropic error 529: overloaded"))
-    with pytest.raises(ProviderUnavailable, match=r"^Anthropic error 529: overloaded$"):
+def test_provider_errors_are_not_prefixed_and_cost_nothing(repo, rules) -> None:
+    llm, _ = make(repo, rules, ProviderUnavailable("Anthropic error 400: bad request"))
+    with pytest.raises(ProviderUnavailable, match=r"^Anthropic error 400: bad request$"):
         ask(llm)
-    assert repo.month_spend()[1] == 0
+    assert repo.month_spend() == (0.0, 1)  # a zero-cost error row is still a row
 
 
 def test_unknown_provider(repo, rules) -> None:
