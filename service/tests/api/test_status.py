@@ -6,7 +6,7 @@ import factories as f
 def test_idle(client):
     body = client.get("/status").json()
     assert body["agent"] == {"state": "idle", "detail": None}
-    assert body["spend"] == {"monthUsd": 0.0, "capUsd": 40.0}
+    assert body["spend"] == {"monthUsd": 0.0, "capUsd": 15.0}
     assert body["scan"] == {"lastAt": None, "nextAt": None, "running": False}
     assert body["nothingSent"] is True
 
@@ -28,7 +28,7 @@ def test_screening_job(client, cfg):
 def test_spend_numbers(client, cfg):
     f.llm_call(cfg.db_path, cost=1.25, at=datetime.now(UTC).isoformat())
     spend = client.get("/status").json()["spend"]
-    assert spend["monthUsd"] == 1.25 and spend["capUsd"] == 40.0
+    assert spend["monthUsd"] == 1.25 and spend["capUsd"] == 15.0
 
 
 def test_tasks_tolerate_a_missing_table(client):
