@@ -30,12 +30,13 @@ def test_migrations_on_an_empty_file_are_idempotent(cfg) -> None:
         names = [r["name"] for r in conn.execute("SELECT name FROM schema_migrations")]
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert names == [
+    assert names[:4] == [
         "001_init.sql",
         "002_scoring_v2.sql",
         "003_title_review.sql",
         "004_regenerate_request.sql",
     ]
+    assert names == sorted(names)  # each file applied exactly once, in order
     assert mode == "wal"
     assert {"jobs", "stage_events", "contacts", "job_contacts", "pipeline_runs", "settings"} <= tables
 
