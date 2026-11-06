@@ -13,7 +13,7 @@ router = APIRouter(tags=["estimate"])
 
 ACTION_PROMPTS: dict[str, list[str]] = {
     "screen": ["screening"],
-    "tailor": ["research", "kit", "resume", "audit", "fit_edit", "scoring"],
+    "tailor": ["research", "kit", "resume", "audit", "fit_edit", "score"],
     "cover_letter": ["cover_letter"],
     "answer": ["answer"],
     "note": ["outreach_note"],

@@ -35,3 +35,11 @@ def test_tailor_sums_several_prompts(client):
 
 def test_unknown_action_is_422(client):
     assert client.get("/estimate", params={"action": "nope"}).status_code == 422
+
+
+def test_tailor_history_uses_real_score_prompt_id(client, cfg):
+    for pid in ("research", "kit", "resume", "audit", "fit_edit", "score"):
+        for _ in range(3):
+            f.llm_call(cfg.db_path, cost=0.01, prompt_id=pid, status="ok")
+    r = client.get("/estimate", params={"action": "tailor"}).json()
+    assert r["basis"] == "history" and r["perItemUsd"] == 0.06
