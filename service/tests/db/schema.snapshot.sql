@@ -1,3 +1,24 @@
+-- index decision_log_dedup
+CREATE INDEX decision_log_dedup ON decision_log(kind, inputs_hash, at);
+
+-- index decision_log_overrides
+CREATE INDEX decision_log_overrides ON decision_log(kind, rule_ref) WHERE overridden_to IS NOT NULL;
+
+-- index decision_log_subject
+CREATE INDEX decision_log_subject ON decision_log(kind, subject_type, subject_id, at);
+
+-- index feedback_decision
+CREATE INDEX feedback_decision ON feedback_events(decision_id);
+
+-- index feedback_kind
+CREATE INDEX feedback_kind ON feedback_events(kind, at);
+
+-- index feedback_llm_call
+CREATE INDEX feedback_llm_call ON feedback_events(llm_call_id);
+
+-- index feedback_subject
+CREATE INDEX feedback_subject ON feedback_events(subject_type, subject_id);
+
 -- index gap_contests_job
 CREATE INDEX gap_contests_job ON gap_contests(job_id, created_at);
 
@@ -19,6 +40,27 @@ CREATE INDEX jobs_url_norm ON jobs(url_norm);
 -- index llm_calls_at
 CREATE INDEX llm_calls_at ON llm_calls(at);
 
+-- index llm_calls_call_uid
+CREATE UNIQUE INDEX llm_calls_call_uid ON llm_calls(call_uid) WHERE call_uid IS NOT NULL;
+
+-- index llm_calls_prompt
+CREATE INDEX llm_calls_prompt ON llm_calls(prompt_id, prompt_version);
+
+-- index llm_calls_run_uid
+CREATE INDEX llm_calls_run_uid ON llm_calls(run_uid);
+
+-- index llm_calls_status
+CREATE INDEX llm_calls_status ON llm_calls(status, at);
+
+-- index llm_calls_subject
+CREATE INDEX llm_calls_subject ON llm_calls(subject_type, subject_id);
+
+-- index pipeline_events_kind
+CREATE INDEX pipeline_events_kind ON pipeline_events(source, kind, at);
+
+-- index pipeline_events_status
+CREATE INDEX pipeline_events_status ON pipeline_events(status, at);
+
 -- index stage_events_job
 CREATE INDEX stage_events_job ON stage_events(job_id, at);
 
@@ -34,7 +76,7 @@ CREATE TABLE artifacts (
   path        TEXT NOT NULL,             -- relative to data/
   origin      TEXT NOT NULL CHECK (origin IN ('generated','manual_edit','regenerated')),
   sha256      TEXT NOT NULL,
-  created_at  TEXT NOT NULL,
+  created_at  TEXT NOT NULL, llm_call_id INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
   UNIQUE (job_id, kind, version)
 );
 
@@ -50,6 +92,37 @@ CREATE TABLE contacts (
               CHECK (status IN ('not_contacted','messaged','replied','referral_committed')),
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
+);
+
+-- table decision_log
+CREATE TABLE decision_log (
+  id             INTEGER PRIMARY KEY,
+  kind           TEXT NOT NULL,
+  subject_type   TEXT,
+  subject_id     INTEGER,
+  inputs         TEXT NOT NULL,
+  inputs_hash    TEXT NOT NULL,
+  rule_ref       TEXT NOT NULL,
+  result         TEXT NOT NULL,
+  result_key     TEXT NOT NULL,
+  overridden_to  TEXT,
+  overridden_at  TEXT,
+  at             TEXT NOT NULL
+);
+
+-- table feedback_events
+CREATE TABLE feedback_events (
+  id             INTEGER PRIMARY KEY,
+  kind           TEXT NOT NULL,
+  llm_call_id    INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
+  decision_id    INTEGER REFERENCES decision_log(id) ON DELETE SET NULL,
+  subject_type   TEXT,
+  subject_id     INTEGER,
+  run_uid        TEXT,
+  detail         TEXT,
+  diff           TEXT,
+  edit_distance  REAL,
+  at             TEXT NOT NULL
 );
 
 -- table gap_contests
@@ -155,6 +228,20 @@ CREATE TABLE llm_calls (
   cost_usd            REAL NOT NULL,
   stop_reason         TEXT,
   at                  TEXT NOT NULL
+, call_uid TEXT, prompt_id TEXT, prompt_version TEXT, prompt_hash TEXT, run_uid TEXT, settings_group TEXT, effort TEXT, latency_ms INTEGER, status TEXT NOT NULL DEFAULT 'ok', error TEXT, retries INTEGER NOT NULL DEFAULT 0, subject_type TEXT, subject_id INTEGER, twin_hashes TEXT, payload_path TEXT);
+
+-- table pipeline_events
+CREATE TABLE pipeline_events (
+  id            INTEGER PRIMARY KEY,
+  source        TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  duration_ms   INTEGER,
+  subject_type  TEXT,
+  subject_id    INTEGER,
+  task_id       INTEGER,
+  detail        TEXT,
+  at            TEXT NOT NULL
 );
 
 -- table pipeline_runs
@@ -169,6 +256,15 @@ CREATE TABLE pipeline_runs (
   profile_hashes  TEXT,                  -- JSON {relPath: sha256} of every file loaded
   started_at      TEXT NOT NULL,
   finished_at     TEXT
+, run_uid TEXT);
+
+-- table prompt_versions
+CREATE TABLE prompt_versions (
+  prompt_id     TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  hash          TEXT NOT NULL,
+  first_used_at TEXT NOT NULL,
+  PRIMARY KEY (prompt_id, version)
 );
 
 -- table resume_lines

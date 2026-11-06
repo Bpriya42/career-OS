@@ -119,7 +119,12 @@ def test_upgrade_from_004_keeps_rows(tmp_path: Path) -> None:
     assert rows(db, "SELECT * FROM contacts ORDER BY id") == before_contacts
     assert rows(db, "SELECT job_id, contact_id FROM job_contacts") == [{"job_id": j_queue, "contact_id": 1}]
     assert rows(db, "PRAGMA foreign_key_check") == []
-    assert names(db) == OLD + ["006_settings_groups.sql", "007_jobs_offer.sql", "008_truth_and_twin.sql"]
+    assert names(db) == OLD + [
+        "005_obs_core.sql",
+        "006_settings_groups.sql",
+        "007_jobs_offer.sql",
+        "008_truth_and_twin.sql",
+    ]
     # the rebuilt table keeps its indexes and the unique stem
     idx = {
         r["name"]
@@ -182,7 +187,7 @@ def test_backup_written_once(tmp_path: Path) -> None:
     migrate(db)
     backups = list((tmp_path / "backups").glob("*.sqlite"))
     assert len(backups) == 1
-    assert backups[0].name.endswith("-before-006_settings_groups.sqlite")
+    assert backups[0].name.endswith("-before-005_obs_core.sqlite")
     # the backup is the pre-upgrade database
     with sqlite3.connect(backups[0]) as c:
         assert c.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 4
