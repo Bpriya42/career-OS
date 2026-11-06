@@ -4,7 +4,23 @@
     "claude-opus-5-5":  { "input": 4.00, "output": 20.00, "cacheRead": 0.20, "cacheWrite5m": 5.00 },
     "gpt-6-luna":       { "input": 0.10, "output": 0.50, "cacheRead": 0.01, "cacheWrite5m": 0.125 },
     "gpt-6.1-terra":    { "input": 1.00, "output": 5.00, "cacheRead": 0.05, "cacheWrite5m": 1.25 },
-    "gpt-6.1-sol":      { "input": 2.00, "output": 10.00, "cacheRead": 0.10, "cacheWrite5m": 2.50 }
+    "gpt-6.1-sol":      { "input": 2.00, "output": 10.00, "cacheRead": 0.10, "cacheWrite5m": 2.50 },
+    "fake":             { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite5m": 0 }
   },
-  "webSearchPer1000": { "anthropic": 10.00, "openai": 10.00 }
+  "webSearchPer1000": { "anthropic": 10.00, "openai": 10.00 },
+  "typicalTokens": {
+    "screening": { "input": 9000, "output": 1500 },
+    "research": { "input": 3000, "output": 2500, "webSearches": 3 },
+    "kit": { "input": 14000, "output": 3500 },
+    "resume": { "input": 16000, "output": 4000 },
+    "audit": { "input": 18000, "output": 2500 },
+    "fit_edit": { "input": 6000, "output": 1500 },
+    "scoring": { "input": 8000, "output": 1500 },
+    "cover_letter": { "input": 12000, "output": 600 },
+    "answer": { "input": 12000, "output": 500 },
+    "outreach_note": { "input": 9000, "output": 300 },
+    "followup_email": { "input": 6000, "output": 300 },
+    "contest_match": { "input": 9000, "output": 400 },
+    "contest_rewrite": { "input": 4000, "output": 300 }
+  }
 }

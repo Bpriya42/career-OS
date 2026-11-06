@@ -196,6 +196,7 @@ class ModelPrice(BaseModel):
 class Pricing(BaseModel):
     models: dict[str, ModelPrice]
     webSearchPer1000: dict[str, float]
+    typicalTokens: dict[str, dict[str, int]] = {}
 
 
 class Rules(BaseModel):

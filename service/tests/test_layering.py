@@ -85,3 +85,85 @@ def test_rule_4_only_providers_import_vendor_sdks() -> None:
         if imp.split(".")[0] in VENDOR_SDKS
     ]
     assert bad == []
+
+
+def test_rule_5_only_the_llm_client_imports_the_providers() -> None:
+    # `career_os.llm.providers.base` (the neutral types) is shared; the vendor-backed modules are not.
+    bad = [
+        f"{mod} imports {imp}"
+        for mod, tree in MODULES.items()
+        if mod != "career_os.llm.client" and not within(mod, "career_os.llm.providers")
+        for imp in imports(tree)
+        if within(imp, "career_os.llm.providers") and imp != "career_os.llm.providers.base"
+    ]
+    assert bad == []
+
+
+def provider_calls_outside_invoke(tree: ast.Module) -> list[str]:
+    """Calls of `.structured(` / `.research(` on `self._provider(...)` that are not inside `_invoke`."""
+    bad = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef) or fn.name == "_invoke":
+            continue
+        for node in ast.walk(fn):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"structured", "research"}
+                and isinstance(node.func.value, ast.Call)
+                and getattr(node.func.value.func, "attr", "") == "_provider"
+            ):
+                bad.append(f"{fn.name} calls a provider directly")
+    return bad
+
+
+def test_rule_6_providers_are_called_only_in_invoke() -> None:
+    # The closures `call(p, ...)` in structured()/research() call `p.structured`, not `self._provider(...)`.
+    assert provider_calls_outside_invoke(MODULES["career_os.llm.client"]) == []
+    source = (PKG / "llm" / "client.py").read_text(encoding="utf-8")
+    assert source.count("self._provider(") == 1
+
+
+def test_rule_6_detector_catches_a_direct_provider_call() -> None:
+    sneaky = ast.parse(
+        "class Llm:\n"
+        "    def _invoke(self):\n"
+        "        return self._provider('x').structured()\n"
+        "    def shortcut(self):\n"
+        "        return self._provider('x').research()\n"
+    )
+    assert provider_calls_outside_invoke(sneaky) == ["shortcut calls a provider directly"]
+
+
+# `subprocess` and the string "node" belong to the bridge runner. Three modules run other tools (pdflatex,
+# git) may import it too. KNOWN_EXCEPTIONS are existing modules outside WP A5 files that use it only for
+# `subprocess.run` on pdflatex/git probes or `TimeoutExpired`; the owning work packages should drop them.
+SUBPROCESS_ALLOWED = {
+    "career_os.bridge.runner",
+    "career_os.latex.compile",
+    "career_os.latex.verify_toolchain",
+    "career_os.twin_write",
+}
+KNOWN_EXCEPTIONS = {"career_os.latex.fit", "career_os.api.health"}
+
+
+def test_rule_7_only_the_bridge_runner_spawns_processes() -> None:
+    bad = [
+        f"{mod} imports subprocess"
+        for mod, tree in MODULES.items()
+        if mod not in SUBPROCESS_ALLOWED | KNOWN_EXCEPTIONS and "subprocess" in imports(tree)
+    ]
+    assert bad == []
+    stale = [m for m in KNOWN_EXCEPTIONS if m not in MODULES or "subprocess" not in imports(MODULES[m])]
+    assert stale == [], f"remove from KNOWN_EXCEPTIONS: {stale}"
+
+
+def test_rule_7_the_string_node_is_only_in_the_bridge() -> None:
+    bad = [
+        mod
+        for mod, tree in MODULES.items()
+        if not within(mod, "career_os.bridge")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value == "node"
+    ]
+    assert bad == []

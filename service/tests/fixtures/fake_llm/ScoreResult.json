@@ -1,0 +1,17 @@
+{
+  "ats": 28,
+  "evidence": 18,
+  "impact": 14,
+  "relevance": 14,
+  "verbs": 9,
+  "keywordMatchPct": 82,
+  "uncovered": [
+    "Kubernetes"
+  ],
+  "softSurfaced": [
+    "user studies"
+  ],
+  "softUnsourced": [],
+  "weakest": "ATS keywords",
+  "weakestNote": "Covering \"model serving\" in exact JD wording would raise it."
+}

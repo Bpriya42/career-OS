@@ -1,6 +1,7 @@
 """The only module that writes SQL (plan §19). Every method opens its own short connection (§8)."""
 
 import json
+import os
 import sqlite3
 from collections import Counter
 from datetime import UTC, datetime
@@ -30,6 +31,16 @@ class ConcurrentChange(Exception):
 
 
 # API field → jobs column, for the fields a draft or a patch can set.
+# Fresh-install model and effort per group (TP ADR-0023, §3.6); existing values are never overwritten.
+GROUP_DEFAULTS = {
+    "screening": ("claude-haiku-5-5", "low"),
+    "research": ("claude-haiku-5-5", "medium"),
+    "kit": ("claude-haiku-5-5", "medium"),
+    "resume": ("claude-opus-5-5", "high"),
+    "audit": ("claude-opus-5-5", "high"),
+    "outreach": ("claude-haiku-5-5", "low"),
+}
+
 _JOB_FIELDS = {
     "title": "title",
     "company": "company",
@@ -463,6 +474,10 @@ class Repo:
         assert run_id is not None
         return run_id
 
+    def set_run_uid(self, run_id: int, uid: str) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE pipeline_runs SET run_uid = ? WHERE id = ?", (uid, run_id))
+
     def set_run_step(self, run_id: int, step: str) -> None:
         with connect(self.db_path) as conn:
             conn.execute("UPDATE pipeline_runs SET step = ? WHERE id = ?", (step, run_id))
@@ -786,33 +801,6 @@ class Repo:
 
     # ---------- spend (§10.1a) ----------
 
-    def insert_llm_call(
-        self, run_id, provider: str, model: str, purpose: str, usage, cost: float, stop_reason, at: str
-    ) -> None:
-        with connect(self.db_path) as conn:
-            conn.execute(
-                "INSERT INTO llm_calls (run_id, provider, model, purpose, input_tokens, output_tokens,"
-                " cache_read_tokens, cache_write_tokens, web_searches, cost_usd, stop_reason, at,"
-                " prompt_id, prompt_version)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    run_id,
-                    provider,
-                    model,
-                    purpose,
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.cache_read_tokens,
-                    usage.cache_write_tokens,
-                    usage.web_searches,
-                    cost,
-                    stop_reason,
-                    at,
-                    purpose,
-                    "legacy",
-                ),
-            )
-
     def month_spend(self, now: datetime | None = None) -> tuple[float, int]:
         """(USD, calls) since the first of the current month, UTC."""
         start = (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -979,19 +967,25 @@ class Repo:
 
     def ensure_default_settings(self, rules: Rules) -> None:
         s = rules.scoring
-        defaults = {
+        defaults: dict[str, Any] = {
             "fit.passCutoff": s.routing.passCutoff,
             "fit.reviewBandFloor": s.routing.reviewBandFloor,
             "resume.sendThreshold": s.resume.sendThreshold,
-            "spend.monthlyCapUsd": 40,
-            "provider.screening": "anthropic",
-            "provider.generation": "anthropic",
-            "model.screening": "claude-haiku-5-5",
-            "model.generation": "claude-opus-5-5",
-            "effort.screening": "low",
-            "effort.generation": "high",
             "verdict.freshPostingHours": s.verdict.freshPostingHours,
+            "spend.monthlyCapUsd": 15,
+            "twin.root": os.environ.get("TWIN_ROOT", ""),
+            "twin.gitCommit": "true",
+            "ui.underTheHood": "false",
+            "dev.enabled": "false",
+            "obs.payloadRetentionDays": 90,
+            "obs.logRetentionDays": 30,
+            "obs.eventsRetentionDays": 180,
+            "obs.logMaxMb": 20,
+            "obs.maxDiskMb": 500,
+            "insights.minGroupSize": 20,
         }
+        for group, (model, effort) in GROUP_DEFAULTS.items():
+            defaults |= {f"provider.{group}": "anthropic", f"model.{group}": model, f"effort.{group}": effort}
         with connect(self.db_path) as conn, transaction(conn):
             conn.executemany(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",

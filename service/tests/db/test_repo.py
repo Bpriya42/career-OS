@@ -171,15 +171,6 @@ def test_orphaned_runs_fail_on_start(repo: Repo) -> None:
     assert repo.job_runs(job_id)[0].status == "failed"
 
 
-def test_legacy_llm_call_has_prompt_id(repo: Repo) -> None:
-    from career_os.llm.providers.base import Usage
-
-    repo.insert_llm_call(None, "anthropic", "m", "screening", Usage(1, 2), 0.01, "end_turn", AT)
-    with connect(repo.db_path) as conn:
-        row = conn.execute("SELECT prompt_id, prompt_version FROM llm_calls").fetchone()
-    assert (row["prompt_id"], row["prompt_version"]) == ("screening", "legacy")
-
-
 def test_check_constraints_hold(repo: Repo) -> None:
     job_id = repo.insert_job(draft(), AT)
     with pytest.raises(sqlite3.IntegrityError), connect(repo.db_path) as conn:
