@@ -1,0 +1,322 @@
+-- index decision_log_dedup
+CREATE INDEX decision_log_dedup ON decision_log(kind, inputs_hash, at);
+
+-- index decision_log_overrides
+CREATE INDEX decision_log_overrides ON decision_log(kind, rule_ref) WHERE overridden_to IS NOT NULL;
+
+-- index decision_log_subject
+CREATE INDEX decision_log_subject ON decision_log(kind, subject_type, subject_id, at);
+
+-- index feedback_decision
+CREATE INDEX feedback_decision ON feedback_events(decision_id);
+
+-- index feedback_kind
+CREATE INDEX feedback_kind ON feedback_events(kind, at);
+
+-- index feedback_llm_call
+CREATE INDEX feedback_llm_call ON feedback_events(llm_call_id);
+
+-- index feedback_subject
+CREATE INDEX feedback_subject ON feedback_events(subject_type, subject_id);
+
+-- index gap_contests_job
+CREATE INDEX gap_contests_job ON gap_contests(job_id, created_at);
+
+-- index jobs_column
+CREATE INDEX jobs_column ON jobs(column_key);
+
+-- index jobs_dup_key
+CREATE INDEX jobs_dup_key ON jobs(dup_key);
+
+-- index jobs_import_key
+CREATE UNIQUE INDEX jobs_import_key ON jobs(import_key) WHERE import_key IS NOT NULL;
+
+-- index jobs_status
+CREATE INDEX jobs_status ON jobs(processing_status);
+
+-- index jobs_url_norm
+CREATE INDEX jobs_url_norm ON jobs(url_norm);
+
+-- index llm_calls_at
+CREATE INDEX llm_calls_at ON llm_calls(at);
+
+-- index llm_calls_call_uid
+CREATE UNIQUE INDEX llm_calls_call_uid ON llm_calls(call_uid) WHERE call_uid IS NOT NULL;
+
+-- index llm_calls_prompt
+CREATE INDEX llm_calls_prompt ON llm_calls(prompt_id, prompt_version);
+
+-- index llm_calls_run_uid
+CREATE INDEX llm_calls_run_uid ON llm_calls(run_uid);
+
+-- index llm_calls_status
+CREATE INDEX llm_calls_status ON llm_calls(status, at);
+
+-- index llm_calls_subject
+CREATE INDEX llm_calls_subject ON llm_calls(subject_type, subject_id);
+
+-- index pipeline_events_kind
+CREATE INDEX pipeline_events_kind ON pipeline_events(source, kind, at);
+
+-- index pipeline_events_status
+CREATE INDEX pipeline_events_status ON pipeline_events(status, at);
+
+-- index stage_events_job
+CREATE INDEX stage_events_job ON stage_events(job_id, at);
+
+-- index twin_changes_path
+CREATE INDEX twin_changes_path ON twin_changes(path, created_at);
+
+-- table artifacts
+CREATE TABLE artifacts (
+  id          INTEGER PRIMARY KEY,
+  job_id      INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('kit','tex','pdf','scorecard','research')),
+  version     INTEGER NOT NULL,
+  path        TEXT NOT NULL,             -- relative to data/
+  origin      TEXT NOT NULL CHECK (origin IN ('generated','manual_edit','regenerated')),
+  sha256      TEXT NOT NULL,
+  created_at  TEXT NOT NULL, llm_call_id INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
+  UNIQUE (job_id, kind, version)
+);
+
+-- table contacts
+CREATE TABLE contacts (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  title       TEXT NOT NULL DEFAULT '',
+  company     TEXT NOT NULL DEFAULT '',
+  profile_url TEXT NOT NULL DEFAULT '',
+  notes       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'not_contacted'
+              CHECK (status IN ('not_contacted','messaged','replied','referral_committed')),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+-- table decision_log
+CREATE TABLE decision_log (
+  id             INTEGER PRIMARY KEY,
+  kind           TEXT NOT NULL,
+  subject_type   TEXT,
+  subject_id     INTEGER,
+  inputs         TEXT NOT NULL,
+  inputs_hash    TEXT NOT NULL,
+  rule_ref       TEXT NOT NULL,
+  result         TEXT NOT NULL,
+  result_key     TEXT NOT NULL,
+  overridden_to  TEXT,
+  overridden_at  TEXT,
+  at             TEXT NOT NULL
+);
+
+-- table feedback_events
+CREATE TABLE feedback_events (
+  id             INTEGER PRIMARY KEY,
+  kind           TEXT NOT NULL,
+  llm_call_id    INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
+  decision_id    INTEGER REFERENCES decision_log(id) ON DELETE SET NULL,
+  subject_type   TEXT,
+  subject_id     INTEGER,
+  run_uid        TEXT,
+  detail         TEXT,
+  diff           TEXT,
+  edit_distance  REAL,
+  at             TEXT NOT NULL
+);
+
+-- table gap_contests
+CREATE TABLE gap_contests (
+  id               INTEGER PRIMARY KEY,
+  job_id           INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  resume_line_id   INTEGER REFERENCES resume_lines(id) ON DELETE SET NULL,
+  gap_key          TEXT,
+  gap_text         TEXT NOT NULL,
+  what_you_did     TEXT NOT NULL,
+  where_ref        TEXT NOT NULL,
+  proof_url        TEXT,
+  result           TEXT NOT NULL,
+  matched_path     TEXT,
+  matched_text     TEXT,
+  proposed_text    TEXT,
+  reason           TEXT,
+  run_uid          TEXT NOT NULL,
+  twin_change_id   INTEGER REFERENCES twin_changes(id) ON DELETE SET NULL,
+  created_at       TEXT NOT NULL,
+  resolved_at      TEXT
+);
+
+-- table job_contacts
+CREATE TABLE job_contacts (
+  job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  PRIMARY KEY (job_id, contact_id)
+);
+
+-- table jobs
+CREATE TABLE "jobs" (
+  id                  INTEGER PRIMARY KEY,
+  title               TEXT NOT NULL,
+  company             TEXT NOT NULL,
+  location            TEXT NOT NULL DEFAULT '',
+  work_mode           TEXT NOT NULL DEFAULT 'unknown' CHECK (work_mode IN ('remote','hybrid','onsite','unknown')),
+  url                 TEXT NOT NULL DEFAULT '',
+  url_norm            TEXT NOT NULL DEFAULT '',
+  dup_key             TEXT NOT NULL,
+  source              TEXT NOT NULL,
+  employment_type     TEXT NOT NULL DEFAULT '',
+  signals             TEXT NOT NULL DEFAULT '',
+  jd_text             TEXT NOT NULL DEFAULT '',
+  salary_min          INTEGER,
+  salary_max          INTEGER,
+  salary_currency     TEXT,
+  posted_at           TEXT,
+  posted_at_date_only INTEGER NOT NULL DEFAULT 0,
+  captured_at         TEXT NOT NULL,
+  company_type        TEXT CHECK (company_type IN ('seed_series_a','growth','big_tech','other') OR company_type IS NULL),
+  first_move          TEXT,
+  referral_first      INTEGER NOT NULL DEFAULT 0,
+  column_key          TEXT NOT NULL DEFAULT 'queue'
+                      CHECK (column_key IN ('queue','to_apply','applied','screening','interview','offer','rejected','removed')),
+  processing_status   TEXT NOT NULL DEFAULT 'awaiting_screening',
+  status_detail       TEXT,
+  lane_primary        TEXT,
+  lane_secondary      TEXT,
+  gate_results        TEXT,
+  soft_flags          TEXT,
+  fit_total           INTEGER,
+  fit_breakdown       TEXT,
+  likelihood_total    INTEGER,
+  likelihood_band     TEXT,
+  likelihood_json     TEXT,
+  verdict             TEXT,
+  keyword_coverage    INTEGER,
+  resume_score        INTEGER,
+  truthfulness        TEXT CHECK (truthfulness IN ('PASS','FAIL') OR truthfulness IS NULL),
+  rejection_outcome   TEXT CHECK (rejection_outcome IN ('rejected_direct','rejected_after_screen','rejected_after_interview') OR rejection_outcome IS NULL),
+  rejected_from       TEXT,
+  closed_outcome      TEXT CHECK (closed_outcome IN ('accepted','withdrew','closed_business_needs') OR closed_outcome IS NULL),
+  closed_at           TEXT,
+  removal_reason      TEXT,
+  removal_detail      TEXT,
+  review_reasons      TEXT,
+  gate_override       INTEGER NOT NULL DEFAULT 0,
+  stem                TEXT UNIQUE,
+  notes               TEXT NOT NULL DEFAULT '',
+  updated_at          TEXT NOT NULL,
+  fit_high            INTEGER,
+  title_review_approved INTEGER NOT NULL DEFAULT 0,
+  regenerate_request  TEXT,
+  offer_outcome       TEXT,
+  offer_decided_at    TEXT,
+  import_key          TEXT,
+  import_status       TEXT
+);
+
+-- table llm_calls
+CREATE TABLE llm_calls (
+  id                  INTEGER PRIMARY KEY,
+  run_id              INTEGER REFERENCES pipeline_runs(id) ON DELETE SET NULL,
+  provider            TEXT NOT NULL DEFAULT 'anthropic',
+  model               TEXT NOT NULL,
+  purpose             TEXT NOT NULL,
+  input_tokens        INTEGER NOT NULL,
+  output_tokens       INTEGER NOT NULL,
+  cache_read_tokens   INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens  INTEGER NOT NULL DEFAULT 0,
+  web_searches        INTEGER NOT NULL DEFAULT 0,
+  cost_usd            REAL NOT NULL,
+  stop_reason         TEXT,
+  at                  TEXT NOT NULL
+, call_uid TEXT, prompt_id TEXT, prompt_version TEXT, prompt_hash TEXT, run_uid TEXT, settings_group TEXT, effort TEXT, latency_ms INTEGER, status TEXT NOT NULL DEFAULT 'ok', error TEXT, retries INTEGER NOT NULL DEFAULT 0, subject_type TEXT, subject_id INTEGER, twin_hashes TEXT, payload_path TEXT);
+
+-- table pipeline_events
+CREATE TABLE pipeline_events (
+  id            INTEGER PRIMARY KEY,
+  source        TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  duration_ms   INTEGER,
+  subject_type  TEXT,
+  subject_id    INTEGER,
+  task_id       INTEGER,
+  detail        TEXT,
+  at            TEXT NOT NULL
+);
+
+-- table pipeline_runs
+CREATE TABLE pipeline_runs (
+  id              INTEGER PRIMARY KEY,
+  job_id          INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('screening','generation','rescore','regenerate_section')),
+  step            TEXT,                  -- research | kit | resume | audit | compile | fit | score | autofix | finalize
+  status          TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','paused')),
+  error           TEXT,
+  outputs         TEXT,                  -- JSON: stored output of each completed step, for Retry-from-step
+  profile_hashes  TEXT,                  -- JSON {relPath: sha256} of every file loaded
+  started_at      TEXT NOT NULL,
+  finished_at     TEXT
+, run_uid TEXT);
+
+-- table prompt_versions
+CREATE TABLE prompt_versions (
+  prompt_id     TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  hash          TEXT NOT NULL,
+  first_used_at TEXT NOT NULL,
+  PRIMARY KEY (prompt_id, version)
+);
+
+-- table resume_lines
+CREATE TABLE resume_lines (
+  id           INTEGER PRIMARY KEY,
+  artifact_id  INTEGER NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+  line_no      INTEGER NOT NULL,
+  section      TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  class        TEXT NOT NULL,
+  source_path  TEXT,
+  source_text  TEXT,
+  diff         TEXT,
+  numbers_ok   INTEGER NOT NULL DEFAULT 1,
+  resolution   TEXT,
+  created_at   TEXT NOT NULL,
+  UNIQUE (artifact_id, line_no)
+);
+
+-- table schema_migrations
+CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
+
+-- table settings
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- table stage_events
+CREATE TABLE stage_events (
+  id                INTEGER PRIMARY KEY,
+  job_id            INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  from_column       TEXT,
+  to_column         TEXT NOT NULL,
+  at                TEXT NOT NULL,
+  actor             TEXT NOT NULL CHECK (actor IN ('user','system')),
+  rejection_outcome TEXT,
+  closed_outcome    TEXT,
+  reason            TEXT,
+  note              TEXT
+);
+
+-- table twin_changes
+CREATE TABLE twin_changes (
+  id          INTEGER PRIMARY KEY,
+  path        TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  section     TEXT,
+  summary     TEXT NOT NULL,
+  before_sha  TEXT,
+  after_sha   TEXT NOT NULL,
+  diff        TEXT NOT NULL,
+  job_id      INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  git_commit  TEXT,
+  git_status  TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+

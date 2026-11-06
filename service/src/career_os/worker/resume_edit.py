@@ -93,7 +93,7 @@ def apply_manual_edit(
     if base_version != current["tex"]["version"]:
         raise EditError(409, f"resume changed since version {base_version}; reload")
     # 2. static checks: warnings, and a preamble difference needs the user's confirmation
-    profile = load_profile(cfg.profile_dir, rules.lanes)
+    profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
     pf = rules.scoring.pageFit
     warnings = static_checks(tex, profile.template.text, pf.minBulletsPerEntry, pf.maxBulletsPerEntry)
     if PREAMBLE_PROBLEM in warnings and not confirm_preamble:

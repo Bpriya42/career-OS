@@ -174,4 +174,4 @@ def test_orphaned_runs_fail_on_start(repo: Repo) -> None:
 def test_check_constraints_hold(repo: Repo) -> None:
     job_id = repo.insert_job(draft(), AT)
     with pytest.raises(sqlite3.IntegrityError), connect(repo.db_path) as conn:
-        conn.execute("UPDATE jobs SET column_key = 'offer' WHERE id = ?", (job_id,))
+        conn.execute("UPDATE jobs SET column_key = 'nonsense' WHERE id = ?", (job_id,))
