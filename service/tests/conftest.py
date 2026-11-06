@@ -22,6 +22,7 @@ def cfg(tmp_path: Path) -> Config:
     data = tmp_path / "data"
     data.mkdir()
     shutil.copytree(FIXTURES / "profile", tmp_path / "profile")
+    shutil.copytree(FIXTURES / "twin", tmp_path / "twin")  # writes must never touch the repo
     return Config(
         repo=REPO,
         data_dir=data,
@@ -33,6 +34,7 @@ def cfg(tmp_path: Path) -> Config:
         token=TOKEN,
         latex_bin=None,
         api_key_set=False,
+        twin_root=tmp_path / "twin",
     )
 
 

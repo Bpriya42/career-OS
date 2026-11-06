@@ -110,6 +110,41 @@
         "title": "CardOut",
         "type": "object"
       },
+      "CareerOpsHealth": {
+        "properties": {
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "nodeModules": {
+            "title": "Nodemodules",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "playwright": {
+            "title": "Playwright",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "commit",
+          "nodeModules",
+          "playwright"
+        ],
+        "title": "CareerOpsHealth",
+        "type": "object"
+      },
       "CompileOut": {
         "properties": {
           "bottomWhitespaceIn": {
@@ -878,9 +913,15 @@
             "title": "Apikey",
             "type": "boolean"
           },
+          "careerOps": {
+            "$ref": "#/components/schemas/CareerOpsHealth"
+          },
           "latex": {
             "title": "Latex",
             "type": "string"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeHealth"
           },
           "ok": {
             "title": "Ok",
@@ -897,6 +938,12 @@
           "rules": {
             "title": "Rules",
             "type": "string"
+          },
+          "twin": {
+            "$ref": "#/components/schemas/TwinHealth"
+          },
+          "web": {
+            "$ref": "#/components/schemas/WebHealth"
           }
         },
         "required": [
@@ -905,7 +952,11 @@
           "latex",
           "apiKey",
           "openaiKey",
-          "rules"
+          "rules",
+          "twin",
+          "node",
+          "careerOps",
+          "web"
         ],
         "title": "Health",
         "type": "object"
@@ -2411,6 +2462,31 @@
         "title": "MoveBody",
         "type": "object"
       },
+      "NodeHealth": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "ok",
+          "version"
+        ],
+        "title": "NodeHealth",
+        "type": "object"
+      },
       "NoteBody": {
         "properties": {
           "note": {
@@ -3056,6 +3132,34 @@
         "title": "StageEvent",
         "type": "object"
       },
+      "TwinHealth": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "gitRepo": {
+            "title": "Gitrepo",
+            "type": "boolean"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "root",
+          "gitRepo",
+          "detail"
+        ],
+        "title": "TwinHealth",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -3094,6 +3198,19 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WebHealth": {
+        "properties": {
+          "built": {
+            "title": "Built",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "built"
+        ],
+        "title": "WebHealth",
         "type": "object"
       }
     }

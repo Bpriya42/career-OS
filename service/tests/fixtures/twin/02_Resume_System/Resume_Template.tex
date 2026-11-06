@@ -1,0 +1,18 @@
+% Synthetic fixture template for Alex Example. Formatting only; no facts.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.5in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\newcommand{\resumesection}[1]{\vspace{6pt}{\large\bfseries #1}\par\vspace{2pt}\hrule\vspace{4pt}}
+\newcommand{\entry}[2]{\textbf{#1}\hfill #2\par}
+\AtEndDocument{\typeout{=== PAGE METRICS: pagetotal=\the\pagetotal, pagegoal=\the\pagegoal ===}}
+\begin{document}
+\begin{center}{\Large Alex Example}\end{center}
+\resumesection{EXPERIENCE}
+\entry{Globex Labs, Software Engineer}{Jan 2025 -- Present}
+\begin{itemize}
+  \item Example bullet one.
+  \item Example bullet two.
+\end{itemize}
+\end{document}

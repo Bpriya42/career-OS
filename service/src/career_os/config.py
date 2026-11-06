@@ -22,7 +22,9 @@ class Config:
     latex_bin: str | None
     api_key_set: bool
     openai_key_set: bool = False
-    twin_root: Path | None = None  # set by load_config from TWIN_ROOT; A6 adds the settings override
+    twin_root: Path | None = (
+        None  # TWIN_ROOT env; twin_paths.effective_twin_root prefers the twin.root setting
+    )
 
 
 def load_config() -> Config:

@@ -5,8 +5,12 @@ Lanes run independently so a long generation never blocks screening.
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
+from datetime import datetime
 
+from career_os.twin_paths import effective_twin_root
+from career_os.worker import housekeeping, schedule
 from career_os.worker.generate import run_generation
 from career_os.worker.screen import run_screening
 
@@ -17,7 +21,7 @@ class Worker:
     def __init__(self, cfg, rules, repo):
         self.cfg, self.rules, self.repo = cfg, rules, repo
         self._stop = asyncio.Event()
-        self._busy = {"screening": False, "generation": False}
+        self._busy = {"screening": False, "generation": False, "housekeeping": False}
         self._tasks: set[asyncio.Task] = set()  # keep references so running tasks are not collected
 
     def stop(self) -> None:
@@ -27,6 +31,7 @@ class Worker:
         while not self._stop.is_set():
             self._dispatch("screening", "awaiting_screening", run_screening)
             self._dispatch("generation", "awaiting_generation", run_generation)
+            self._dispatch_housekeeping()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=2.0)
 
@@ -40,11 +45,40 @@ class Worker:
 
         async def go():
             try:
-                await asyncio.to_thread(fn, self.cfg, self.rules, self.repo, job_id)
+                cfg = dataclasses.replace(
+                    self.cfg, twin_root=effective_twin_root(self.cfg, self.repo.settings())
+                )
+                await asyncio.to_thread(fn, cfg, self.rules, self.repo, job_id)
             except Exception:  # fn records its own failure; this is a last resort
                 log.exception("unhandled error in %s for job %s", lane, job_id)
             finally:
                 self._busy[lane] = False
+
+        task = asyncio.create_task(go())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _dispatch_housekeeping(self) -> None:
+        if self._busy["housekeeping"]:
+            return
+        try:
+            due = schedule.due_actions(
+                datetime.now().astimezone(), self.repo.settings(), schedule.last_runs(self.repo)
+            )
+        except Exception:
+            log.exception("could not check the schedule")
+            return
+        if not any(t.kind == "housekeeping" for t in due):
+            return
+        self._busy["housekeeping"] = True
+
+        async def go():
+            try:
+                await asyncio.to_thread(housekeeping.run_daily, self.cfg, self.repo)
+            except Exception:  # run_daily's span records the failure; this is a last resort
+                log.exception("unhandled error in housekeeping")
+            finally:
+                self._busy["housekeeping"] = False
 
         task = asyncio.create_task(go())
         self._tasks.add(task)

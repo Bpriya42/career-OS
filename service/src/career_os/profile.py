@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from career_os.rules import LanesRules
+from career_os.twin_paths import TWIN_DIRS, TWIN_FILES, lane_path
 
 
 class WorkAuthorization(BaseModel):
@@ -54,40 +55,62 @@ class Profile:
     hashes: dict[str, str] = field(default_factory=dict)
 
 
-def _read(root: Path, rel: str) -> LoadedFile:
+def _read(root: Path, rel: str, *, twin: bool = False) -> LoadedFile:
     path = root.joinpath(*rel.split("/"))
     if not path.is_file():
-        raise ProfileError(f"profile/{rel} is missing. Run scripts/import_twin.py.")
+        if twin:
+            raise ProfileError(f"Twin file {rel} is missing. Check Settings › Twin folder.")
+        raise ProfileError(f"profile/{rel} is missing.")
     text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     return LoadedFile(rel, text, hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
+def _gold(base: Path, rel_dir: str, *, twin: bool) -> list[LoadedFile]:
+    gold_dir = base.joinpath(*rel_dir.split("/"))
+    if not gold_dir.is_dir():
+        return []
+    return [
+        _read(base, p.relative_to(base).as_posix(), twin=twin)
+        for p in sorted(gold_dir.rglob("*"))
+        if p.is_file() and p.suffix.lower() in {".md", ".tex", ".txt"}
+    ]
+
+
 def load_profile(root: Path, lanes: LanesRules, *, twin_root: Path | None = None) -> Profile:
+    """`root` is the profile/ folder (settings.json). With `twin_root`, every other file is read from the Twin
+    folder by Twin path (TP ADR-0022); without it, from the legacy profile/ copy."""
     settings = ProfileSettings.model_validate_json(_read(root, "settings.json").text)
-    lane_files = {k: _read(root, f"ground_truth/role_variants/{v.file}") for k, v in lanes.lanes.items()}
-    gold_dir = root / "ground_truth" / "gold_resumes"
-    gold = (
-        [
-            _read(root, p.relative_to(root).as_posix())
-            for p in sorted(gold_dir.rglob("*"))
-            if p.is_file() and p.suffix.lower() in {".md", ".tex", ".txt"}
-        ]
-        if gold_dir.is_dir()
-        else []
-    )
+    if twin_root is not None:
+        t = twin_root
+        r = lambda rel: _read(t, rel, twin=True)  # noqa: E731
+        lane_files = {k: r(lane_path(v.file)) for k, v in lanes.lanes.items()}
+        gold = _gold(t, TWIN_DIRS["gold"], twin=True)
+        master, archetype = r(TWIN_FILES["master"]), r(TWIN_FILES["archetype"])
+        standards, rubric, template = (
+            r(TWIN_FILES["standards"]),
+            r(TWIN_FILES["rubric"]),
+            r(TWIN_FILES["template"]),
+        )
+    else:
+        r = lambda rel: _read(root, rel)  # noqa: E731
+        lane_files = {k: r(f"ground_truth/role_variants/{v.file}") for k, v in lanes.lanes.items()}
+        gold = _gold(root, "ground_truth/gold_resumes", twin=False)
+        master, archetype = r("ground_truth/Master_Resume.md"), r("rules/candidate_archetype.md")
+        standards, rubric = r("rules/Resume_Standards.md"), r("rules/Resume_Scoring_Rubric.md")
+        template = r("rules/Resume_Template.tex")
     p = Profile(
         root=root,
         settings=settings,
-        master=_read(root, "ground_truth/Master_Resume.md"),
+        master=master,
         lanes=lane_files,
         gold=gold,
-        archetype=_read(root, "rules/candidate_archetype.md"),
-        standards=_read(root, "rules/Resume_Standards.md"),
-        rubric=_read(root, "rules/Resume_Scoring_Rubric.md"),
-        template=_read(root, "rules/Resume_Template.tex"),
+        archetype=archetype,
+        standards=standards,
+        rubric=rubric,
+        template=template,
     )
     if "PAGE METRICS" not in p.template.text:
-        raise ProfileError("profile/rules/Resume_Template.tex has no PAGE METRICS \\typeout line.")
+        raise ProfileError(f"{p.template.rel_path} has no PAGE METRICS \\typeout line.")
     return p
 
 
@@ -99,7 +122,7 @@ def check_main() -> None:
     cfg = load_config()
     rules = load_rules(cfg.rules_dir)
     try:
-        prof = load_profile(cfg.profile_dir, rules.lanes)
+        prof = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
     except (ProfileError, ValueError) as e:
         print(f"PROFILE ERROR: {e}", file=sys.stderr)
         raise SystemExit(1) from e
