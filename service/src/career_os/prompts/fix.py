@@ -40,3 +40,14 @@ Return the whole tex and the full, updated claims list (one claim per line on th
 {_claims(claims)}
 </claims>
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT_TRUTH_FIX = PromptSpec(
+    id="truth_fix", version="1", module=__name__, includes=("career_os.prompts.preamble",)
+)
+
+PROMPT_AUTOFIX = PromptSpec(
+    id="autofix", version="1", module=__name__, includes=("career_os.prompts.preamble",)
+)

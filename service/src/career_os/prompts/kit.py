@@ -74,3 +74,13 @@ STEP 4 — REFERENCE BLOCK.
 - outreachHook: one or two sentences tying the strongest proof to what this company is building now (use the research).
 - pitch60s: a 60-second spoken pitch for this role, from the ground-truth files only.
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(
+    id="kit",
+    version="1",
+    module=__name__,
+    includes=("career_os.prompts.preamble", "career_os.prompts.screening"),
+)

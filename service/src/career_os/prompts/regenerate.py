@@ -24,3 +24,13 @@ Return the whole tex. CLAIMS: for every line on the page (each \\item, and each 
 {tex}
 </resume_tex>
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(
+    id="regenerate_section",
+    version="1",
+    module=__name__,
+    includes=("career_os.prompts.preamble", "career_os.prompts.screening"),
+)
