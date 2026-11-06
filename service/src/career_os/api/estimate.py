@@ -51,14 +51,6 @@ def _group(prompt_id: str) -> str:
     return "outreach"
 
 
-def _model_for(settings: dict[str, str], group: str) -> str:
-    """The model set for a group; falls back to the generation or screening model until A5 adds groups."""
-    for key in (f"model.{group}", "model.generation", "model.screening"):
-        if settings.get(key):
-            return settings[key]
-    return "claude-opus-5-5"
-
-
 def _typical_table(request: Request) -> dict[str, Any]:
     table: dict[str, Any] = dict(DEFAULT_TYPICAL)
     try:
@@ -84,7 +76,7 @@ def estimate(
     ids = ACTION_PROMPTS.get(action, [])
     per_item, all_history, models = 0.0, True, []
     for pid in ids:
-        model = _model_for(settings, _group(pid))
+        model = settings[f"model.{_group(pid)}"]
         models.append(model)
         mean = platform.prompt_mean_cost(pid)
         if mean is not None:
