@@ -1,6 +1,38 @@
 {
   "components": {
     "schemas": {
+      "AgentOut": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "screening",
+              "building",
+              "scanning",
+              "working"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "detail"
+        ],
+        "title": "AgentOut",
+        "type": "object"
+      },
       "ArtifactOut": {
         "properties": {
           "createdAt": {
@@ -420,6 +452,35 @@
         "title": "ContactPatch",
         "type": "object"
       },
+      "CopySignal": {
+        "properties": {
+          "targetId": {
+            "title": "Targetid",
+            "type": "integer"
+          },
+          "targetType": {
+            "enum": [
+              "contact_step",
+              "followup",
+              "job_question",
+              "cover_letter"
+            ],
+            "title": "Targettype",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetType",
+          "targetId",
+          "text"
+        ],
+        "title": "CopySignal",
+        "type": "object"
+      },
       "Duplicates": {
         "properties": {
           "detail": {
@@ -439,6 +500,59 @@
           "duplicates"
         ],
         "title": "Duplicates",
+        "type": "object"
+      },
+      "EstimateOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "screen",
+              "tailor",
+              "cover_letter",
+              "answer",
+              "note",
+              "followup",
+              "contest",
+              "resume_edit",
+              "eval_replay"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "history",
+              "typical"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "perItemUsd": {
+            "title": "Peritemusd",
+            "type": "number"
+          },
+          "usd": {
+            "title": "Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "action",
+          "count",
+          "usd",
+          "perItemUsd",
+          "model",
+          "basis"
+        ],
+        "title": "EstimateOut",
         "type": "object"
       },
       "FirstMove": {
@@ -2732,6 +2846,43 @@
         "title": "RunOut",
         "type": "object"
       },
+      "ScanOut": {
+        "properties": {
+          "lastAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastat"
+          },
+          "nextAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextat"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "lastAt",
+          "nextAt",
+          "running"
+        ],
+        "title": "ScanOut",
+        "type": "object"
+      },
       "ScoreRows": {
         "properties": {
           "ats": {
@@ -2903,6 +3054,24 @@
         "title": "Spend",
         "type": "object"
       },
+      "SpendOut": {
+        "properties": {
+          "capUsd": {
+            "title": "Capusd",
+            "type": "number"
+          },
+          "monthUsd": {
+            "title": "Monthusd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "monthUsd",
+          "capUsd"
+        ],
+        "title": "SpendOut",
+        "type": "object"
+      },
       "SpendRow": {
         "description": "Month-to-date spend per step (`llm_calls.purpose`: screening, research, kit, …) and model.",
         "properties": {
@@ -3054,6 +3223,144 @@
           "note"
         ],
         "title": "StageEvent",
+        "type": "object"
+      },
+      "StatusOut": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentOut"
+          },
+          "nothingSent": {
+            "const": true,
+            "default": true,
+            "title": "Nothingsent",
+            "type": "boolean"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/ScanOut"
+          },
+          "spend": {
+            "$ref": "#/components/schemas/SpendOut"
+          }
+        },
+        "required": [
+          "agent",
+          "spend",
+          "scan"
+        ],
+        "title": "StatusOut",
+        "type": "object"
+      },
+      "TaskList": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "TaskList",
+        "type": "object"
+      },
+      "TaskOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "scan",
+              "retry_board",
+              "retry_all",
+              "discover_ats",
+              "discover_new",
+              "company_funded",
+              "linkedin_join",
+              "evaluate_batch",
+              "liveness",
+              "housekeeping"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "requestedAt": {
+            "title": "Requestedat",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "requestedAt",
+          "startedAt",
+          "finishedAt",
+          "error",
+          "result"
+        ],
+        "title": "TaskOut",
         "type": "object"
       },
       "ValidationError": {
@@ -3316,6 +3623,96 @@
         "summary": "Update Contact",
         "tags": [
           "contacts"
+        ]
+      }
+    },
+    "/estimate": {
+      "get": {
+        "operationId": "estimate_estimate_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "screen",
+                "tailor",
+                "cover_letter",
+                "answer",
+                "note",
+                "followup",
+                "contest",
+                "resume_edit",
+                "eval_replay"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "jobId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Jobid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Estimate",
+        "tags": [
+          "estimate"
         ]
       }
     },
@@ -4571,6 +4968,52 @@
         ]
       }
     },
+    "/signals/copy": {
+      "post": {
+        "operationId": "copy_signal_signals_copy_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopySignal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Signal",
+        "tags": [
+          "signals"
+        ]
+      }
+    },
     "/spend": {
       "get": {
         "operationId": "spend_spend_get",
@@ -4611,6 +5054,207 @@
         "summary": "Spend",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "status_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/tasks": {
+      "get": {
+        "operationId": "list_tasks_tasks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "scan",
+                    "retry_board",
+                    "retry_all",
+                    "discover_ats",
+                    "discover_new",
+                    "company_funded",
+                    "linkedin_join",
+                    "evaluate_batch",
+                    "liveness",
+                    "housekeeping"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tasks",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/tasks/{task_id}": {
+      "get": {
+        "operationId": "get_task_tasks__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Task",
+        "tags": [
+          "tasks"
         ]
       }
     }
