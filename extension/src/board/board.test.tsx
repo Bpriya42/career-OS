@@ -17,6 +17,7 @@ const meta: Meta = {
     applied: "Applied",
     screening: "Screening",
     interview: "Interview",
+    offer: "Offer",
     rejected: "Rejected",
     removed: "Removed",
   },
@@ -26,6 +27,7 @@ const meta: Meta = {
     applied: ["screening", "interview", "rejected", "to_apply"],
     screening: ["interview", "rejected", "applied"],
     interview: ["rejected", "screening"],
+    offer: [],
     rejected: ["applied", "screening", "interview"],
     removed: ["queue", "to_apply"],
   },
@@ -38,6 +40,16 @@ const meta: Meta = {
   },
   rejectionFrom: { applied: "rejected_direct", screening: "rejected_after_screen", interview: "rejected_after_interview" },
   thresholds: { freshPostingHours: 24 },
+  stageOf: {
+    queue: "in_progress", to_apply: "in_progress", applied: "applied", screening: "screen", interview: "interview",
+    offer: "offer", rejected: "rejected", removed: "skipped",
+  },
+  stageLabels: {
+    in_progress: "In progress", applied: "Applied", screen: "Screen", interview: "Interview", offer: "Offer",
+    rejected: "Rejected", skipped: "Skipped",
+  },
+  boardColumns: ["in_progress", "applied", "screen", "interview", "offer", "rejected", "skipped"],
+  offerOutcomes: { pending: "Pending", accepted: "Accepted", declined: "Declined" },
 };
 
 const card = (over: Partial<JobSummary>): JobSummary =>

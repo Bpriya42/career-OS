@@ -34,6 +34,10 @@ const health: Health = {
   apiKey: true,
   openaiKey: false,
   rules: "ok",
+  twin: { ok: true, root: "(synthetic)", gitRepo: true, detail: "ok" },
+  node: { ok: false, version: null },
+  careerOps: { ok: false, commit: null, nodeModules: false, playwright: false },
+  web: { built: false },
 };
 const spend: Spend = {
   monthUsd: 0.4321,

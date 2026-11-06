@@ -7,7 +7,7 @@ import type {
   Contact,
   ContactIn,
   ContactList,
-  ContactStatus,
+  LegacyContactStatus,
   FitBreakdown,
   JobDetail,
   JobOut,
@@ -443,7 +443,7 @@ function History({ data, meta }: { data: JobDetail; meta: Meta }) {
   );
 }
 
-const STATUSES: [ContactStatus, string][] = [
+const STATUSES: [LegacyContactStatus, string][] = [
   ["not_contacted", "Not contacted"],
   ["messaged", "Messaged"],
   ["replied", "Replied"],

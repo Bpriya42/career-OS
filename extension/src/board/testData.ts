@@ -9,6 +9,7 @@ export const meta: Meta = {
     applied: "Applied",
     screening: "Screening",
     interview: "Interview",
+    offer: "Offer",
     rejected: "Rejected",
     removed: "Removed",
   },
@@ -18,6 +19,7 @@ export const meta: Meta = {
     applied: ["screening", "interview", "rejected", "to_apply"],
     screening: ["interview", "rejected", "applied"],
     interview: ["rejected", "screening"],
+    offer: [],
     rejected: ["applied", "screening", "interview"],
     removed: ["queue", "to_apply"],
   },
@@ -30,6 +32,16 @@ export const meta: Meta = {
   },
   rejectionFrom: { applied: "rejected_direct", screening: "rejected_after_screen", interview: "rejected_after_interview" },
   thresholds: { freshPostingHours: 24 },
+  stageOf: {
+    queue: "in_progress", to_apply: "in_progress", applied: "applied", screening: "screen", interview: "interview",
+    offer: "offer", rejected: "rejected", removed: "skipped",
+  },
+  stageLabels: {
+    in_progress: "In progress", applied: "Applied", screen: "Screen", interview: "Interview", offer: "Offer",
+    rejected: "Rejected", skipped: "Skipped",
+  },
+  boardColumns: ["in_progress", "applied", "screen", "interview", "offer", "rejected", "skipped"],
+  offerOutcomes: { pending: "Pending", accepted: "Accepted", declined: "Declined" },
 };
 
 export const job = {
@@ -96,5 +108,11 @@ export const job = {
   },
   stem: "20261103_Acme_Robotics_Machine_Learning_Engineer_New_Grad",
   notes: "",
+  offerOutcome: null,
+  importStatus: null,
+  appliedAt: null,
+  steps: { decide: "done", prepare: "now", reach: "todo", apply: "todo", followup: "todo" },
+  nextStep: "prepare",
+  tier: null,
   updatedAt: "2026-11-01T14:02:11Z",
 } as Job;
