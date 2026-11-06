@@ -57,14 +57,24 @@ def test_cors_allows_only_extension_origins(client) -> None:
 
 def test_meta_comes_from_the_domain(client) -> None:
     m = client.get("/meta").json()
-    assert m["columns"] == ["queue", "to_apply", "applied", "screening", "interview", "rejected", "removed"]
+    assert m["columns"] == [
+        "queue",
+        "to_apply",
+        "applied",
+        "screening",
+        "interview",
+        "offer",
+        "rejected",
+        "removed",
+    ]
     assert m["labels"]["to_apply"] == "To Apply"
     assert m["transitions"]["queue"] == ["removed"]
-    assert m["closableFrom"] == ["applied", "screening", "interview"]
+    assert m["closableFrom"] == ["applied", "screening", "interview", "offer"]
     assert m["rejectionFrom"] == {
         "applied": "rejected_direct",
         "screening": "rejected_after_screen",
         "interview": "rejected_after_interview",
+        "offer": "rejected_after_interview",
     }
     assert m["thresholds"] == {
         "passCutoff": 75,

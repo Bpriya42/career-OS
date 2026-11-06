@@ -16,3 +16,8 @@ The system measured must-have keyword coverage of the kit's keyword map at {cove
 {tex}
 </resume_tex>
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(id="score", version="1", module=__name__, includes=("career_os.prompts.preamble",))

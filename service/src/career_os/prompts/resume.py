@@ -43,3 +43,13 @@ ASSEMBLE.
    7. Apply every rule in Resume_Standards.md. No em-dashes (---) in prose; en-dashes (--) in date and number ranges are fine. Each entry has 2 to 5 bullets.
 CLAIMS. For every line you put on the page (each \\item, and each skills line), add a claims[] entry: resumeText is the line as plain text (no LaTeX), sourceQuote is the verbatim ground-truth line it comes from, sourceFile is that <file>'s path. The system checks every quote and every number; a line with no verifiable claim fails the resume.
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(
+    id="resume",
+    version="1",
+    module=__name__,
+    includes=("career_os.prompts.preamble", "career_os.prompts.screening"),
+)

@@ -188,7 +188,7 @@ def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
     lanes = [primary] + ([secondary] if secondary else [])
     labels = {k: v.label for k, v in rules.lanes.lanes.items()}
     lane_text = labels[primary] + (f" (secondary: {labels[secondary]})" if secondary else "")
-    profile = load_profile(cfg.profile_dir, rules.lanes)
+    profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
     # One system text for every generation call, so the whole ground truth is one cached prefix (§10.3).
     system_text, opened = ground_truth_system(
         profile, lanes, standards=True, rubric=True, template=True, gold=True

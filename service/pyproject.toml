@@ -23,6 +23,7 @@ dev = [
 career-os = "career_os.__main__:main"
 career-os-check-profile = "career_os.profile:check_main"
 career-os-verify-latex = "career_os.latex.verify_toolchain:main"
+career-os-prompts = "career_os.obs.prompts:lock_main"
 
 [build-system]
 requires = ["hatchling"]

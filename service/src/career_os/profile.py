@@ -62,7 +62,7 @@ def _read(root: Path, rel: str) -> LoadedFile:
     return LoadedFile(rel, text, hashlib.sha256(text.encode("utf-8")).hexdigest())
 
 
-def load_profile(root: Path, lanes: LanesRules) -> Profile:
+def load_profile(root: Path, lanes: LanesRules, *, twin_root: Path | None = None) -> Profile:
     settings = ProfileSettings.model_validate_json(_read(root, "settings.json").text)
     lane_files = {k: _read(root, f"ground_truth/role_variants/{v.file}") for k, v in lanes.lanes.items()}
     gold_dir = root / "ground_truth" / "gold_resumes"

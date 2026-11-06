@@ -963,6 +963,7 @@
               "applied",
               "screening",
               "interview",
+              "offer",
               "rejected",
               "removed"
             ],
@@ -1129,6 +1130,7 @@
                   "applied",
                   "screening",
                   "interview",
+                  "offer",
                   "rejected",
                   "removed"
                 ],
@@ -1253,7 +1255,10 @@
               "workday",
               "jsonld",
               "manual",
-              "jobradar"
+              "jobradar",
+              "scan",
+              "linkedin_alert",
+              "twin_import"
             ],
             "title": "Source",
             "type": "string"
@@ -1481,7 +1486,10 @@
               "workday",
               "jsonld",
               "manual",
-              "jobradar"
+              "jobradar",
+              "scan",
+              "linkedin_alert",
+              "twin_import"
             ],
             "title": "Source",
             "type": "string"
@@ -1815,6 +1823,7 @@
               "applied",
               "screening",
               "interview",
+              "offer",
               "rejected",
               "removed"
             ],
@@ -2110,6 +2119,22 @@
       },
       "Meta": {
         "properties": {
+          "boardColumns": {
+            "items": {
+              "enum": [
+                "in_progress",
+                "applied",
+                "screen",
+                "interview",
+                "offer",
+                "rejected",
+                "skipped"
+              ],
+              "type": "string"
+            },
+            "title": "Boardcolumns",
+            "type": "array"
+          },
           "closableFrom": {
             "items": {
               "enum": [
@@ -2118,6 +2143,7 @@
                 "applied",
                 "screening",
                 "interview",
+                "offer",
                 "rejected",
                 "removed"
               ],
@@ -2148,6 +2174,7 @@
                 "applied",
                 "screening",
                 "interview",
+                "offer",
                 "rejected",
                 "removed"
               ],
@@ -2167,11 +2194,26 @@
                 "applied",
                 "screening",
                 "interview",
+                "offer",
                 "rejected",
                 "removed"
               ]
             },
             "title": "Labels",
+            "type": "object"
+          },
+          "offerOutcomes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "pending",
+                "accepted",
+                "declined"
+              ]
+            },
+            "title": "Offeroutcomes",
             "type": "object"
           },
           "rejectionFrom": {
@@ -2190,6 +2232,7 @@
                 "applied",
                 "screening",
                 "interview",
+                "offer",
                 "rejected",
                 "removed"
               ]
@@ -2211,6 +2254,52 @@
             "title": "Rejectionoutcomes",
             "type": "object"
           },
+          "stageLabels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "in_progress",
+                "applied",
+                "screen",
+                "interview",
+                "offer",
+                "rejected",
+                "skipped"
+              ]
+            },
+            "title": "Stagelabels",
+            "type": "object"
+          },
+          "stageOf": {
+            "additionalProperties": {
+              "enum": [
+                "in_progress",
+                "applied",
+                "screen",
+                "interview",
+                "offer",
+                "rejected",
+                "skipped"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "queue",
+                "to_apply",
+                "applied",
+                "screening",
+                "interview",
+                "offer",
+                "rejected",
+                "removed"
+              ]
+            },
+            "title": "Stageof",
+            "type": "object"
+          },
           "thresholds": {
             "additionalProperties": {
               "type": "integer"
@@ -2227,6 +2316,7 @@
                   "applied",
                   "screening",
                   "interview",
+                  "offer",
                   "rejected",
                   "removed"
                 ],
@@ -2241,6 +2331,7 @@
                 "applied",
                 "screening",
                 "interview",
+                "offer",
                 "rejected",
                 "removed"
               ]
@@ -2257,7 +2348,11 @@
           "closedOutcomes",
           "rejectionOutcomes",
           "rejectionFrom",
-          "thresholds"
+          "thresholds",
+          "stageOf",
+          "stageLabels",
+          "boardColumns",
+          "offerOutcomes"
         ],
         "title": "Meta",
         "type": "object"
@@ -2300,6 +2395,7 @@
                   "applied",
                   "screening",
                   "interview",
+                  "offer",
                   "rejected",
                   "removed"
                 ],
@@ -2877,6 +2973,7 @@
                   "applied",
                   "screening",
                   "interview",
+                  "offer",
                   "rejected",
                   "removed"
                 ],
@@ -2937,6 +3034,7 @@
               "applied",
               "screening",
               "interview",
+              "offer",
               "rejected",
               "removed"
             ],
@@ -3377,6 +3475,7 @@
                     "applied",
                     "screening",
                     "interview",
+                    "offer",
                     "rejected",
                     "removed"
                   ],
