@@ -792,8 +792,9 @@ class Repo:
         with connect(self.db_path) as conn:
             conn.execute(
                 "INSERT INTO llm_calls (run_id, provider, model, purpose, input_tokens, output_tokens,"
-                " cache_read_tokens, cache_write_tokens, web_searches, cost_usd, stop_reason, at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " cache_read_tokens, cache_write_tokens, web_searches, cost_usd, stop_reason, at,"
+                " prompt_id, prompt_version)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run_id,
                     provider,
@@ -807,6 +808,8 @@ class Repo:
                     cost,
                     stop_reason,
                     at,
+                    purpose,
+                    "legacy",
                 ),
             )
 
