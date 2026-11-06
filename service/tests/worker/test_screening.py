@@ -668,7 +668,7 @@ def test_worker_dispatches_awaiting_jobs(cfg, rules, repo, monkeypatch) -> None:
 
 def test_spend_endpoint(client) -> None:
     body = client.get("/spend").json()
-    assert body == {"monthUsd": 0.0, "capUsd": 40.0, "calls": 0, "byStep": []}
+    assert body == {"monthUsd": 0.0, "capUsd": 15.0, "calls": 0, "byStep": []}
 
 
 class repo_settings:
