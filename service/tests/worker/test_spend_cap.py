@@ -48,7 +48,9 @@ def test_zero_cap_pauses_screening_and_raising_it_resumes(client, cfg) -> None:
         "Monthly cap $0.00 reached",
     )
     spend = client.get("/spend").json()
-    assert (spend["monthUsd"], spend["capUsd"], spend["calls"], spend["byStep"]) == (0.0, 0.0, 0, [])
+    # the blocked attempt leaves a zero-cost `cap_blocked` row (TP ADR-0029) but no spend
+    assert (spend["monthUsd"], spend["capUsd"]) == (0.0, 0.0)
+    assert [(r["step"], r["usd"]) for r in spend["byStep"]] == [("screening", 0.0)]
 
     # Saving another setting, or a cap that is still reached, resumes nothing.
     assert client.patch("/settings", json={"effort.screening": "low"}).json()["resumed"] == 0
@@ -68,7 +70,7 @@ def test_zero_cap_pauses_screening_and_raising_it_resumes(client, cfg) -> None:
     assert client.get(f"/jobs/{job_id}").json()["job"]["processingStatus"] == "awaiting_generation"
     rows = client.get("/spend").json()["byStep"]
     assert [(r["step"], r["provider"], r["model"], r["calls"]) for r in rows] == [
-        ("screening", "anthropic", "claude-haiku-5-5", 1)
+        ("screening", "anthropic", "claude-haiku-5-5", 2)  # the earlier cap_blocked row counts too
     ]
     assert rows[0]["usd"] > 0
 

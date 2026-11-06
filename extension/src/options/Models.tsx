@@ -1,9 +1,10 @@
-// Provider and model per pipeline step (plan §10.1a, D21). The service validates and owns the values.
+// Provider and model per model group (plan §10.1a, D21; six groups since TP ADR-0023). The service validates
+// and owns the values.
 import { useEffect, useState } from "react";
 import { callService } from "../messages";
 import type { Provider, SettingsOut } from "../types";
 
-const STEPS = ["screening", "generation"] as const;
+const STEPS = ["screening", "research", "kit", "resume", "audit", "outreach"] as const;
 type Step = (typeof STEPS)[number];
 const PROVIDERS: [Provider, string][] = [
   ["anthropic", "Anthropic"],
@@ -11,10 +12,25 @@ const PROVIDERS: [Provider, string][] = [
 ];
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
-/** Model picked when a step switches provider: cheap for screening, strong for generation (D5). */
+const CHEAP: Record<Provider, string> = { anthropic: "claude-haiku-5-5", openai: "gpt-6-luna" };
+const STRONG: Record<Provider, string> = { anthropic: "claude-opus-5-5", openai: "gpt-6.1-sol" };
+const LABELS: Record<Step, string> = {
+  screening: "Screening (cheap)",
+  research: "Research (cheap, web search)",
+  kit: "Application kit (cheap)",
+  resume: "Resume (strong)",
+  audit: "Audit and scoring (strong)",
+  outreach: "Outreach (cheap)",
+};
+
+/** Model picked when a group switches provider: cheap for most groups, strong for resume and audit (D5). */
 export const SUGGESTED: Record<Step, Record<Provider, string>> = {
-  screening: { anthropic: "claude-haiku-5-5", openai: "gpt-6-luna" },
-  generation: { anthropic: "claude-opus-5-5", openai: "gpt-6.1-sol" },
+  screening: CHEAP,
+  research: CHEAP,
+  kit: CHEAP,
+  resume: STRONG,
+  audit: STRONG,
+  outreach: CHEAP,
 };
 
 type Choice = Record<Step, { provider: Provider; model: string; effort: string }>;
@@ -85,7 +101,7 @@ export function Models() {
       </div>
       {STEPS.map((step) => (
         <fieldset key={step}>
-          <legend>{step === "screening" ? "Screening (cheap)" : "Generation (strong)"}</legend>
+          <legend>{LABELS[step]}</legend>
           <div className="grid3">
             <label>
               Provider
@@ -135,7 +151,7 @@ export function Models() {
       ))}
       {missingKey.length > 0 && (
         <div className="notice error">
-          No API key for the provider chosen for {missingKey.join(" and ")}. Add it to <code>.env</code> and restart
+          No API key for the provider chosen for {missingKey.join(", ")}. Add it to <code>.env</code> and restart
           the service.
         </div>
       )}

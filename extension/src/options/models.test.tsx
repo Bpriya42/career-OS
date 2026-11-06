@@ -13,19 +13,31 @@ const settings: SettingsOut = {
     "provider.screening": "anthropic",
     "model.screening": "claude-haiku-5-5",
     "effort.screening": "low",
-    "provider.generation": "anthropic",
-    "model.generation": "claude-opus-5-5",
-    "effort.generation": "high",
+    "provider.research": "anthropic",
+    "model.research": "claude-haiku-5-5",
+    "effort.research": "medium",
+    "provider.kit": "anthropic",
+    "model.kit": "claude-haiku-5-5",
+    "effort.kit": "medium",
+    "provider.resume": "anthropic",
+    "model.resume": "claude-opus-5-5",
+    "effort.resume": "high",
+    "provider.audit": "anthropic",
+    "model.audit": "claude-opus-5-5",
+    "effort.audit": "high",
+    "provider.outreach": "anthropic",
+    "model.outreach": "claude-haiku-5-5",
+    "effort.outreach": "low",
   },
   models: { anthropic: ["claude-haiku-5-5", "claude-opus-5-5"], openai: ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra"] },
   keys: { anthropic: false, openai: true },
 };
 
 describe("pickModel", () => {
-  it("keeps a valid choice, else suggests cheap for screening and strong for generation", () => {
+  it("keeps a valid choice, else suggests cheap for screening and strong for resume and audit", () => {
     expect(pickModel(settings, "screening", "openai")).toBe("gpt-6-luna");
-    expect(pickModel(settings, "generation", "openai")).toBe("gpt-6.1-sol");
-    expect(pickModel(settings, "generation", "openai", "gpt-6.1-terra")).toBe("gpt-6.1-terra");
+    expect(pickModel(settings, "resume", "openai")).toBe("gpt-6.1-sol");
+    expect(pickModel(settings, "audit", "openai", "gpt-6.1-terra")).toBe("gpt-6.1-terra");
     expect(pickModel(settings, "screening", "anthropic", "gpt-6-luna")).toBe("claude-haiku-5-5");
   });
 });
@@ -62,10 +74,12 @@ describe("Models", () => {
   const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
   const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text)!;
 
-  it("switches everything to OpenAI in one click and saves both steps", async () => {
+  it("switches everything to OpenAI in one click and saves all six groups", async () => {
     await act(async () => root.render(<Models />));
     await settle();
-    expect(host.textContent).toContain("No API key for the provider chosen for screening and generation");
+    expect(host.textContent).toContain(
+      "No API key for the provider chosen for screening, research, kit, resume, audit, outreach",
+    );
     await act(async () => button("Use OpenAI for everything").click());
     expect(host.textContent).not.toContain("No API key");
     await act(async () => button("Save models").click());
@@ -74,9 +88,21 @@ describe("Models", () => {
       "provider.screening": "openai",
       "model.screening": "gpt-6-luna",
       "effort.screening": "low",
-      "provider.generation": "openai",
-      "model.generation": "gpt-6.1-sol",
-      "effort.generation": "high",
+      "provider.research": "openai",
+      "model.research": "gpt-6-luna",
+      "effort.research": "medium",
+      "provider.kit": "openai",
+      "model.kit": "gpt-6-luna",
+      "effort.kit": "medium",
+      "provider.resume": "openai",
+      "model.resume": "gpt-6.1-sol",
+      "effort.resume": "high",
+      "provider.audit": "openai",
+      "model.audit": "gpt-6.1-sol",
+      "effort.audit": "high",
+      "provider.outreach": "openai",
+      "model.outreach": "gpt-6-luna",
+      "effort.outreach": "low",
     });
     expect(host.textContent).toContain("Saved.");
   });
