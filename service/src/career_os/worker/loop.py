@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
+import time
 from datetime import datetime
 
 from career_os.twin_paths import effective_twin_root
@@ -18,8 +19,10 @@ log = logging.getLogger("career_os.worker")
 
 
 class Worker:
-    def __init__(self, cfg, rules, repo):
+    def __init__(self, cfg, rules, repo, clock=time.monotonic):
         self.cfg, self.rules, self.repo = cfg, rules, repo
+        self._clock = clock
+        self._hk_checked_at: float | None = None
         self._stop = asyncio.Event()
         self._busy = {"screening": False, "generation": False, "housekeeping": False}
         self._tasks: set[asyncio.Task] = set()  # keep references so running tasks are not collected
@@ -61,6 +64,10 @@ class Worker:
     def _dispatch_housekeeping(self) -> None:
         if self._busy["housekeeping"]:
             return
+        now = self._clock()
+        if self._hk_checked_at is not None and now - self._hk_checked_at < 60:
+            return  # TP ADR-0026: the schedule is checked at most once a minute
+        self._hk_checked_at = now
         try:
             due = schedule.due_actions(
                 datetime.now().astimezone(), self.repo.settings(), schedule.last_runs(self.repo)
