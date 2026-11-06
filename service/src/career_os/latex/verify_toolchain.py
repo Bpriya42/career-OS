@@ -20,7 +20,7 @@ def verify(latex_bin: str | None, template: Path) -> int:
         print(NOT_FOUND, file=sys.stderr)
         return 1
     if not template.is_file():
-        print(f"{template} is missing. Run scripts/import_twin.py.", file=sys.stderr)
+        print(f"{template} is missing. Set TWIN_ROOT in .env or Settings › Twin folder.", file=sys.stderr)
         return 1
 
     version = subprocess.run(
@@ -52,4 +52,8 @@ def main() -> None:
     from career_os.config import load_config
 
     cfg = load_config()
-    raise SystemExit(verify(cfg.latex_bin, cfg.profile_dir / "rules" / "Resume_Template.tex"))
+    if cfg.twin_root:
+        template = cfg.twin_root / "02_Resume_System/Resume_Template.tex"
+    else:
+        template = cfg.profile_dir / "rules" / "Resume_Template.tex"
+    raise SystemExit(verify(cfg.latex_bin, template))
