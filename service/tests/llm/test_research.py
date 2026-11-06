@@ -9,9 +9,10 @@ import anthropic
 import httpx
 import pytest
 
-from career_os.llm.client import Llm, ModelRefused, ProviderUnavailable
+from career_os.llm.client import Llm, ModelRefused, ProviderUnavailable, Subject
 from career_os.llm.providers.anthropic_provider import FALLBACK_BETA, AnthropicProvider
 from career_os.llm.providers.base import ResearchResult, Usage
+from career_os.prompts.research import PROMPT
 
 
 def usage(i=1000, o=200):
@@ -151,8 +152,10 @@ def test_facade_records_cost_with_web_searches(repo, rules) -> None:
     repo.ensure_default_settings(rules)
     llm = Llm(repo, rules.pricing, repo.settings)
     llm._providers["anthropic"] = Stub(ResearchResult("Acme Robotics builds robots.", []))
-    assert llm.research(run_id=None, user="u").text == "Acme Robotics builds robots."
-    p = rules.pricing.models["claude-opus-5-5"]
+    assert llm.research(prompt=PROMPT, subject=Subject("job", 1), run_uid="r1", user="u").value.text == (
+        "Acme Robotics builds robots."
+    )
+    p = rules.pricing.models["claude-haiku-5-5"]  # the research group's fresh-install model
     search = rules.pricing.webSearchPer1000["anthropic"] / 1000
     expected = (1000 * p.input + 200 * p.output) / 1e6 + 3 * search
     assert repo.month_spend() == (pytest.approx(expected), 1)
@@ -163,5 +166,5 @@ def test_facade_prefixes_refusal(repo, rules) -> None:
     llm = Llm(repo, rules.pricing, repo.settings)
     llm._providers["anthropic"] = Stub(ModelRefused("model declined after fallback", Usage(10, 0)))
     with pytest.raises(ModelRefused, match="^research: model declined after fallback$"):
-        llm.research(run_id=None, user="u")
+        llm.research(prompt=PROMPT, subject=Subject("job", 1), run_uid="r1", user="u")
     assert repo.month_spend()[1] == 1

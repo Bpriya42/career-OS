@@ -155,9 +155,9 @@ def test_model_audit_failure_is_listed_too(client, ready_job) -> None:
 def test_model_failure_saves_nothing(client, ready_job) -> None:
     from career_os.llm.client import ProviderUnavailable
 
-    use_stub(client, GenStub().queue("AuditResult", ProviderUnavailable("Anthropic error 529: overloaded")))
+    use_stub(client, GenStub().queue("AuditResult", ProviderUnavailable("Anthropic error 400: bad request")))
     res = client.put(f"/jobs/{ready_job}/resume", json={"tex": edited(client, ready_job), "baseVersion": 1})
-    assert res.status_code == 502 and res.json()["detail"] == "Anthropic error 529: overloaded"
+    assert res.status_code == 502 and res.json()["detail"] == "Anthropic error 400: bad request"
     assert versions(client, ready_job, "tex") == [(1, "generated")]
     assert client.get(f"/jobs/{ready_job}").json()["job"]["processingStatus"] == "ready"
 

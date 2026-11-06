@@ -58,7 +58,10 @@ def test_research_is_stored_as_a_step_output(gen, repo) -> None:
     out = outputs(repo, job_id)
     assert out["research"] == {"text": RESEARCH, "citations": []}
     call = stub.calls[0][1]
-    assert "Acme Robotics" in call["user"] and (call["model"], call["effort"]) == ("claude-opus-5-5", "high")
+    assert "Acme Robotics" in call["user"] and (call["model"], call["effort"]) == (
+        "claude-haiku-5-5",
+        "medium",
+    )
 
 
 def test_research_refusal_is_a_visible_failure(gen, repo) -> None:
