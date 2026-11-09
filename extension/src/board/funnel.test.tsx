@@ -30,6 +30,7 @@ const report: FunnelReport = {
   removed: { gate_failed: 1, low_score: 1, manual: 1, manual_borderline: 1, other: 1 },
   closed: { accepted: 1, withdrew: 1, closed_business_needs: 0 },
   borderlineAwaiting: 1,
+  offers: { pending: 0, accepted: 0, declined: 0 },
   options: {
     sources: ["greenhouse", "lever"],
     lanes: ["agentic"],

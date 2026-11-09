@@ -341,7 +341,7 @@ export interface ContactList {
   contacts: Contact[];
 }
 
-export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview";
+export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview" | "offer";
 
 export interface FunnelStage {
   column: FunnelColumn;
@@ -364,6 +364,7 @@ export interface FunnelReport {
   removed: Record<string, number>; // gate_failed, low_score, manual, manual_borderline, other
   closed: Record<ClosedOutcome, number>;
   borderlineAwaiting: number;
+  offers: Record<OfferOutcome, number>; // pending, accepted, declined
   options: FunnelOptions;
 }
 
