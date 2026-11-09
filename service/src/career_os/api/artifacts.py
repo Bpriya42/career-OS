@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from career_os.api.errors import ApiError
+from career_os.api.truth import ensure_current_lines
 from career_os.db.repos.truth import TruthRepo
 
 router = APIRouter(tags=["artifacts"])
@@ -34,6 +35,7 @@ def get_artifact(
     if repo.get_job(job_id) is None:
         raise HTTPException(404, "job not found")
     if kind == "pdf" and version is None:  # PRE-4: blocked while a line has no source
+        ensure_current_lines(request, job_id)
         red = TruthRepo(repo).unresolved_red_count(job_id)
         if red:
             lines = "1 line has" if red == 1 else f"{red} lines have"

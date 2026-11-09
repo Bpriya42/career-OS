@@ -6,6 +6,7 @@ Routes are `def`, so FastAPI runs them in its thread pool.
 """
 
 import hashlib
+import logging
 import re
 
 from fastapi import APIRouter, HTTPException, Request
@@ -37,6 +38,7 @@ from career_os.worker.generate import store_provenance
 from career_os.worker.resume_edit import EditError, apply_manual_edit, job_lock
 
 router = APIRouter(tags=["truth"])
+log = logging.getLogger(__name__)
 
 NOT_A_FACT = "That line is not in your Master Resume or lane files."
 _FILL = re.compile(r"~(\d+)% via PAGE METRICS")
@@ -109,6 +111,22 @@ def _ensure_lines(request: Request, job_id: int, row, art) -> list[dict]:
         )
         lines = truth.lines(art["id"])
     return lines
+
+
+def ensure_current_lines(request: Request, job_id: int) -> None:
+    """Make sure the current tex has stored line rows, so the PDF block sees resumes that predate A9.
+
+    When the Twin folder can't be read (503 from `_facts`) it logs a warning and returns without blocking.
+    """
+    art = TruthRepo(request.app.state.repo).current_tex(job_id)
+    if art is None:
+        return
+    try:
+        _ensure_lines(request, job_id, _job(request, job_id), art)
+    except HTTPException as e:
+        if e.status_code != 503:
+            raise
+        log.warning("provenance not computed for job %s before the PDF check: %s", job_id, e.detail)
 
 
 def _provenance(request: Request, job_id: int, version: int | None = None) -> Provenance:

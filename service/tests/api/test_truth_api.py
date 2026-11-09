@@ -8,8 +8,10 @@ from worker import gen_data as d
 from worker.edit_helpers import REVIEW_LINE, current_tex, ready_job, use_stub
 from worker.gen_stub import GenStub
 
+from career_os.api import truth as truth_api
 from career_os.db.connection import connect
 from career_os.db.repos.truth import TruthRepo
+from career_os.profile import ProfileError
 
 INVENTED = r"  \item Invented 99\% metric across 40 teams." + "\n"
 
@@ -98,6 +100,28 @@ def test_manual_edit_with_an_invented_bullet_blocks_the_pdf(client, ready_job) -
     # reading the provenance again records nothing more
     client.get(f"/jobs/{ready_job}/resume/provenance")
     assert len(_feedback(repo, "truth_fail")) == 1
+
+
+def test_pdf_blocked_for_a_resume_without_stored_lines(client, ready_job, monkeypatch) -> None:
+    repo = client.app.state.repo
+    _invent(client, ready_job)
+    art = TruthRepo(repo).current_tex(ready_job)
+    with connect(repo.db_path) as c:
+        c.execute("DELETE FROM resume_lines WHERE artifact_id = ?", (art["id"],))
+    assert TruthRepo(repo).lines(art["id"]) == []
+
+    blocked = client.get(f"/jobs/{ready_job}/artifacts/pdf")
+    assert blocked.status_code == 409 and blocked.json()["code"] == "truth_blocked"
+
+    # a Twin folder that can't be read never blocks the download
+    with connect(repo.db_path) as c:
+        c.execute("DELETE FROM resume_lines WHERE artifact_id = ?", (art["id"],))
+
+    def _unreadable(*a, **k):
+        raise ProfileError("twin folder missing")
+
+    monkeypatch.setattr(truth_api, "load_profile", _unreadable)
+    assert client.get(f"/jobs/{ready_job}/artifacts/pdf").status_code == 200
 
 
 def test_remove_line_makes_a_new_version_and_resolves_the_old_line(client, ready_job) -> None:
