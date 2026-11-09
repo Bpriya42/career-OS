@@ -2,7 +2,8 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, applyTheme, readTheme } from "./App";
+import { App } from "./App";
+import { applyTheme, readTheme } from "./shell/theme";
 import { Link, navigate } from "./lib/router";
 import { ToastProvider, TOAST_MS, useToast } from "./lib/toast";
 import { useApi } from "./lib/useApi";

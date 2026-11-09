@@ -1,74 +1,68 @@
 import { useEffect } from "react";
-import { SECTION_OF, type Route } from "@shared/routes";
+import { SECTION_LABEL, type Route } from "@shared/routes";
+import { InsightsPage } from "./insights/InsightsPage";
+import { InterviewsPage } from "./interviews/InterviewsPage";
+import { JobPage } from "./jobs/job/JobPage";
+import { JobsPage } from "./jobs/JobsPage";
 import { useRoute } from "./lib/router";
+import { SettingsProvider } from "./lib/settings";
 import { ToastProvider } from "./lib/toast";
+import { MemoryPage } from "./memory/MemoryPage";
 import { Placeholder } from "./pages/Placeholder";
+import { CampaignPage } from "./people/CampaignPage";
+import { CampaignsPage } from "./people/CampaignsPage";
+import { EveryonePage } from "./people/EveryonePage";
+import { PeoplePage } from "./people/PeoplePage";
+import { PersonPage } from "./people/PersonPage";
+import { DeveloperPage } from "./settings/DeveloperPage";
+import { SettingsPage } from "./settings/SettingsPage";
+import { Header } from "./shell/Header";
+import { activeSection } from "./shell/navModel";
+import { TabBar } from "./shell/TabBar";
+import { readTheme, setThemeAttr } from "./shell/theme";
+import { TodayPage } from "./today/TodayPage";
 
-export type ThemePref = "system" | "light" | "dark";
-const THEME_KEY = "twin.theme";
-
-export function readTheme(): ThemePref {
-  try {
-    const v = localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "dark" ? v : "system";
-  } catch {
-    return "system";
-  }
-}
-
-function setAttr(pref: ThemePref): void {
-  if (pref === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = pref;
-}
-
-/** Sets or removes <html data-theme> and remembers the choice (WP A7's switch calls this). */
-export function applyTheme(pref: ThemePref): void {
-  setAttr(pref);
-  try {
-    if (pref === "system") localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, pref);
-  } catch {
-    /* private window or blocked storage: the choice lasts until reload */
-  }
-}
-
-export function titleOf(r: Route): string {
-  switch (r.name) {
-    case "today": return "Today";
-    case "jobs": return `Jobs · ${r.tab}`;
-    case "job": return `Job ${r.id} · ${r.step}`;
-    case "people": return "People";
-    case "people-everyone": return "People · everyone";
-    case "person": return `Person ${r.id}`;
-    case "campaigns": return "Campaigns";
-    case "campaign": return `Campaign ${r.id}`;
-    case "interviews": return "Interviews";
-    case "insights": return "Insights";
-    case "memory": return r.path === null ? "Memory" : `Memory · ${r.path}`;
-    case "settings": return "Settings";
-    case "settings-developer": return "Settings · developer";
-    case "not-found": return "Page not found";
+function Page({ route }: { route: Route }) {
+  switch (route.name) {
+    case "today": return <TodayPage />;
+    case "jobs": return <JobsPage tab={route.tab} />;
+    case "job": return <JobPage id={route.id} step={route.step} />;
+    case "people": return <PeoplePage />;
+    case "people-everyone": return <EveryonePage />;
+    case "person": return <PersonPage id={route.id} />;
+    case "campaigns": return <CampaignsPage />;
+    case "campaign": return <CampaignPage id={route.id} />;
+    case "interviews": return <InterviewsPage />;
+    case "insights": return <InsightsPage />;
+    case "memory": return <MemoryPage path={route.path} />;
+    case "settings": return <SettingsPage />;
+    case "settings-developer": return <DeveloperPage />;
+    case "not-found": return <Placeholder title="Page not found" />;
   }
 }
 
 export function App() {
   const route = useRoute();
+  const active = activeSection(route);
 
   useEffect(() => {
-    setAttr(readTheme());
+    setThemeAttr(readTheme());
   }, []);
 
-  const section = SECTION_OF[route.name];
   useEffect(() => {
-    document.body.dataset.section = section;
-    document.title = `${titleOf(route)} · twin`;
-  }, [route, section]);
+    document.body.dataset.section = active ?? "today";
+    document.title = `twin · ${SECTION_LABEL[active ?? "today"]}`;
+  }, [active]);
 
   return (
     <ToastProvider>
-      <main className="wrap" data-testid="app-main">
-        <Placeholder title={titleOf(route)} />
-      </main>
+      <SettingsProvider>
+        <Header active={active} />
+        <main className="wrap" data-testid="app-main">
+          <Page route={route} />
+        </main>
+        <TabBar active={active} />
+      </SettingsProvider>
     </ToastProvider>
   );
 }
