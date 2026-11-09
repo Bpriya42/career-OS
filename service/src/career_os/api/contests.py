@@ -312,6 +312,9 @@ def confirm_contest(contest_id: int, body: ContestConfirm, request: Request) -> 
                         422, f"That wording is not supported by your Master Resume: {fails[0]}", "not_allowed"
                     )
             change_id = None
+            if addition is not None and already:
+                # a retry after the write was kept: link the change the first attempt logged
+                change_id = contests.latest_contest_change(job_id, f"add fact to {prop['section']}")
             if addition is not None and not already:
                 try:
                     _, change_id = write_and_log(
