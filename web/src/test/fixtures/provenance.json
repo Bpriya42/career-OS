@@ -1,0 +1,41 @@
+{
+  "jobId": 7,
+  "artifactId": 11,
+  "version": 2,
+  "lines": [
+    {
+      "lineNo": 0, "section": "EXPERIENCE", "text": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "class": "traced", "sourcePath": "02_Resume_System/Master_Resume.md",
+      "sourceText": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "diff": null, "numbersOk": true, "keywordsAdded": [], "resolution": null
+    },
+    {
+      "lineNo": 1, "section": "EXPERIENCE", "text": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "class": "reworded", "sourcePath": "02_Resume_System/Master_Resume.md",
+      "sourceText": "Built a retrieval-augmented support assistant in Python that answered 1,200 tickets per week.",
+      "diff": [
+        { "op": "eq", "text": "Built a retrieval-augmented support assistant in" },
+        { "op": "del", "text": "Python" },
+        { "op": "ins", "text": "Python and FastAPI" },
+        { "op": "eq", "text": "that answered 1,200 tickets per week." }
+      ],
+      "numbersOk": true, "keywordsAdded": ["FastAPI"], "resolution": null
+    },
+    {
+      "lineNo": 2, "section": "PROJECTS", "text": "Integrated HL7/FHIR clinical data feeds for a patient intake service.",
+      "class": "no_source", "sourcePath": null, "sourceText": null, "diff": null,
+      "numbersOk": true, "keywordsAdded": [], "resolution": null
+    },
+    {
+      "lineNo": 3, "section": "PROJECTS", "text": "An older line the user already removed.",
+      "class": "no_source", "sourcePath": null, "sourceText": null, "diff": null,
+      "numbersOk": true, "keywordsAdded": [], "resolution": "removed"
+    }
+  ],
+  "counts": { "traced": 1, "reworded": 1, "noSource": 1 },
+  "downloadBlocked": true,
+  "score": 80,
+  "threshold": 85,
+  "pageFillPct": 97,
+  "keywordPct": 70
+}

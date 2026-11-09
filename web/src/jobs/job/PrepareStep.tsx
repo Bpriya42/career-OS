@@ -114,7 +114,7 @@ export function PrepareStep({ detail, onChanged }: { detail: JobDetail; onChange
       {hasResume && (
         <div className="cols">
           <div className="main">
-            <TruthView job={job} />
+            <TruthView job={job} onChanged={changed} />
             <Panel data-testid="job-kit-panel">
               <h2>Kit</h2>
               <KitView jobId={job.id} version={latestVersion(detail, "kit")} />
