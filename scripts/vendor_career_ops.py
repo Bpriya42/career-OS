@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 KEEP_DIRS = ["lib", "providers", "plugins", "modes", "templates", "config", "web/src/lib/apply"]
-KEEP_ROOT_GLOBS = ["*.mjs", "LICENSE", "package.json", "package-lock.json", ".nvmrc"]
+KEEP_ROOT_GLOBS = ["*.mjs", "*.json", "LICENSE", "package-lock.json", ".nvmrc"]  # *.json: scripts read tracker-aliases.json etc.
 KEEP_DOCS = "docs/*.md"
 URL = "https://codeload.github.com/career-ops-hq/career-ops/tar.gz/{commit}"
 REPO = "career-ops-hq/career-ops"
