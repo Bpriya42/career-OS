@@ -6,11 +6,11 @@ from typing import Annotated, Literal, get_args
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from career_os.domain.types import ClosedOutcome, RejectionOutcome
+from career_os.domain.types import ClosedOutcome, OfferOutcome, RejectionOutcome
 
 router = APIRouter(tags=["funnel"])
 
-FunnelColumn = Literal["queue", "to_apply", "applied", "screening", "interview"]
+FunnelColumn = Literal["queue", "to_apply", "applied", "screening", "interview", "offer"]
 REMOVED_BUCKETS = ("gate_failed", "low_score", "manual", "manual_borderline", "other")
 
 
@@ -34,6 +34,7 @@ class FunnelReport(BaseModel):
     rejected: dict[RejectionOutcome, int]
     removed: dict[str, int]  # gate_failed, low_score, manual, manual_borderline, other
     closed: dict[ClosedOutcome, int]
+    offers: dict[OfferOutcome, int]  # pending, accepted, declined
     borderlineAwaiting: int  # current count (brief §11)
     options: FunnelOptions
 
@@ -71,6 +72,7 @@ def funnel(
         rejected={o: raw["rejected"].get(o, 0) for o in get_args(RejectionOutcome)},
         removed=removed,
         closed={o: raw["closed"].get(o, 0) for o in get_args(ClosedOutcome)},
+        offers={o: raw["offers"].get(o, 0) for o in get_args(OfferOutcome)},
         borderlineAwaiting=raw["borderlineAwaiting"],
         options=FunnelOptions(**raw["options"]),
     )
