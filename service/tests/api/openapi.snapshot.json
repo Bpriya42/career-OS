@@ -516,6 +516,29 @@
         "title": "CopySignal",
         "type": "object"
       },
+      "DiffToken": {
+        "properties": {
+          "op": {
+            "enum": [
+              "eq",
+              "del",
+              "ins"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "text"
+        ],
+        "title": "DiffToken",
+        "type": "object"
+      },
       "Duplicates": {
         "properties": {
           "detail": {
@@ -867,6 +890,20 @@
             "title": "Closed",
             "type": "object"
           },
+          "offers": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "pending",
+                "accepted",
+                "declined"
+              ]
+            },
+            "title": "Offers",
+            "type": "object"
+          },
           "options": {
             "$ref": "#/components/schemas/FunnelOptions"
           },
@@ -904,6 +941,7 @@
           "rejected",
           "removed",
           "closed",
+          "offers",
           "borderlineAwaiting",
           "options"
         ],
@@ -918,7 +956,8 @@
               "to_apply",
               "applied",
               "screening",
-              "interview"
+              "interview",
+              "offer"
             ],
             "title": "Column",
             "type": "string"
@@ -945,6 +984,67 @@
           "conversionFromPrev"
         ],
         "title": "FunnelStage",
+        "type": "object"
+      },
+      "Gap": {
+        "properties": {
+          "contestId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contestid"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "contested",
+              "closed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggestion": {
+            "title": "Suggestion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "requirement",
+          "suggestion",
+          "status",
+          "contestId"
+        ],
+        "title": "Gap",
+        "type": "object"
+      },
+      "GapList": {
+        "properties": {
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "gaps"
+        ],
+        "title": "GapList",
         "type": "object"
       },
       "GateOut": {
@@ -1075,9 +1175,48 @@
         "title": "Health",
         "type": "object"
       },
+      "ImportStatusBody": {
+        "properties": {
+          "status": {
+            "enum": [
+              "Not applied",
+              "Applied",
+              "Screen",
+              "Interview",
+              "Offer",
+              "Accepted",
+              "Rejected - no response",
+              "Rejected after screen",
+              "Rejected after interview",
+              "Closed - business needs",
+              "Withdrew",
+              "Skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ImportStatusBody",
+        "type": "object"
+      },
       "Job": {
         "description": "Everything the detail view shows about one job.",
         "properties": {
+          "appliedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliedat"
+          },
           "capturedAt": {
             "format": "date-time",
             "title": "Capturedat",
@@ -1204,6 +1343,18 @@
             "title": "Id",
             "type": "integer"
           },
+          "importStatus": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importstatus"
+          },
           "jdText": {
             "title": "Jdtext",
             "type": "string"
@@ -1245,9 +1396,36 @@
             "title": "Location",
             "type": "string"
           },
+          "nextStep": {
+            "enum": [
+              "decide",
+              "prepare",
+              "reach",
+              "apply",
+              "followup"
+            ],
+            "title": "Nextstep",
+            "type": "string"
+          },
           "notes": {
             "title": "Notes",
             "type": "string"
+          },
+          "offerOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "accepted",
+                  "declined"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offeroutcome"
           },
           "postedAt": {
             "anyOf": [
@@ -1450,6 +1628,24 @@
             ],
             "title": "Stem"
           },
+          "steps": {
+            "$ref": "#/components/schemas/JobSteps"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1533,6 +1729,12 @@
           "closedAt",
           "removalReason",
           "removalDetail",
+          "offerOutcome",
+          "importStatus",
+          "appliedAt",
+          "steps",
+          "nextStep",
+          "tier",
           "url",
           "jdText",
           "salaryMin",
@@ -1945,9 +2147,79 @@
         "title": "JobPatch",
         "type": "object"
       },
+      "JobSteps": {
+        "properties": {
+          "apply": {
+            "enum": [
+              "done",
+              "now",
+              "todo"
+            ],
+            "title": "Apply",
+            "type": "string"
+          },
+          "decide": {
+            "enum": [
+              "done",
+              "now",
+              "todo"
+            ],
+            "title": "Decide",
+            "type": "string"
+          },
+          "followup": {
+            "enum": [
+              "done",
+              "now",
+              "todo"
+            ],
+            "title": "Followup",
+            "type": "string"
+          },
+          "prepare": {
+            "enum": [
+              "done",
+              "now",
+              "todo"
+            ],
+            "title": "Prepare",
+            "type": "string"
+          },
+          "reach": {
+            "enum": [
+              "done",
+              "now",
+              "todo"
+            ],
+            "title": "Reach",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decide",
+          "prepare",
+          "reach",
+          "apply",
+          "followup"
+        ],
+        "title": "JobSteps",
+        "type": "object"
+      },
       "JobSummary": {
         "description": "One board card (§18.2).",
         "properties": {
+          "appliedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliedat"
+          },
           "capturedAt": {
             "format": "date-time",
             "title": "Capturedat",
@@ -2039,6 +2311,18 @@
             "title": "Id",
             "type": "integer"
           },
+          "importStatus": {
+            "anyOf": [
+              {
+                "const": "unknown",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Importstatus"
+          },
           "laneLabel": {
             "anyOf": [
               {
@@ -2064,6 +2348,33 @@
           "location": {
             "title": "Location",
             "type": "string"
+          },
+          "nextStep": {
+            "enum": [
+              "decide",
+              "prepare",
+              "reach",
+              "apply",
+              "followup"
+            ],
+            "title": "Nextstep",
+            "type": "string"
+          },
+          "offerOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "accepted",
+                  "declined"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offeroutcome"
           },
           "postedAt": {
             "anyOf": [
@@ -2176,6 +2487,24 @@
             ],
             "title": "Statusdetail"
           },
+          "steps": {
+            "$ref": "#/components/schemas/JobSteps"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2249,9 +2578,59 @@
           "closedOutcome",
           "closedAt",
           "removalReason",
-          "removalDetail"
+          "removalDetail",
+          "offerOutcome",
+          "importStatus",
+          "appliedAt",
+          "steps",
+          "nextStep",
+          "tier"
         ],
         "title": "JobSummary",
+        "type": "object"
+      },
+      "LineCandidate": {
+        "properties": {
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "sourcePath": {
+            "title": "Sourcepath",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "sourcePath",
+          "score"
+        ],
+        "title": "LineCandidate",
+        "type": "object"
+      },
+      "LineCandidates": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/LineCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "lineNo": {
+            "title": "Lineno",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lineNo",
+          "candidates"
+        ],
+        "title": "LineCandidates",
         "type": "object"
       },
       "LinkBody": {
@@ -2551,6 +2930,38 @@
             ],
             "title": "Note"
           },
+          "offerOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "accepted",
+                  "declined"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offeroutcome"
+          },
+          "rejectionOutcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rejected_direct",
+                  "rejected_after_screen",
+                  "rejected_after_interview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejectionoutcome"
+          },
           "to": {
             "anyOf": [
               {
@@ -2618,6 +3029,35 @@
         "title": "NoteBody",
         "type": "object"
       },
+      "OfferBody": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "outcome": {
+            "enum": [
+              "pending",
+              "accepted",
+              "declined"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "OfferBody",
+        "type": "object"
+      },
       "PreferenceOut": {
         "properties": {
           "justification": {
@@ -2660,6 +3100,110 @@
           "justification"
         ],
         "title": "PreferenceOut",
+        "type": "object"
+      },
+      "Provenance": {
+        "properties": {
+          "artifactId": {
+            "title": "Artifactid",
+            "type": "integer"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProvenanceCounts"
+          },
+          "downloadBlocked": {
+            "title": "Downloadblocked",
+            "type": "boolean"
+          },
+          "jobId": {
+            "title": "Jobid",
+            "type": "integer"
+          },
+          "keywordPct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywordpct"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ResumeLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "pageFillPct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pagefillpct"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "jobId",
+          "artifactId",
+          "version",
+          "lines",
+          "counts",
+          "downloadBlocked",
+          "score",
+          "threshold",
+          "pageFillPct",
+          "keywordPct"
+        ],
+        "title": "Provenance",
+        "type": "object"
+      },
+      "ProvenanceCounts": {
+        "properties": {
+          "noSource": {
+            "title": "Nosource",
+            "type": "integer"
+          },
+          "reworded": {
+            "title": "Reworded",
+            "type": "integer"
+          },
+          "traced": {
+            "title": "Traced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "traced",
+          "reworded",
+          "noSource"
+        ],
+        "title": "ProvenanceCounts",
         "type": "object"
       },
       "RegenerateBody": {
@@ -2712,6 +3256,42 @@
           "job"
         ],
         "title": "RegenerateOut",
+        "type": "object"
+      },
+      "RemoveLineBody": {
+        "properties": {
+          "baseVersion": {
+            "title": "Baseversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "baseVersion"
+        ],
+        "title": "RemoveLineBody",
+        "type": "object"
+      },
+      "ReplaceLineBody": {
+        "properties": {
+          "baseVersion": {
+            "title": "Baseversion",
+            "type": "integer"
+          },
+          "sourcePath": {
+            "title": "Sourcepath",
+            "type": "string"
+          },
+          "sourceText": {
+            "title": "Sourcetext",
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseVersion",
+          "sourcePath",
+          "sourceText"
+        ],
+        "title": "ReplaceLineBody",
         "type": "object"
       },
       "RequirementOut": {
@@ -2854,6 +3434,108 @@
           "failures"
         ],
         "title": "ResumeEditOut",
+        "type": "object"
+      },
+      "ResumeLine": {
+        "properties": {
+          "class": {
+            "enum": [
+              "traced",
+              "reworded",
+              "no_source"
+            ],
+            "title": "Class",
+            "type": "string"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DiffToken"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff"
+          },
+          "keywordsAdded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywordsadded",
+            "type": "array"
+          },
+          "lineNo": {
+            "title": "Lineno",
+            "type": "integer"
+          },
+          "numbersOk": {
+            "title": "Numbersok",
+            "type": "boolean"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "removed",
+                  "replaced",
+                  "contested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "sourcePath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcepath"
+          },
+          "sourceText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcetext"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lineNo",
+          "section",
+          "text",
+          "class",
+          "sourcePath",
+          "sourceText",
+          "diff",
+          "numbersOk",
+          "keywordsAdded",
+          "resolution"
+        ],
+        "title": "ResumeLine",
         "type": "object"
       },
       "RunOut": {
@@ -4019,6 +4701,39 @@
             }
           },
           {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "in_progress",
+                "applied",
+                "board",
+                "all"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "importStatus",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "unknown",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Importstatus"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -4488,6 +5203,128 @@
         ]
       }
     },
+    "/jobs/{job_id}/gaps": {
+      "get": {
+        "description": "Missing/Unknown core and supporting requirements, then unresolved red lines.",
+        "operationId": "get_gaps_jobs__job_id__gaps_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Gaps",
+        "tags": [
+          "truth"
+        ]
+      }
+    },
+    "/jobs/{job_id}/import-status": {
+      "patch": {
+        "description": "PL-D7: set the real status of an imported past application (TP 4.3 mapping).",
+        "operationId": "import_status_jobs__job_id__import_status_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportStatusBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the card changed since it was read"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Status",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/jobs/{job_id}/move": {
       "post": {
         "operationId": "move_jobs__job_id__move_post",
@@ -4548,6 +5385,72 @@
           }
         },
         "summary": "Move",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/offer": {
+      "post": {
+        "description": "Offer decision: accepted closes the card; declined stays open in Offer.",
+        "operationId": "offer_jobs__job_id__offer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "the card is no longer an open offer"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer",
         "tags": [
           "jobs"
         ]
@@ -4881,6 +5784,300 @@
         "summary": "Edit Resume",
         "tags": [
           "resume"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/lines/{line_no}/candidates": {
+      "get": {
+        "operationId": "line_candidates_jobs__job_id__resume_lines__line_no__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_no",
+            "required": true,
+            "schema": {
+              "title": "Line No",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineCandidates"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, resume or line"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Line Candidates",
+        "tags": [
+          "truth"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/lines/{line_no}/remove": {
+      "post": {
+        "operationId": "remove_line_jobs__job_id__resume_lines__line_no__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_no",
+            "required": true,
+            "schema": {
+              "title": "Line No",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveLineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provenance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, resume or line"
+          },
+          "409": {
+            "description": "stale baseVersion (code stale), or the resume is busy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "a model call failed; nothing was saved"
+          },
+          "503": {
+            "description": "pdflatex missing or the monthly spend cap reached; nothing was saved"
+          }
+        },
+        "summary": "Remove Line",
+        "tags": [
+          "truth"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/lines/{line_no}/replace": {
+      "post": {
+        "operationId": "replace_line_jobs__job_id__resume_lines__line_no__replace_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "line_no",
+            "required": true,
+            "schema": {
+              "title": "Line No",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceLineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provenance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, resume or line"
+          },
+          "409": {
+            "description": "stale baseVersion (code stale), or the resume is busy"
+          },
+          "422": {
+            "description": "the line is not in the Master Resume or lane files"
+          },
+          "502": {
+            "description": "a model call failed; nothing was saved"
+          },
+          "503": {
+            "description": "pdflatex missing or the monthly spend cap reached; nothing was saved"
+          }
+        },
+        "summary": "Replace Line",
+        "tags": [
+          "truth"
+        ]
+      }
+    },
+    "/jobs/{job_id}/resume/provenance": {
+      "get": {
+        "operationId": "get_provenance_jobs__job_id__resume_provenance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provenance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, or no resume yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Provenance",
+        "tags": [
+          "truth"
         ]
       }
     },

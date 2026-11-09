@@ -9,11 +9,13 @@ from typing import Literal
 
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
 
+from career_os.domain.contracts.jobs import JobStep, JobSteps
 from career_os.domain.types import (
     ClosedOutcome,
     Column,
     ContactStatus,
     GateName,
+    OfferOutcome,
     ProcessingStatus,
     RejectionOutcome,
     Source,
@@ -190,6 +192,12 @@ class JobSummary(BaseModel):
     closedAt: datetime | None  # Archive drawer (D9)
     removalReason: str | None
     removalDetail: str | None  # e.g. "GATE FAILED: work_authorization — <JD line>"
+    offerOutcome: OfferOutcome | None
+    importStatus: Literal["unknown"] | None
+    appliedAt: datetime | None  # first stage event into "applied"
+    steps: JobSteps
+    nextStep: JobStep
+    tier: Literal["A", "B"] | None  # Phase E fills; null before
 
 
 class Job(JobSummary):
