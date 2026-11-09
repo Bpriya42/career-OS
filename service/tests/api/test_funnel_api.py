@@ -102,6 +102,7 @@ def test_october_counts_match_the_seed(seeded) -> None:
         "applied": (6, 0.86),
         "screening": (4, 0.67),
         "interview": (3, 0.75),
+        "offer": (0, 0.0),
     }
     assert body["rejected"] == {
         "rejected_direct": 2,
@@ -138,6 +139,7 @@ def test_company_filter(seeded) -> None:
         "applied": (3, 1.0),
         "screening": (3, 1.0),
         "interview": (3, 1.0),
+        "offer": (0, 0.0),
     }
     assert body["rejected"] == rej(1, 0, 2)
     assert body["removed"] == removed(0, 1, 0, 1, 1)
@@ -147,20 +149,20 @@ def test_company_filter(seeded) -> None:
 
 def test_source_filter(seeded) -> None:
     body = seeded.get("/funnel", params=OCTOBER | {"source": "lever"}).json()
-    assert [s["reached"] for s in body["stages"]] == [5, 4, 3, 3, 3]
+    assert [s["reached"] for s in body["stages"]] == [5, 4, 3, 3, 3, 0]
     assert body["removed"]["manual"] == 1 and body["removed"]["low_score"] == 1
 
 
 def test_lane_filter(seeded) -> None:
     body = seeded.get("/funnel", params=OCTOBER | {"lane": "agentic"}).json()
-    assert [s["reached"] for s in body["stages"]] == [6, 3, 3, 2, 2]
+    assert [s["reached"] for s in body["stages"]] == [6, 3, 3, 2, 2, 0]
     assert body["rejected"] == rej(1, 0, 1)
     assert body["borderlineAwaiting"] == 1
 
 
 def test_date_range_is_inclusive_and_excludes_other_months(seeded) -> None:
     last_day = seeded.get("/funnel", params={"from": "2026-10-31", "to": "2026-10-31"}).json()
-    assert [s["reached"] for s in last_day["stages"]] == [1, 1, 1, 1, 1]  # J12, that evening
+    assert [s["reached"] for s in last_day["stages"]] == [1, 1, 1, 1, 1, 0]  # J12, that evening
     assert last_day["closed"]["accepted"] == 1
     november = seeded.get("/funnel", params={"from": "2026-11-01", "to": "2026-11-30"}).json()
     assert stages(november) == {
@@ -169,6 +171,7 @@ def test_date_range_is_inclusive_and_excludes_other_months(seeded) -> None:
         "applied": (0, 0.0),
         "screening": (0, None),
         "interview": (0, None),
+        "offer": (0, None),
     }
     everything = seeded.get("/funnel").json()
     assert everything["stages"][0]["reached"] == 13
@@ -190,3 +193,44 @@ def test_reversed_date_range_is_a_plain_422(client) -> None:
 def test_funnel_needs_the_token(client) -> None:
     del client.headers["Authorization"]
     assert client.get("/funnel").status_code == 401
+
+
+def test_offer_stage_and_offer_counts(client) -> None:
+    repo = client.app.state.repo
+    ids = []
+    for n in range(3):
+        j = repo.insert_job(
+            JobDraft.model_validate({"title": f"ML Engineer {n}", "company": ACME, "source": "lever"}),
+            "2026-10-02T09:00:00+00:00",
+        )
+        for i, dst in enumerate(["to_apply", "applied", "screening", "interview", "offer"], start=1):
+            src = "queue" if dst == "to_apply" else ["to_apply", "applied", "screening", "interview"][i - 2]
+            repo.move_job(
+                j,
+                src,
+                dst,
+                actor="user",
+                rejection_outcome=None,
+                note=None,
+                at=f"2026-10-02T{9 + i:02d}:00:00+00:00",
+            )
+        ids.append(j)
+    assert client.post(f"/jobs/{ids[1]}/offer", json={"outcome": "declined"}).status_code == 200
+    assert client.post(f"/jobs/{ids[2]}/offer", json={"outcome": "accepted"}).status_code == 200
+    body = client.get("/funnel").json()
+    assert stages(body)["offer"] == (3, 1.0)
+    assert body["offers"] == {"pending": 1, "accepted": 1, "declined": 1}
+    assert body["closed"]["accepted"] == 1
+
+
+def test_imported_unknown_rows_are_not_counted(client) -> None:
+    repo = client.app.state.repo
+    draft = JobDraft.model_validate({"title": "ML Engineer", "company": ACME, "source": "twin_import"})
+    job_id = repo.insert_imported_job(draft, "20261001_Acme_ML_Engineer", "2026-10-01T12:00:00+00:00", 90)
+    assert job_id is not None
+    before = client.get("/funnel").json()
+    assert all(s["reached"] == 0 for s in before["stages"])
+    assert before["borderlineAwaiting"] == 0
+    client.patch(f"/jobs/{job_id}/import-status", json={"status": "Interview"})
+    after = stages(client.get("/funnel").json())
+    assert after["applied"][0] == 1 and after["interview"][0] == 1
