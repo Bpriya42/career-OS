@@ -283,3 +283,14 @@ class ScoreResult(BaseModel):
     softUnsourced: list[str]
     weakest: str = Field(description="The weakest criterion's label")
     weakestNote: str = Field(description="One line on what would raise it")
+
+
+class ContestMatch(BaseModel):
+    quotes: list[str] = Field(
+        description="Up to 3 lines copied verbatim from the Master Resume; empty if none"
+    )
+
+
+class ContestRewrite(BaseModel):
+    line: str = Field(description="The one-line resume bullet, plain text")
+    sourceQuote: str = Field(description="The supporting source line, copied verbatim")
