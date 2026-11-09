@@ -1,0 +1,192 @@
+{
+  "job": {
+    "id": 7,
+    "title": "Machine Learning Engineer",
+    "company": "Globex Labs",
+    "location": "Dallas, TX",
+    "workMode": "hybrid",
+    "column": "to_apply",
+    "processingStatus": "ready",
+    "statusDetail": null,
+    "reviewReasons": [],
+    "fitTotal": 72,
+    "fitHigh": 80,
+    "likelihoodBand": null,
+    "verdict": "Apply now",
+    "referralFirst": false,
+    "firstMove": null,
+    "resumeScore": 88,
+    "truthfulness": "PASS",
+    "softFlags": [],
+    "postedAt": "2026-11-05T09:00:00Z",
+    "capturedAt": "2026-11-05T10:00:00Z",
+    "contactCount": 0,
+    "laneLabel": "Full-stack AI",
+    "sameCompanyCount": 0,
+    "rejectionOutcome": null,
+    "closedOutcome": null,
+    "closedAt": null,
+    "removalReason": null,
+    "removalDetail": null,
+    "offerOutcome": null,
+    "importStatus": null,
+    "appliedAt": null,
+    "steps": {
+      "decide": "done",
+      "prepare": "now",
+      "reach": "todo",
+      "apply": "todo",
+      "followup": "todo"
+    },
+    "nextStep": "prepare",
+    "tier": null,
+    "url": "https://example.com/jobs/7",
+    "jdText": "Build ML services.",
+    "salaryMin": null,
+    "salaryMax": null,
+    "salaryCurrency": null,
+    "postedAtDateOnly": false,
+    "signals": "",
+    "source": "manual",
+    "employmentType": "Full-time",
+    "rejectedFrom": null,
+    "gateOverride": false,
+    "laneSecondaryLabel": null,
+    "gateResults": [
+      {
+        "gate": "location",
+        "outcome": "pass",
+        "category": "ok",
+        "evidenceLine": null,
+        "decidedBy": "code",
+        "note": ""
+      },
+      {
+        "gate": "seniority_title",
+        "outcome": "pass",
+        "category": "ok",
+        "evidenceLine": null,
+        "decidedBy": "code",
+        "note": ""
+      },
+      {
+        "gate": "experience_required",
+        "outcome": "pass",
+        "category": "ok",
+        "evidenceLine": null,
+        "decidedBy": "code",
+        "note": ""
+      },
+      {
+        "gate": "work_authorization",
+        "outcome": "pass",
+        "category": "ok",
+        "evidenceLine": null,
+        "decidedBy": "code",
+        "note": ""
+      }
+    ],
+    "fitBreakdown": {
+      "version": "v2",
+      "total": 72,
+      "criteria": [],
+      "policyVersion": "2",
+      "rulesVersion": "1",
+      "high": 80,
+      "insufficient": false,
+      "thin": false,
+      "counts": {},
+      "requirements": [
+        {
+          "requirement": "Kubernetes in production",
+          "importance": "core",
+          "label": "Missing",
+          "jdQuote": null,
+          "provingQuote": null,
+          "proofFile": null,
+          "gapNote": "",
+          "note": ""
+        },
+        {
+          "requirement": "Python services",
+          "importance": "core",
+          "label": "Direct",
+          "jdQuote": null,
+          "provingQuote": "Built Python services",
+          "proofFile": null,
+          "gapNote": "",
+          "note": ""
+        }
+      ],
+      "droppedRequirements": [],
+      "duplicates": 0,
+      "preferences": [
+        {
+          "key": "domain",
+          "label": "Domain",
+          "rating": "Preferred",
+          "points": 4,
+          "max": 5,
+          "justification": "AI infrastructure"
+        },
+        {
+          "key": "salary",
+          "label": "Salary",
+          "rating": "Unknown",
+          "points": 0,
+          "max": 5,
+          "justification": "not listed"
+        }
+      ],
+      "preferenceScore": 4,
+      "preferenceMax": 10
+    },
+    "card": null,
+    "stem": "20261105_Globex_Labs_ML_Engineer",
+    "notes": "",
+    "updatedAt": "2026-11-06T10:00:00Z"
+  },
+  "stageEvents": [],
+  "contacts": [],
+  "artifacts": [
+    {
+      "id": 1,
+      "kind": "kit",
+      "version": 1,
+      "origin": "generated",
+      "createdAt": "2026-11-06T10:00:00Z"
+    },
+    {
+      "id": 2,
+      "kind": "tex",
+      "version": 1,
+      "origin": "generated",
+      "createdAt": "2026-11-06T10:00:00Z"
+    },
+    {
+      "id": 3,
+      "kind": "pdf",
+      "version": 1,
+      "origin": "generated",
+      "createdAt": "2026-11-06T10:00:00Z"
+    },
+    {
+      "id": 4,
+      "kind": "scorecard",
+      "version": 1,
+      "origin": "generated",
+      "createdAt": "2026-11-06T10:00:00Z"
+    }
+  ],
+  "runs": [
+    {
+      "id": 1,
+      "kind": "generation",
+      "step": "score",
+      "status": "ok",
+      "error": null,
+      "startedAt": "2026-11-06T09:50:00Z",
+      "finishedAt": "2026-11-06T10:00:00Z"
+    }
+  ]
+}
