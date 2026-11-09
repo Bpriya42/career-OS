@@ -487,6 +487,185 @@
         "title": "ContactPatch",
         "type": "object"
       },
+      "ContestConfirm": {
+        "properties": {
+          "editedText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Editedtext"
+          }
+        },
+        "title": "ContestConfirm",
+        "type": "object"
+      },
+      "ContestConfirmOut": {
+        "properties": {
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "twinChange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TwinChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "provenance",
+          "twinChange"
+        ],
+        "title": "ContestConfirmOut",
+        "type": "object"
+      },
+      "ContestIn": {
+        "properties": {
+          "gapKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gapkey"
+          },
+          "lineNo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lineno"
+          },
+          "proofUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proofurl"
+          },
+          "whatYouDid": {
+            "maxLength": 1000,
+            "minLength": 10,
+            "title": "Whatyoudid",
+            "type": "string"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "whatYouDid",
+          "where"
+        ],
+        "title": "ContestIn",
+        "type": "object"
+      },
+      "ContestOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "llmCallIds": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Llmcallids",
+            "type": "array"
+          },
+          "matchedPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matchedpath"
+          },
+          "matchedText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matchedtext"
+          },
+          "numberProblems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Numberproblems",
+            "type": "array"
+          },
+          "proposedAddition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposedAddition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "result": {
+            "enum": [
+              "match",
+              "new_fact",
+              "rejected"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result",
+          "matchedPath",
+          "matchedText",
+          "proposedAddition",
+          "reason",
+          "numberProblems",
+          "llmCallIds"
+        ],
+        "title": "ContestOut",
+        "type": "object"
+      },
       "CopySignal": {
         "properties": {
           "targetId": {
@@ -2661,6 +2840,51 @@
         "title": "LinkBody",
         "type": "object"
       },
+      "MasterSection": {
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "role",
+              "project",
+              "coursework",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "heading",
+          "kind"
+        ],
+        "title": "MasterSection",
+        "type": "object"
+      },
+      "MasterSections": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/MasterSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections"
+        ],
+        "title": "MasterSections",
+        "type": "object"
+      },
       "Meta": {
         "properties": {
           "boardColumns": {
@@ -3100,6 +3324,29 @@
           "justification"
         ],
         "title": "PreferenceOut",
+        "type": "object"
+      },
+      "ProposedAddition": {
+        "properties": {
+          "dated": {
+            "title": "Dated",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "text",
+          "dated"
+        ],
+        "title": "ProposedAddition",
         "type": "object"
       },
       "Provenance": {
@@ -4121,6 +4368,80 @@
         "title": "TaskOut",
         "type": "object"
       },
+      "TwinChangeOut": {
+        "properties": {
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "gitCommit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gitcommit"
+          },
+          "gitStatus": {
+            "enum": [
+              "committed",
+              "not_committed_local_edits",
+              "not_a_repo",
+              "failed"
+            ],
+            "title": "Gitstatus",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "source": {
+            "enum": [
+              "contest",
+              "edit",
+              "answer_bank",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "source",
+          "section",
+          "summary",
+          "gitStatus",
+          "gitCommit",
+          "createdAt"
+        ],
+        "title": "TwinChangeOut",
+        "type": "object"
+      },
       "TwinHealth": {
         "properties": {
           "detail": {
@@ -4422,6 +4743,73 @@
         "summary": "Update Contact",
         "tags": [
           "contacts"
+        ]
+      }
+    },
+    "/contests/{contest_id}/confirm": {
+      "post": {
+        "operationId": "confirm_contest_contests__contest_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "contest_id",
+            "required": true,
+            "schema": {
+              "title": "Contest Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestConfirmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such contest"
+          },
+          "409": {
+            "description": "the Master Resume or the resume changed (code stale), or the cap is reached"
+          },
+          "422": {
+            "description": "rejected contest, or the rewritten line failed the Stage 0 check"
+          },
+          "502": {
+            "description": "a model call failed; nothing was saved"
+          },
+          "503": {
+            "description": "pdflatex or the Twin folder is missing"
+          }
+        },
+        "summary": "Confirm Contest",
+        "tags": [
+          "contests"
         ]
       }
     },
@@ -5200,6 +5588,70 @@
         "summary": "Unlink Contact",
         "tags": [
           "contacts"
+        ]
+      }
+    },
+    "/jobs/{job_id}/contests": {
+      "post": {
+        "operationId": "create_contest_jobs__job_id__contests_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such job, resume or line"
+          },
+          "409": {
+            "description": "the monthly spend cap is reached (code spend_cap)"
+          },
+          "422": {
+            "description": "not exactly one of lineNo / gapKey, or an unknown section"
+          },
+          "503": {
+            "description": "the Twin folder is missing"
+          }
+        },
+        "summary": "Create Contest",
+        "tags": [
+          "contests"
         ]
       }
     },
@@ -6134,6 +6586,52 @@
         "summary": "Retry",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/master-resume/sections": {
+      "get": {
+        "operationId": "master_sections_master_resume_sections_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MasterSections"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "the Twin folder or its Master Resume is missing"
+          }
+        },
+        "summary": "Master Sections",
+        "tags": [
+          "contests"
         ]
       }
     },
