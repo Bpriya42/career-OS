@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -9,10 +10,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from career_os.db.repo import ConcurrentChange
+from career_os.db.repos.obs import ObsRepo
 from career_os.domain.board import CLOSABLE_FROM, can_move, derive_rejection_outcome
+from career_os.domain.contracts.jobs import ImportStatusBody, MoveBody, OfferBody
 from career_os.domain.dedupe import dup_key, norm_url
 from career_os.domain.models import Job, JobCreate, JobDetail, JobDraft, JobPatch, JobSummary
-from career_os.domain.types import ClosedOutcome, Column
+from career_os.domain.types import Column
+from career_os.obs import decisions, feedback
 from career_os.worker.card import refresh_card
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -32,10 +36,19 @@ class Duplicates(BaseModel):
     duplicates: list[JobSummary]
 
 
-class MoveBody(BaseModel):
-    to: Column | None = None
-    closedOutcome: ClosedOutcome | None = None
-    note: str | None = None
+STAGE_OF = {"screening": "screen", "interview": "interview", "offer": "offer", "rejected": "rejected"}
+
+
+def _record_outcome(repo, job_id: int, stage: str, outcome: str | None, src: str | None) -> None:
+    """F:outcome: a user move or decision that tells us how an application went."""
+    feedback.record(
+        repo,
+        "outcome",
+        subject_type="job",
+        subject_id=job_id,
+        run_uid=repo.latest_generation_run_uid(job_id),
+        detail={"stage": stage, "outcome": outcome, "from": src},
+    )
 
 
 @router.post("", status_code=201, response_model=JobOut, responses={409: {"model": Duplicates}})
@@ -54,8 +67,14 @@ def create(body: JobCreate, request: Request) -> JobOut | JSONResponse:
 
 
 @router.get("")
-def list_jobs(request: Request, column: Column | None = None, q: str | None = None) -> JobList:
-    return JobList(jobs=request.app.state.repo.list_jobs(column, q))
+def list_jobs(
+    request: Request,
+    column: Column | None = None,
+    q: str | None = None,
+    view: Literal["in_progress", "applied", "board", "all"] = "all",
+    importStatus: Literal["unknown"] | None = None,
+) -> JobList:
+    return JobList(jobs=request.app.state.repo.list_jobs(column, q, view, importStatus))
 
 
 @router.get("/{job_id}")
@@ -105,8 +124,9 @@ def move(job_id: int, body: MoveBody, request: Request) -> JobOut:
         if src == "removed" and body.to == "to_apply" and not repo.has_ready_resume(job_id):
             raise HTTPException(422, "no ready resume; use Re-screen")
 
-        outcome = derive_rejection_outcome(src) if body.to == "rejected" else None
+        outcome = (body.rejectionOutcome or derive_rejection_outcome(src)) if body.to == "rejected" else None
         reason = "manual" if body.to == "removed" else None
+        offer_outcome = (body.offerOutcome or "pending") if body.to == "offer" else None
         repo.move_job(
             job_id,
             src,
@@ -116,9 +136,51 @@ def move(job_id: int, body: MoveBody, request: Request) -> JobOut:
             note=body.note,
             at=now,
             reason=reason,
+            offer_outcome=offer_outcome,
         )
+        if offer_outcome == "accepted":  # accepted also closes the card (TP 3.4, 007)
+            repo.set_offer(job_id, "accepted", body.note, now)
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    if body.to in STAGE_OF:
+        _record_outcome(repo, job_id, STAGE_OF[body.to], outcome or offer_outcome, src)
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.post("/{job_id}/offer", responses={409: {"description": "the card is no longer an open offer"}})
+def offer(job_id: int, body: OfferBody, request: Request) -> JobOut:
+    """Offer decision: accepted closes the card; declined stays open in Offer."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    if job["column_key"] != "offer" or job["closed_outcome"] is not None:
+        raise HTTPException(422, "only an open card in Offer can take an offer decision")
+    try:
+        repo.set_offer(job_id, body.outcome, body.note, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    _record_outcome(repo, job_id, "offer", body.outcome, "offer")
+    return JobOut(job=repo.get_job_model(job_id))
+
+
+@router.patch(
+    "/{job_id}/import-status", responses={409: {"description": "the card changed since it was read"}}
+)
+def import_status(job_id: int, body: ImportStatusBody, request: Request) -> JobOut:
+    """PL-D7: set the real status of an imported past application (TP 4.3 mapping)."""
+    repo = request.app.state.repo
+    job = repo.get_job(job_id) or _404()
+    if job["import_status"] is None:
+        raise HTTPException(422, "this card is not an imported application with an unknown status")
+    try:
+        repo.apply_import_status(job_id, body.status, datetime.now(UTC).isoformat())
+    except ConcurrentChange as e:
+        raise HTTPException(409, str(e)) from e
+    after = repo.get_job(job_id)
+    stage = STAGE_OF.get(after["column_key"]) or (
+        "closed" if after["closed_outcome"] else after["column_key"]
+    )
+    outcome = after["rejection_outcome"] or after["offer_outcome"] or after["closed_outcome"]
+    _record_outcome(repo, job_id, stage, outcome, job["column_key"])
     return JobOut(job=repo.get_job_model(job_id))
 
 
@@ -139,6 +201,7 @@ def approve(job_id: int, request: Request) -> JobOut:
         repo.approve_review(job_id, datetime.now(UTC).isoformat())
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    decisions.user_chose(repo, "routing", "job", job_id, "generate")  # O:routing
     return JobOut(job=repo.get_job_model(job_id))
 
 
@@ -164,6 +227,10 @@ def remove(job_id: int, body: NoteBody, request: Request) -> JobOut:
         )
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    if src in ("queue", "to_apply"):  # O:routing: only when routing had said generate
+        last = ObsRepo(repo).latest_decision("routing", "job", job_id)
+        if last is not None and last["result_key"] == "generate":
+            decisions.user_chose(repo, "routing", "job", job_id, "removed")
     return JobOut(job=repo.get_job_model(job_id))
 
 
@@ -178,6 +245,7 @@ def override(job_id: int, body: NoteBody, request: Request) -> JobOut:
         repo.override_gate(job_id, body.note, datetime.now(UTC).isoformat())
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    decisions.user_chose(repo, "routing", "job", job_id, "generate")  # O:routing
     return JobOut(job=repo.get_job_model(job_id))
 
 
@@ -217,4 +285,5 @@ def rescreen(job_id: int, request: Request) -> JobOut:
         )
     except ConcurrentChange as e:
         raise HTTPException(409, str(e)) from e
+    decisions.user_chose(repo, "routing", "job", job_id, "rescreen")  # O:routing
     return JobOut(job=repo.get_job_model(job_id))
