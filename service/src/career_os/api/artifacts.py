@@ -9,6 +9,9 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from career_os.api.errors import ApiError
+from career_os.db.repos.truth import TruthRepo
+
 router = APIRouter(tags=["artifacts"])
 
 MEDIA = {
@@ -30,6 +33,15 @@ def get_artifact(
     repo, cfg = request.app.state.repo, request.app.state.cfg
     if repo.get_job(job_id) is None:
         raise HTTPException(404, "job not found")
+    if kind == "pdf" and version is None:  # PRE-4: blocked while a line has no source
+        red = TruthRepo(repo).unresolved_red_count(job_id)
+        if red:
+            lines = "1 line has" if red == 1 else f"{red} lines have"
+            raise ApiError(
+                409,
+                f"Download is blocked: {lines} no source in your Master Resume or lane files.",
+                "truth_blocked",
+            )
     rows = [a for a in repo.artifact_paths(job_id) if a["kind"] == kind]
     if version is not None:
         rows = [a for a in rows if a["version"] == version]

@@ -19,6 +19,7 @@ from career_os.api import (
     signals,
     status,
     tasks,
+    truth,
     webapp,
 )
 from career_os.api.auth import require_token
@@ -88,6 +89,7 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         estimate.router,
         signals.router,
         tasks.router,
+        truth.router,
     ):
         app.include_router(r, dependencies=protected)
     return app
