@@ -7,6 +7,14 @@
     "version": "1",
     "hash": "fc97fc277adc448f"
   },
+  "contest_match": {
+    "version": "1",
+    "hash": "e484c3c9da5e99ba"
+  },
+  "contest_rewrite": {
+    "version": "1",
+    "hash": "02fb7ecd990b3091"
+  },
   "fit_edit": {
     "version": "1",
     "hash": "f1c9eb99f0b9ee59"
