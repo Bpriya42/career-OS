@@ -1,0 +1,26 @@
+/* Job page (WP A11). Colours come from theme.css tokens only. */
+.job-page{display:flex;flex-direction:column;gap:16px}
+.job-back{font-weight:700;color:var(--fg)}
+.job-head{display:flex;flex-direction:column;gap:6px}
+.job-decide,.job-prepare{display:flex;flex-direction:column;gap:14px}
+.dec{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.tile{border:2px solid var(--line);padding:10px 12px;background:var(--panel);display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile .lab{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.tile .tile-head{overflow-wrap:anywhere}
+.tile .tile-detail{color:var(--muted);overflow-wrap:anywhere}
+.tile-warn{background:var(--warn-bg);color:#111111}
+.tile-warn .lab,.tile-warn .tile-detail{color:#111111}
+.tile-bad{background:var(--bad-bg);color:#111111}
+.tile-bad .lab,.tile-bad .tile-detail{color:#111111}
+.tile-ink{background:var(--ink-bg);color:var(--ink-fg);border-color:var(--ink-bg)}
+.tile-ink .lab,.tile-ink .tile-detail{color:inherit;opacity:.85}
+.job-note{border:2px solid var(--line);background:var(--sunk);padding:10px 14px}
+.job-note p{margin:0 0 8px}
+.job-ok{color:var(--ok)}.job-bad{color:var(--bad);font-weight:700}
+.job-score{font-size:22px}
+.job-wide{width:100%;margin-top:10px}
+.job-kit{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:13px;max-height:420px;overflow:auto;background:var(--sunk);border:2px solid var(--line);padding:10px 12px}
+.job-editor{display:flex;flex-direction:column;gap:10px}
+.job-tex{width:100%;font-family:var(--mono);font-size:13px;line-height:1.4;padding:8px 10px;border:2px solid var(--line);background:var(--panel);color:var(--fg);resize:vertical}
+.job-regen{display:flex;flex-direction:column;gap:8px;border-top:1.5px solid var(--rule);padding-top:10px;margin-top:10px}
+.job-prepare .panel{display:flex;flex-direction:column;gap:8px}

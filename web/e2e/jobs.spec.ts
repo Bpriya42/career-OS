@@ -3,10 +3,10 @@ import { expect, test } from "@playwright/test";
 // Seed: scripts/e2e_seeds/a1_jobs.py (6 jobs + 3 imported rows). The service is shared by every spec in one run,
 // so tests that change data run in file order and each one only touches its own rows.
 
-test("In progress lists the two open jobs and Open goes to the next step", async ({ page }) => {
+test("In progress lists the four open jobs (two here, two from a2_job_page.py) and Open goes to the next step", async ({ page }) => {
   await page.goto("jobs/in-progress");
-  await expect(page.getByTestId("jobs-tab-in-progress")).toContainText("2");
-  await expect(page.getByTestId("jobs-inprogress").locator(".item")).toHaveCount(2);
+  await expect(page.getByTestId("jobs-tab-in-progress")).toContainText("4");
+  await expect(page.getByTestId("jobs-inprogress").locator(".item")).toHaveCount(4);
   await expect(page.getByTestId("jobs-inprogress")).toContainText("Next: Decide");
   await expect(page.getByTestId("jobs-inprogress")).toContainText("Needs review");
   await page.getByRole("link", { name: /Open Backend Engineer Seed Two/ }).click();

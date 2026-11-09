@@ -35,7 +35,7 @@ describe("App", () => {
   it("shows the placeholder for /app/jobs/12/prepare and sets the section", () => {
     window.history.replaceState(null, "", "/app/jobs/12/prepare");
     const h = mount(<App />);
-    expect(h.querySelector("h1")!.textContent).toBe("Job 12 · prepare");
+    expect(h.querySelector("[data-testid=ui-skeleton], [data-testid=job-page], [data-testid=job-error]")).not.toBeNull(); // WP A11: the real job page loads (was a placeholder h1)
     expect(document.body.dataset.section).toBe("jobs");
   });
 
