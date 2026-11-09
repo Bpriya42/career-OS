@@ -31,7 +31,7 @@ from career_os.prompts.audit import audit_prompt
 from career_os.prompts.scoring import PROMPT as SCORING_PROMPT
 from career_os.prompts.scoring import scoring_prompt
 from career_os.render.scorecard import format_points, render_manual_edit, render_scorecard
-from career_os.worker.generate import clamp_scores
+from career_os.worker.generate import clamp_scores, store_provenance
 from career_os.worker.versions import RESUME_KINDS, archive_current, record
 
 PREAMBLE_PROBLEM = "preamble differs from the template"
@@ -202,6 +202,11 @@ def apply_manual_edit(
             versions[kind] = record(cfg, repo, job_id, kind, folder / names[kind], "manual_edit")
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # build junk and anything left from a failure
+
+    # per-line provenance of the new resume: no claims list, each line is matched to the fact files (PRE-2)
+    kit_out = repo.last_outputs_with(job_id, "generation", "kit")
+    keywords = [k["keyword"] for k in (kit_out or {}).get("kit", {}).get("kit", {}).get("keywords", [])]
+    store_provenance(repo, job_id, versions["tex"], tex, None, fact_files, keywords, run_uid)
 
     # 7. never demoted: a banner when the score is below the threshold or Stage 0 failed
     total = s["total"]

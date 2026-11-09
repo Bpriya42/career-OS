@@ -3,6 +3,9 @@
 import hashlib
 from datetime import UTC, datetime
 
+import factories
+
+from career_os.db.repos.truth import TruthRepo
 from career_os.domain.models import JobDraft
 
 
@@ -42,3 +45,34 @@ def test_artifacts_need_the_token(client, cfg) -> None:
     job_id = _job_with_pdfs(cfg, client.app.state.repo, b"%PDF-1.5 x")
     del client.headers["Authorization"]
     assert client.get(f"/jobs/{job_id}/artifacts/pdf").status_code == 401
+
+
+def test_pdf_is_blocked_while_a_red_line_is_unresolved(client, cfg) -> None:
+    repo = client.app.state.repo
+    job_id = _job_with_pdfs(cfg, repo, b"%PDF-1.5 version one", b"%PDF-1.5 version two")
+    art = factories.artifact(cfg.db_path, job_id, "tex", 1, "applications/x/x.v1.tex")
+    art2 = factories.artifact(cfg.db_path, job_id, "tex", 2, "applications/x/x.tex", origin="manual_edit")
+    for artifact_id, line_no, cls in ((art, 0, "no_source"), (art2, 0, "no_source"), (art2, 1, "traced")):
+        factories._insert(
+            cfg.db_path,
+            "resume_lines",
+            {
+                "artifact_id": artifact_id,
+                "line_no": line_no,
+                "section": "EXPERIENCE",
+                "text": "A line.",
+                "class": cls,
+                "created_at": factories.NOW,
+            },
+        )
+
+    res = client.get(f"/jobs/{job_id}/artifacts/pdf")
+    assert res.status_code == 409
+    assert res.json()["code"] == "truth_blocked"
+    assert res.json()["detail"] == (
+        "Download is blocked: 1 line has no source in your Master Resume or lane files."
+    )
+    assert client.get(f"/jobs/{job_id}/artifacts/pdf?version=1").status_code == 200  # history
+
+    TruthRepo(cfg.db_path).set_resolution(art2, 0, "removed")  # resolved: the current version downloads
+    assert client.get(f"/jobs/{job_id}/artifacts/pdf").status_code == 200

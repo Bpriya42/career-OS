@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from career_os.db.repos.truth import TruthRepo
 from career_os.domain.capability import Assessment, CapabilityBreakdown
 from career_os.domain.card import CardInputs, card_outlook, card_verdict
 from career_os.domain.gates import GateResult, apply_proof_rule
@@ -26,9 +27,10 @@ from career_os.domain.kit import (
 from career_os.domain.lanes import classify_lane
 from career_os.domain.likelihood import ACCESS_LABEL, access_from_contacts
 from career_os.domain.preferences import PreferenceSummary
+from career_os.domain.provenance import classify
 from career_os.domain.slug import stem_for
 from career_os.domain.truth import ClaimIn, code_stage0
-from career_os.latex.checks import item_texts, restore_preamble, static_checks
+from career_os.latex.checks import item_texts, items_with_sections, restore_preamble, static_checks
 from career_os.latex.fit import Compiler, EditRequest, FitResult, cleanup, fit_loop
 from career_os.llm.client import Llm, Subject, Traced
 from career_os.llm.context import ground_truth_system
@@ -444,8 +446,40 @@ def _json_list(raw: str | None) -> list[dict]:
     return json.loads(raw) if raw else []
 
 
-def _record_artifact(g: Gen, kind: str, name: str) -> None:
-    record(g.cfg, g.repo, g.job.id, kind, g.folder / name, g.origin)
+def _record_artifact(g: Gen, kind: str, name: str) -> int:
+    """Records one artifact version and returns its version number."""
+    return record(g.cfg, g.repo, g.job.id, kind, g.folder / name, g.origin)
+
+
+def store_provenance(
+    repo,
+    job_id: int,
+    tex_version: int,
+    tex: str,
+    claims: list[ClaimIn] | None,
+    fact_files: dict[str, str],
+    keywords: list[str],
+    run_uid: str | None = None,
+) -> None:
+    """Classify every item of the new tex and store the rows in `resume_lines` (PRE-2). F:truth_fail with the
+    line numbers is recorded once per artifact when any line has no source."""
+    truth = TruthRepo(repo)
+    art = truth.artifact(job_id, "tex", tex_version)
+    if art is None:
+        return
+    first = not truth.lines(art["id"])
+    lines = classify(items_with_sections(tex), claims, fact_files, keywords)
+    truth.replace_lines(art["id"], lines)
+    red = [ln.line_no for ln in lines if ln.cls == "no_source"]
+    if red and first:
+        feedback.record(
+            repo,
+            "truth_fail",
+            subject_type="job",
+            subject_id=job_id,
+            run_uid=run_uid,
+            detail={"lines": red, "artifactId": art["id"], "source": "provenance"},
+        )
 
 
 # ---------- 3. resume ----------
@@ -721,9 +755,23 @@ def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted, kinds: tuple[str
     tex_path.write_text(final_fit.draft.tex, encoding="utf-8", newline="\n")
     card_path.write_text(render_with_autofix(before_card, after_card) + note, encoding="utf-8")
     cleanup(g.folder)
+    tex_version = None
     for kind, path in (("kit", kit_name), ("tex", tex_path), ("pdf", pdf_path), ("scorecard", card_path)):
         if kind in kinds:  # a section regeneration leaves the kit as it is
-            _record_artifact(g, kind, path.name)
+            version = _record_artifact(g, kind, path.name)
+            if kind == "tex":
+                tex_version = version
+    if tex_version is not None:  # per-line provenance of the new resume (PRE-2)
+        store_provenance(
+            g.repo,
+            g.job.id,
+            tex_version,
+            final_fit.draft.tex,
+            [ClaimIn(c["resumeText"], c["sourceQuote"], c.get("sourceFile")) for c in final_fit.draft.claims],
+            g.fact_files,
+            [k.keyword for k in kit.raw.keywords],
+            g.ctx.run_uid,
+        )
     total = final["total"]
     feedback.record(
         g.repo,
