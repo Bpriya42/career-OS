@@ -545,8 +545,8 @@ def write(root: Path, w: TwinWrite) -> TwinWriteResult: ...
 | `screening` | screening |
 | `research` (web search) | research |
 | `kit` | kit |
-| `resume`, `fit_edit`, `regenerate`, `fix` | resume |
-| `audit`, `consistency_check`, `truth_fix`, `scoring` | audit |
+| `resume`, `fit_edit`, `regenerate`, `fix`, `truth_fix`, `autofix` | resume |
+| `audit`, `consistency_check`, `score` | audit |
 | outreach notes, follow-up emails, answers, cover letter, contest match/rewrite, reply (none: code) | outreach |
 
 - Migration 006 copies existing values (§3.4). Fresh-install defaults: Haiku 5.5 for screening, research, kit, outreach; Opus 5.5 for resume and audit; cap $15.
