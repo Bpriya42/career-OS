@@ -104,6 +104,12 @@ def test_whole_word_exclusion() -> None:
         ("London, UK", False),
         ("Toronto, ON", False),
         ("Berlin", False),
+        ("Toronto, ON, CA", False),
+        ("Bengaluru, KA, IN", False),
+        ("Toronto, Canada", False),
+        ("Tel Aviv, Israel", False),
+        ("Wilmington, DE", True),
+        ("Austin, TX 78701", True),
     ],
 )
 def test_location_ok(text, expected) -> None:

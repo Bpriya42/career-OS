@@ -33,6 +33,10 @@ _US_STATE_NAMES = (
 )  # fmt: skip
 _US_STATE_NAME = re.compile(r"\b(?:" + "|".join(_US_STATE_NAMES) + r")\b", re.IGNORECASE)
 _US_WORD = re.compile(r"\b(?:us|usa|u\.s\.(?:a\.)?|united states)(?!\w)", re.IGNORECASE)
+_NON_US_WORD = re.compile(
+    r"(?:canada|india|israel|germany|tbilisi|uk|united kingdom|mexico|brazil|colombia|argentina|indonesia)",
+    re.IGNORECASE,
+)
 _CITY_STATE = re.compile(r",\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$")
 
 
@@ -53,7 +57,9 @@ def title_excluded(title: str, exclude: tuple[str, ...]) -> bool:
 
 def _us_segment(seg: str) -> bool:
     """A US place: "<City>, <STATE>" (upper-case code; "ON" is not a state), a state name, or a US word."""
-    m = _CITY_STATE.search(seg)
+    if _NON_US_WORD.search(seg):
+        return False
+    m = _CITY_STATE.search(seg) if seg.count(",") == 1 else None
     return bool((m and m.group(1) in _US_STATE_CODES) or _US_STATE_NAME.search(seg) or _US_WORD.search(seg))
 
 
