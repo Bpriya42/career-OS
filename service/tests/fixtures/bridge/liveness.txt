@@ -1,0 +1,6 @@
+✅ active    (api) https://example.com/jobs/1
+   listing is open
+❌ expired   https://example.com/jobs/2
+   page says position filled
+⚠️ uncertain https://example.com/jobs/3
+   no clear signal

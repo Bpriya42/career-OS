@@ -1,0 +1,1 @@
+{"version":"careerops.scan.receipt@1","date":"2026-11-10","scanned":2,"skipped":0,"found":5,"filtered":2,"duplicates":1,"added":2,"added_urls":["https://example.com/jobs/1"],"errors":[{"company":"Acme Example","error":"timeout"}],"unverified_zero":null,"dry_run":false}

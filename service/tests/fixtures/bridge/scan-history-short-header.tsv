@@ -1,0 +1,4 @@
+url	first_seen	portal	title	company	status
+https://example.com/jobs/1	2026-11-01	greenhouse	AI Engineer	Acme Example	added
+https://example.com/jobs/2	2026-11-02	lever	'=SUM(1)	Beta Example	skipped_title	Remote	fp2	2026-11-01	80	flag	beta example	req-9	en	key2
+https://example.com/jobs/3	2026-11-02	lever	''=x	Gamma Example	added

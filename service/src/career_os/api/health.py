@@ -5,6 +5,7 @@ import subprocess
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
+from career_os.bridge import env as bridge_env
 from career_os.profile import ProfileError, load_profile
 from career_os.twin_paths import TWIN_FILES, effective_twin_root
 from career_os.twin_write import is_git_repo
@@ -109,6 +110,7 @@ def _twin_status(request: Request) -> TwinHealth:
 @router.get("/health")
 def health(request: Request) -> Health:
     cfg = request.app.state.cfg
+    node_block, ops_block = bridge_env.health_blocks(cfg)
     return Health(
         ok=True,
         profile=_profile_status(request),
@@ -117,7 +119,7 @@ def health(request: Request) -> Health:
         openaiKey=cfg.openai_key_set,
         rules="ok",  # invalid rules stop the service at start-up
         twin=_twin_status(request),
-        node=NodeHealth(ok=False, version=None),  # Phase B fills these two
-        careerOps=CareerOpsHealth(ok=False, commit=None, nodeModules=False, playwright=False),
+        node=NodeHealth(**node_block),
+        careerOps=CareerOpsHealth(**ops_block),
         web=WebHealth(built=(cfg.repo / "web" / "dist" / "index.html").is_file()),
     )
