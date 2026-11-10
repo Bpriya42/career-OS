@@ -1,5 +1,5 @@
 import { JOBS_TABS, type JobsTab } from "@shared/routes";
-import type { JobList } from "@shared/types";
+import type { DiscoverOut, JobList } from "@shared/types";
 import { Link } from "../lib/router";
 import { useApi } from "../lib/useApi";
 import { Button } from "../ui/Button";
@@ -18,12 +18,14 @@ const LABEL: Record<JobsTab, string> = {
 export function JobsPage({ tab }: { tab: JobsTab }) {
   const inProgress = useApi<JobList>("/jobs?view=in_progress");
   const applied = useApi<JobList>("/jobs?view=applied");
+  const discover = useApi<DiscoverOut>("/discover?days=7");
   const reloadAll = () => {
     void inProgress.reload();
     void applied.reload();
   };
   const appliedRows = applied.data?.jobs.filter((j) => j.importStatus !== "unknown") ?? null;
   const counts: Partial<Record<JobsTab, number | null>> = {
+    discover: discover.data ? discover.data.groups.worth.length + discover.data.groups.maybe.length : null,
     "in-progress": inProgress.data?.jobs.length ?? null,
     applied: appliedRows?.length ?? null,
   };
