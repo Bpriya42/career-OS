@@ -25,7 +25,7 @@ class AnthropicProvider:
     def __init__(self) -> None:
         if not os.environ.get("ANTHROPIC_API_KEY"):
             raise ApiKeyMissing("API key not set (ANTHROPIC_API_KEY)")
-        self.client = anthropic.Anthropic(max_retries=3, timeout=600.0)
+        self.client = anthropic.Anthropic(max_retries=0, timeout=600.0)
 
     def structured(
         self, *, model: str, effort: str, system_text: str, user: str, schema: type[T], max_tokens: int
@@ -42,6 +42,8 @@ class AnthropicProvider:
             )
         except anthropic.APIStatusError as e:  # after the SDK's own retries
             raise ProviderUnavailable(f"Anthropic error {e.status_code}: {_reason(e)}") from e
+        except anthropic.APITimeoutError as e:
+            raise ProviderUnavailable("Anthropic request timed out") from e
         except anthropic.APIConnectionError as e:
             raise ProviderUnavailable("Anthropic API unreachable") from e
         usage = _usage(res.usage)
@@ -88,6 +90,8 @@ class AnthropicProvider:
                 res = self.client.beta.messages.create(**kw)
             except anthropic.APIStatusError as e:
                 raise ProviderUnavailable(f"Anthropic error {e.status_code}: {_reason(e)}") from e
+            except anthropic.APITimeoutError as e:
+                raise ProviderUnavailable("Anthropic request timed out") from e
             except anthropic.APIConnectionError as e:
                 raise ProviderUnavailable("Anthropic API unreachable") from e
             u = _usage(res.usage)

@@ -4,7 +4,15 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from career_os.domain.board import CLOSABLE_FROM, MANUAL_TRANSITIONS, can_move, derive_rejection_outcome
-from career_os.domain.types import COLUMN_LABEL, COLUMNS, ClosedOutcome, Column, RejectionOutcome
+from career_os.domain.types import (
+    COLUMN_LABEL,
+    COLUMNS,
+    ClosedOutcome,
+    Column,
+    OfferOutcome,
+    RejectionOutcome,
+    StageKey,
+)
 
 router = APIRouter(tags=["meta"])
 
@@ -20,6 +28,37 @@ REJECTION_LABEL: dict[RejectionOutcome, str] = {
 }
 
 
+STAGE_OF: dict[Column, StageKey] = {
+    "queue": "in_progress",
+    "to_apply": "in_progress",
+    "applied": "applied",
+    "screening": "screen",
+    "interview": "interview",
+    "offer": "offer",
+    "rejected": "rejected",
+    "removed": "skipped",
+}
+STAGE_LABELS: dict[StageKey, str] = {
+    "in_progress": "In progress",
+    "applied": "Applied",
+    "screen": "Screen",
+    "interview": "Interview",
+    "offer": "Offer",
+    "rejected": "Rejected",
+    "skipped": "Skipped",
+}
+BOARD_COLUMNS: list[StageKey] = [
+    "in_progress",
+    "applied",
+    "screen",
+    "interview",
+    "offer",
+    "rejected",
+    "skipped",
+]
+OFFER_LABELS: dict[OfferOutcome, str] = {"pending": "Pending", "accepted": "Accepted", "declined": "Declined"}
+
+
 class Meta(BaseModel):
     columns: list[Column]
     labels: dict[Column, str]
@@ -29,6 +68,10 @@ class Meta(BaseModel):
     rejectionOutcomes: dict[RejectionOutcome, str]
     rejectionFrom: dict[Column, RejectionOutcome]  # outcome the server records for a drop from each column
     thresholds: dict[str, int]
+    stageOf: dict[Column, StageKey]
+    stageLabels: dict[StageKey, str]
+    boardColumns: list[StageKey]
+    offerOutcomes: dict[OfferOutcome, str]
 
 
 @router.get("/meta")
@@ -42,6 +85,10 @@ def meta(request: Request) -> Meta:
         closedOutcomes=CLOSED_LABEL,
         rejectionOutcomes=REJECTION_LABEL,
         rejectionFrom={c: derive_rejection_outcome(c) for c in COLUMNS if can_move(c, "rejected")},
+        stageOf=STAGE_OF,
+        stageLabels=STAGE_LABELS,
+        boardColumns=BOARD_COLUMNS,
+        offerOutcomes=OFFER_LABELS,
         thresholds={
             k: int(s[f"{p}.{k}"])
             for p, k in (

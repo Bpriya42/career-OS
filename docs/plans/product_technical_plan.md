@@ -545,8 +545,8 @@ def write(root: Path, w: TwinWrite) -> TwinWriteResult: ...
 | `screening` | screening |
 | `research` (web search) | research |
 | `kit` | kit |
-| `resume`, `fit_edit`, `regenerate`, `fix` | resume |
-| `audit`, `consistency_check`, `truth_fix`, `scoring` | audit |
+| `resume`, `fit_edit`, `regenerate`, `fix`, `truth_fix`, `autofix` | resume |
+| `audit`, `consistency_check`, `score` | audit |
 | outreach notes, follow-up emails, answers, cover letter, contest match/rewrite, reply (none: code) | outreach |
 
 - Migration 006 copies existing values (§3.4). Fresh-install defaults: Haiku 5.5 for screening, research, kit, outreach; Opus 5.5 for resume and audit; cap $15.
@@ -555,7 +555,7 @@ def write(root: Path, w: TwinWrite) -> TwinWriteResult: ...
 
 **Decision.**
 - `scripts/vendor_career_ops.py --commit 35b7c53` downloads `https://codeload.github.com/career-ops-hq/career-ops/tar.gz/<commit>` into the scratch/temp folder, extracts it into a fresh empty directory, copies the **kept set** into `vendor/career-ops/`, and writes `vendor/career-ops/VENDOR.json`.
-- **Kept set:** every root `*.mjs`; `lib/`, `providers/`, `plugins/`, `modes/`, `templates/`, `config/`; `web/src/lib/apply/`; `docs/*.md` (top level of `docs/`, no images); `LICENSE`, `package.json`, `package-lock.json`, `.nvmrc` if present. Everything else is dropped.
+- **Kept set:** every root `*.mjs`; `lib/`, `providers/`, `plugins/`, `modes/`, `templates/`, `config/`; `web/src/lib/apply/`; `docs/*.md` (top level of `docs/`, no images); every root `*.json` (the scripts read `tracker-aliases.json` and other root JSON files), `LICENSE`, `package-lock.json` and `.nvmrc` if present. Everything else is dropped.
 - `--tests` additionally extracts `tests/` into the git-ignored `vendor/career-ops-tests/` (used by PORT work packages for fixtures).
 - `VENDOR.json`:
 
@@ -570,7 +570,7 @@ def write(root: Path, w: TwinWrite) -> TwinWriteResult: ...
 ```
 
 - `service/tests/bridge/test_vendor_manifest.py` re-hashes every file under `vendor/career-ops/` (excluding `node_modules/`) and fails on any difference or extra file.
-- Runtime: `cd vendor/career-ops && npm ci --omit=dev`, then `npx playwright install chromium`. `vendor/career-ops/node_modules/` is git-ignored.
+- Runtime: `cd vendor/career-ops && npm install --omit=dev --no-package-lock` (upstream ships no `package-lock.json` at 35b7c53, so `npm ci` cannot run), then `npx playwright install chromium`. `vendor/career-ops/node_modules/` is git-ignored.
 - `NOTICE.md` at the repo root lists every RUN, PORT and ADAPT source with "Copyright (c) 2026 Santiago Fernández de Valderrama, MIT". Each ported file's header names its source path and commit.
 - `.gitattributes` adds `vendor/** -text` so line endings are never rewritten (hashes stay stable on Windows).
 

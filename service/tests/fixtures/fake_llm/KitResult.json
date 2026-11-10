@@ -1,0 +1,258 @@
+{
+  "gates": {
+    "location": {
+      "category": "us_hybrid",
+      "evidenceLine": "Location: Boston, MA (hybrid)"
+    },
+    "experience": {
+      "minYears": 0,
+      "isHardMinimum": true,
+      "includesInternships": false,
+      "alternativeMet": false,
+      "ambiguous": false,
+      "evidenceLine": "- 0-2 years of experience building software in Python"
+    },
+    "workAuthorization": {
+      "category": "authorized_to_work_only",
+      "evidenceLine": "- Must be authorized to work in the United States."
+    }
+  },
+  "evidence": [
+    {
+      "requirement": "0-2 years of experience building software in Python",
+      "jdQuote": "- 0-2 years of experience building software in Python",
+      "importance": "core",
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md",
+      "gapNote": "",
+      "label": "Direct"
+    },
+    {
+      "requirement": "Experience with retrieval-augmented generation (RAG) or agent frameworks",
+      "jdQuote": "- Experience with retrieval-augmented generation (RAG) or agent frameworks",
+      "importance": "core",
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md",
+      "gapNote": "",
+      "label": "Direct"
+    },
+    {
+      "requirement": "Experience evaluating LLM systems",
+      "jdQuote": "- Experience evaluating LLM systems",
+      "importance": "supporting",
+      "provingQuote": "Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.",
+      "sourceFile": "ground_truth/Master_Resume.md",
+      "gapNote": "",
+      "label": "Direct"
+    },
+    {
+      "requirement": "Kubernetes",
+      "jdQuote": "- Kubernetes",
+      "importance": "preferred",
+      "provingQuote": null,
+      "sourceFile": null,
+      "gapNote": "no container orchestration in the fact files",
+      "label": "Missing"
+    }
+  ],
+  "softAsks": [
+    {
+      "ask": "Demo tools to robotics operators",
+      "label": "Transferable",
+      "provingQuote": "Added a React dashboard showing robot battery health across 18 test units.",
+      "sourceFile": "ground_truth/Master_Resume.md",
+      "resumeSurface": "dashboard used across 18 test units"
+    },
+    {
+      "ask": "Run customer workshops",
+      "label": "Direct",
+      "provingQuote": "Ran customer workshops for 12 enterprise clients.",
+      "sourceFile": "ground_truth/Master_Resume.md",
+      "resumeSurface": "customer workshops"
+    }
+  ],
+  "fit": {
+    "justifications": {
+      "requirements": "synthetic requirements",
+      "centralWork": "synthetic centralWork",
+      "scope": "synthetic scope",
+      "workLane": "synthetic workLane",
+      "titleLane": "synthetic titleLane",
+      "logistics": "synthetic logistics",
+      "domainDepth": "synthetic domainDepth"
+    },
+    "centralWork": "direct",
+    "scope": "comparable",
+    "workLane": "building_shipping_ai",
+    "titleLane": "exact_target_role",
+    "location": "hybrid_us",
+    "salary": "unlisted",
+    "sponsorship": "unstated",
+    "aiSignals": [
+      "RAG",
+      "LLM",
+      "agent frameworks"
+    ]
+  },
+  "judgement": {
+    "competition": "mid_or_7_21d",
+    "coverageGapClosable": true,
+    "companyType": "growth"
+  },
+  "keywords": [
+    {
+      "keyword": "Python",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "FastAPI",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "retrieval-augmented generation",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "evaluation",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "regressions",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "latency",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "Redis",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "Airflow",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Ported a sensor-logging pipeline from cron scripts to Airflow, reducing failed nightly runs by 40%.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "pipeline",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Ported a sensor-logging pipeline from cron scripts to Airflow, reducing failed nightly runs by 40%.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "React",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Added a React dashboard showing robot battery health across 18 test units.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "dashboard",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Added a React dashboard showing robot battery health across 18 test units.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "PostgreSQL",
+      "group": null,
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Python, TypeScript, FastAPI, React, PostgreSQL, Airflow, PyTorch, LangGraph, Docker",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "RAG",
+      "group": "g1",
+      "tier": "must",
+      "covered": true,
+      "provingQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "agent frameworks",
+      "group": "g1",
+      "tier": "must",
+      "covered": false,
+      "provingQuote": null,
+      "sourceFile": null
+    },
+    {
+      "keyword": "model serving",
+      "group": null,
+      "tier": "must",
+      "covered": false,
+      "provingQuote": null,
+      "sourceFile": null
+    },
+    {
+      "keyword": "Kubernetes",
+      "group": null,
+      "tier": "bonus",
+      "covered": false,
+      "provingQuote": null,
+      "sourceFile": null
+    }
+  ],
+  "phrasingSwaps": [
+    {
+      "keyword": "model serving",
+      "before": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "after": "Built and served a retrieval-augmented support assistant (model serving) in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "keyword": "Triton",
+      "before": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "after": "Cut p95 latency from 840 ms to 300 ms with Triton.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    }
+  ],
+  "cannotCover": [
+    "CUDA"
+  ],
+  "proofLinks": [
+    {
+      "claim": "RAG support assistant",
+      "url": "github.com/alex-example/agent-sandbox",
+      "note": ""
+    }
+  ],
+  "outreachHook": "Your fleet tools need the retrieval work I shipped at Globex Labs.",
+  "pitch60s": "I build and ship LLM tools in Python."
+}

@@ -22,7 +22,7 @@ class OpenAIProvider:
     def __init__(self) -> None:
         if not os.environ.get("OPENAI_API_KEY"):
             raise ApiKeyMissing("API key not set (OPENAI_API_KEY)")
-        self.client = OpenAI(max_retries=3, timeout=600.0)  # reads OPENAI_API_KEY
+        self.client = OpenAI(max_retries=0, timeout=600.0)  # reads OPENAI_API_KEY
 
     def structured(
         self, *, model: str, effort: str, system_text: str, user: str, schema: type[T], max_tokens: int
@@ -37,6 +37,8 @@ class OpenAIProvider:
             )
         except openai.APIStatusError as e:
             raise ProviderUnavailable(f"OpenAI error {e.status_code}") from e
+        except openai.APITimeoutError as e:
+            raise ProviderUnavailable("OpenAI request timed out") from e
         except openai.APIConnectionError as e:
             raise ProviderUnavailable("OpenAI API unreachable") from e
         usage = _usage(res)
@@ -56,6 +58,8 @@ class OpenAIProvider:
             )
         except openai.APIStatusError as e:
             raise ProviderUnavailable(f"OpenAI error {e.status_code}") from e
+        except openai.APITimeoutError as e:
+            raise ProviderUnavailable("OpenAI request timed out") from e
         except openai.APIConnectionError as e:
             raise ProviderUnavailable("OpenAI API unreachable") from e
         cites: list[tuple[str, str]] = []

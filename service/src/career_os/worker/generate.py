@@ -6,10 +6,11 @@ stored raw; every check on them is code and is simply re-run on Retry.
 """
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from career_os.db.repos.truth import TruthRepo
 from career_os.domain.capability import Assessment, CapabilityBreakdown
 from career_os.domain.card import CardInputs, card_outlook, card_verdict
 from career_os.domain.gates import GateResult, apply_proof_rule
@@ -26,11 +27,12 @@ from career_os.domain.kit import (
 from career_os.domain.lanes import classify_lane
 from career_os.domain.likelihood import ACCESS_LABEL, access_from_contacts
 from career_os.domain.preferences import PreferenceSummary
+from career_os.domain.provenance import classify
 from career_os.domain.slug import stem_for
 from career_os.domain.truth import ClaimIn, code_stage0
-from career_os.latex.checks import item_texts, restore_preamble, static_checks
+from career_os.latex.checks import item_texts, items_with_sections, restore_preamble, static_checks
 from career_os.latex.fit import Compiler, EditRequest, FitResult, cleanup, fit_loop
-from career_os.llm.client import Llm
+from career_os.llm.client import Llm, Subject, Traced
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import (
     AuditResult,
@@ -44,7 +46,16 @@ from career_os.llm.schemas import (
     ScoreResult,
     WorkAuthReading,
 )
+from career_os.obs import feedback
 from career_os.profile import Profile, load_profile
+from career_os.prompts import audit as audit_mod
+from career_os.prompts import fit_edit as fit_edit_mod
+from career_os.prompts import fix as fix_mod
+from career_os.prompts import kit as kit_mod
+from career_os.prompts import regenerate as regenerate_mod
+from career_os.prompts import research as research_mod
+from career_os.prompts import resume as resume_mod
+from career_os.prompts import scoring as scoring_mod
 from career_os.prompts.audit import audit_prompt
 from career_os.prompts.fit_edit import fit_edit_prompt
 from career_os.prompts.fix import autofix_prompt, truth_fix_prompt
@@ -87,6 +98,23 @@ class Gen:
     now: datetime
     compiler: Compiler | None = None  # tests inject a fake pdflatex
     origin: str = "generated"  # "regenerated" when the user asked for it (FR-15)
+    opened: dict[str, str] = field(default_factory=dict)  # profile file -> sha256, stored on every call row
+
+
+def traced(g: "Gen", group: str, prompt, schema, user: str, max_tokens: int = 16000) -> Traced:
+    """One traced structured call on the generation system text (TP ADR-0029)."""
+    return g.llm.structured(
+        group=group,
+        prompt=prompt,
+        subject=Subject("job", g.job.id),
+        run_uid=g.ctx.run_uid,
+        pipeline_run_id=g.ctx.run_id,
+        twin_hashes=g.opened,
+        system_text=g.system_text,
+        user=user,
+        schema=schema,
+        max_tokens=max_tokens,
+    )
 
 
 MANUAL_EDIT_KEPT = "Resume was edited by hand; use Regenerate to replace it"
@@ -112,7 +140,13 @@ def run_generation(
         run_id = repo.start_generation_run(job_id, "regenerate_section", seed={"request": section})
     else:
         run_id = repo.start_generation_run(job_id)
-    ctx = RunContext(repo, run_id, job_id, failed_status="generation_failed")
+    ctx = RunContext(
+        repo,
+        run_id,
+        job_id,
+        failed_status="generation_failed",
+        kind="regenerate_section" if section is not None else "generation",
+    )
     model = llm or Llm(repo, rules.pricing, repo.settings)
 
     def body() -> None:
@@ -156,16 +190,15 @@ def regenerate_section(g: Gen, section: str) -> None:
     kit = check_kit(g, gen["research"], KitResult.model_validate(gen["kit"]["kit"]), gen["kit"]["notes"])
 
     def go() -> dict:
-        res = g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose="regenerate_section",
-            system_text=g.system_text,
-            user=section_prompt(g.job, g.lane_text, kit_for_resume(kit), tex, section),
-            schema=ResumeFix,
+        res = traced(
+            g,
+            "resume",
+            regenerate_mod.PROMPT,
+            ResumeFix,
+            section_prompt(g.job, g.lane_text, kit_for_resume(kit), tex, section),
             max_tokens=32000,
         )
-        return res.model_dump(mode="json")
+        return res.value.model_dump(mode="json")
 
     res = ResumeFix.model_validate(g.ctx.step("section", go))
     draft = Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
@@ -188,7 +221,7 @@ def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
     lanes = [primary] + ([secondary] if secondary else [])
     labels = {k: v.label for k, v in rules.lanes.lanes.items()}
     lane_text = labels[primary] + (f" (secondary: {labels[secondary]})" if secondary else "")
-    profile = load_profile(cfg.profile_dir, rules.lanes)
+    profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
     # One system text for every generation call, so the whole ground truth is one cached prefix (§10.3).
     system_text, opened = ground_truth_system(
         profile, lanes, standards=True, rubric=True, template=True, gold=True
@@ -208,7 +241,21 @@ def _setup(cfg, rules, repo, ctx: RunContext, llm: Llm, job) -> Gen:
     folder = cfg.apps_dir / stem
     folder.mkdir(parents=True, exist_ok=True)
     return Gen(
-        cfg, rules, repo, ctx, llm, job, profile, lanes, lane_text, system_text, fact_files, folder, stem, now
+        cfg,
+        rules,
+        repo,
+        ctx,
+        llm,
+        job,
+        profile,
+        lanes,
+        lane_text,
+        system_text,
+        fact_files,
+        folder,
+        stem,
+        now,
+        opened=opened,
     )
 
 
@@ -219,7 +266,13 @@ def research_step(ctx: RunContext, llm: Llm, job) -> dict:
     """A.4 step 1: 4–6 cited sentences, with "could not verify" where true. Stored as a step output."""
 
     def go() -> dict:
-        r = llm.research(run_id=ctx.run_id, user=research_prompt(job))
+        r = llm.research(
+            prompt=research_mod.PROMPT,
+            subject=Subject("job", job.id),
+            run_uid=ctx.run_uid,
+            pipeline_run_id=ctx.run_id,
+            user=research_prompt(job),
+        ).value
         return {"text": r.text, "citations": [list(c) for c in r.citations]}
 
     return ctx.step("research", go)
@@ -250,12 +303,12 @@ def kit_step(g: Gen, research: dict) -> KitOutcome:
     km = rules.scoring.keywordMap
 
     def call(retry_count: int | None = None) -> KitResult:
-        return g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose="kit",
-            system_text=g.system_text,
-            user=kit_prompt(
+        return traced(
+            g,
+            "kit",
+            kit_mod.PROMPT,
+            KitResult,
+            kit_prompt(
                 g.job,
                 g.lane_text,
                 g.profile.settings,
@@ -263,8 +316,7 @@ def kit_step(g: Gen, research: dict) -> KitOutcome:
                 research["text"],
                 keyword_retry_count=retry_count,
             ),
-            schema=KitResult,
-        )
+        ).value
 
     def go() -> dict:
         res, notes = call(), []
@@ -394,8 +446,40 @@ def _json_list(raw: str | None) -> list[dict]:
     return json.loads(raw) if raw else []
 
 
-def _record_artifact(g: Gen, kind: str, name: str) -> None:
-    record(g.cfg, g.repo, g.job.id, kind, g.folder / name, g.origin)
+def _record_artifact(g: Gen, kind: str, name: str) -> int:
+    """Records one artifact version and returns its version number."""
+    return record(g.cfg, g.repo, g.job.id, kind, g.folder / name, g.origin)
+
+
+def store_provenance(
+    repo,
+    job_id: int,
+    tex_version: int,
+    tex: str,
+    claims: list[ClaimIn] | None,
+    fact_files: dict[str, str],
+    keywords: list[str],
+    run_uid: str | None = None,
+) -> None:
+    """Classify every item of the new tex and store the rows in `resume_lines` (PRE-2). F:truth_fail with the
+    line numbers is recorded once per artifact when any line has no source."""
+    truth = TruthRepo(repo)
+    art = truth.artifact(job_id, "tex", tex_version)
+    if art is None:
+        return
+    first = not truth.lines(art["id"])
+    lines = classify(items_with_sections(tex), claims, fact_files, keywords)
+    truth.replace_lines(art["id"], lines)
+    red = [ln.line_no for ln in lines if ln.cls == "no_source"]
+    if red and first:
+        feedback.record(
+            repo,
+            "truth_fail",
+            subject_type="job",
+            subject_id=job_id,
+            run_uid=run_uid,
+            detail={"lines": red, "artifactId": art["id"], "source": "provenance"},
+        )
 
 
 # ---------- 3. resume ----------
@@ -441,16 +525,15 @@ def resume_step(g: Gen, kit: KitOutcome) -> Draft:
     """A.5 Pass A / B / C / Assemble. The pass tables stay in the run outputs only (never saved as files)."""
 
     def go() -> dict:
-        res = g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose="resume",
-            system_text=g.system_text,
-            user=resume_prompt(g.job, g.lane_text, g.profile.settings, kit_for_resume(kit)),
-            schema=ResumeResult,
+        res = traced(
+            g,
+            "resume",
+            resume_mod.PROMPT,
+            ResumeResult,
+            resume_prompt(g.job, g.lane_text, g.profile.settings, kit_for_resume(kit)),
             max_tokens=32000,
         )
-        return res.model_dump(mode="json")
+        return res.value.model_dump(mode="json")
 
     res = ResumeResult.model_validate(g.ctx.step("resume", go))
     return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
@@ -474,14 +557,7 @@ def audit_step(g: Gen, draft: Draft, name: str) -> list[str]:
         code = stage0_failures(g, draft)
         if code:
             return {"failures": code, "model": None}
-        res = g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose="audit",
-            system_text=g.system_text,
-            user=audit_prompt(draft.tex),
-            schema=AuditResult,
-        )
+        res = traced(g, "audit", audit_mod.PROMPT, AuditResult, audit_prompt(draft.tex)).value
         fails = [f"{f.resumeText} ({f.reason})" for f in res.failures]
         if res.verdict == "FAIL" and not fails:
             fails = ["model audit returned FAIL with no detail"]  # fail closed
@@ -492,16 +568,9 @@ def audit_step(g: Gen, draft: Draft, name: str) -> list[str]:
 
 def fix_step(g: Gen, draft: Draft, name: str, user: str, purpose: str) -> Draft:
     def go() -> dict:
-        res = g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose=purpose,
-            system_text=g.system_text,
-            user=user,
-            schema=ResumeFix,
-            max_tokens=32000,
-        )
-        return res.model_dump(mode="json")
+        prompt = fix_mod.PROMPT_TRUTH_FIX if purpose == "truth_fix" else fix_mod.PROMPT_AUTOFIX
+        res = traced(g, "resume", prompt, ResumeFix, user, max_tokens=32000)
+        return res.value.model_dump(mode="json")
 
     res = ResumeFix.model_validate(g.ctx.step(name, go))
     if res.unchanged:
@@ -511,19 +580,34 @@ def fix_step(g: Gen, draft: Draft, name: str, user: str, purpose: str) -> Draft:
 
 def truthful_draft(g: Gen, draft: Draft, audit: str, fix: str, reaudit: str) -> Draft | None:
     """Stage 0, then at most one truth fix and a re-audit. A second FAIL → needs_attention (fail closed)."""
+    first_audit_cached = audit in g.ctx.outputs
     failures = audit_step(g, draft, audit)
     if not failures:
         return draft
+    if not first_audit_cached:  # F:truth_fail, before the fix pass (a Retry reuses the audit: not again)
+        _truth_fail(g, failures)
     draft = fix_step(g, draft, fix, truth_fix_prompt(draft.tex, draft.claims, failures), "truth_fix")
     failures = audit_step(g, draft, reaudit)
     if not failures:
         return draft
+    _truth_fail(g, failures, final=True)
     write_tex(g, draft)
     _record_artifact(g, "tex", f"{g.stem}_Resume.tex")  # kept for the user to read and edit (§20)
     g.repo.finish_generation(
         g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
     )
     return None
+
+
+def _truth_fail(g: Gen, failures: list[str], final: bool = False) -> None:
+    feedback.record(
+        g.repo,
+        "truth_fail",
+        subject_type="job",
+        subject_id=g.job.id,
+        run_uid=g.ctx.run_uid,
+        detail={"lines": failures, "final": final},
+    )
 
 
 def write_tex(g: Gen, draft: Draft) -> Path:
@@ -548,18 +632,17 @@ def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted |
 
     def ask(req: EditRequest) -> FitEdit:
         def go() -> dict:
-            res = g.llm.structured(
-                step="generation",
-                run_id=g.ctx.run_id,
-                purpose="fit_edit",
-                system_text=g.system_text,
-                user=fit_edit_prompt(
+            res = traced(
+                g,
+                "resume",
+                fit_edit_mod.PROMPT,
+                FitEdit,
+                fit_edit_prompt(
                     req.kind, req.tex, req.report, req.errors, g.profile.settings.optionalOldestEntryLabel
                 ),
-                schema=FitEdit,
                 max_tokens=32000,
             )
-            return res.model_dump(mode="json")
+            return res.value.model_dump(mode="json")
 
         return FitEdit.model_validate(g.ctx.step(f"{prefix}_edit_{req.n}", go))
 
@@ -588,6 +671,7 @@ def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted |
         failures = stage0_failures(g, fitted)
         if failures:
             if finish:
+                _truth_fail(g, failures, final=True)
                 g.repo.finish_generation(
                     g.job.id, "needs_attention", f"Truthfulness FAIL — {failures[0]}", truthfulness="FAIL"
                 )
@@ -604,19 +688,14 @@ def score_step(g: Gen, kit: KitOutcome, fitted: Fitted, name: str) -> dict:
     """Model-judged rows clamped to their bands; the format row from PAGE METRICS (code, §10.6)."""
 
     def go() -> dict:
-        res = g.llm.structured(
-            step="generation",
-            run_id=g.ctx.run_id,
-            purpose="score",
-            system_text=g.system_text,
-            user=scoring_prompt(fitted.draft.tex, g.job.jdText, kit.coverage),
-            schema=ScoreResult,
-        )
-        return res.model_dump(mode="json")
+        user = scoring_prompt(fitted.draft.tex, g.job.jdText, kit.coverage)
+        res = traced(g, "audit", scoring_mod.PROMPT, ScoreResult, user)
+        return res.value.model_dump(mode="json") | {"llmCallId": res.llm_call_id}
 
     report = fitted.fit.report
     assert report is not None
-    return clamp_scores(g.ctx.step(name, go), format_points(report))
+    raw = g.ctx.step(name, go)
+    return clamp_scores(raw, format_points(report)) | {"llmCallId": raw.get("llmCallId")}
 
 
 def clamp_scores(raw: dict, format_row: int, truthfulness: str = "PASS", detail: str = "") -> dict:
@@ -676,10 +755,33 @@ def score_and_finalize(g: Gen, kit: KitOutcome, fitted: Fitted, kinds: tuple[str
     tex_path.write_text(final_fit.draft.tex, encoding="utf-8", newline="\n")
     card_path.write_text(render_with_autofix(before_card, after_card) + note, encoding="utf-8")
     cleanup(g.folder)
+    tex_version = None
     for kind, path in (("kit", kit_name), ("tex", tex_path), ("pdf", pdf_path), ("scorecard", card_path)):
         if kind in kinds:  # a section regeneration leaves the kit as it is
-            _record_artifact(g, kind, path.name)
+            version = _record_artifact(g, kind, path.name)
+            if kind == "tex":
+                tex_version = version
+    if tex_version is not None:  # per-line provenance of the new resume (PRE-2)
+        store_provenance(
+            g.repo,
+            g.job.id,
+            tex_version,
+            final_fit.draft.tex,
+            [ClaimIn(c["resumeText"], c["sourceQuote"], c.get("sourceFile")) for c in final_fit.draft.claims],
+            g.fact_files,
+            [k.keyword for k in kit.raw.keywords],
+            g.ctx.run_uid,
+        )
     total = final["total"]
+    feedback.record(
+        g.repo,
+        "resume_score",
+        llm_call_id=final.get("llmCallId"),
+        subject_type="job",
+        subject_id=g.job.id,
+        run_uid=g.ctx.run_uid,
+        detail={"total": total, "threshold": threshold},
+    )
     if total >= threshold:  # Stage 0 has passed to get here
         g.repo.finalize_ready(g.job.id, total, kit.coverage, datetime.now(UTC).isoformat())
     else:

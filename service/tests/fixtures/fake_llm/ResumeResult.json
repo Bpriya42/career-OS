@@ -1,0 +1,123 @@
+{
+  "passA": [
+    {
+      "original": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "rewritten": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "keywordsInjected": [],
+      "sourceFile": "ground_truth/role_variants/Role_2_AIML_Engineer.md"
+    }
+  ],
+  "passB": [
+    {
+      "candidate": "Agent Sandbox",
+      "adds": "LangGraph",
+      "earnsSpace": true,
+      "sourceFile": "ground_truth/Master_Resume.md"
+    }
+  ],
+  "passC": {
+    "quantDensity": "ok",
+    "outcomeChaining": "ok",
+    "themeLeads": "ok",
+    "adjustments": []
+  },
+  "sectionOrder": [
+    "EDUCATION",
+    "EXPERIENCE",
+    "PROJECTS",
+    "SKILLS"
+  ],
+  "tex": "% Synthetic fixture template for Alex Example. Formatting only; no facts.\n\\documentclass[11pt,letterpaper]{article}\n\\usepackage[margin=0.5in]{geometry}\n\\usepackage[hidelinks]{hyperref}\n\\pagestyle{empty}\n\\setlength{\\parindent}{0pt}\n\\newcommand{\\resumesection}[1]{\\vspace{6pt}{\\large\\bfseries #1}\\par\\vspace{2pt}\\hrule\\vspace{4pt}}\n\\newcommand{\\entry}[2]{\\textbf{#1}\\hfill #2\\par}\n\\AtEndDocument{\\typeout{=== PAGE METRICS: pagetotal=\\the\\pagetotal, pagegoal=\\the\\pagegoal ===}}\n\\begin{document}\n\\begin{center}{\\Large Alex Example}\\\\ alex@example.com \\quad github.com/alex-example\\end{center}\n\n\\resumesection{EDUCATION}\n\\entry{Example State University}{2024}\nB.S. Computer Science\\par\nGPA 3.7 / 4.0\\par\nCoursework: Machine Learning, Distributed Systems, Databases\\par\n\n\\resumesection{EXPERIENCE}\n\\entry{Globex Labs, Software Engineer}{Jan 2025 -- Present}\n\\begin{itemize}\n  \\item Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.\n  \\item Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.\n  \\item Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.\n  \\item Moved 14 batch jobs onto a shared task queue, lowering monthly compute spend by 22\\%.\n  \\item Reviewed 60 pull requests a quarter and wrote the team's API style guide.\n\\end{itemize}\n\\entry{Globex Labs, Machine Learning Intern}{Jun 2024 -- Aug 2024}\n\\begin{itemize}\n  \\item Fine-tuned a small text classifier in PyTorch that routed 9 ticket categories at 91\\% accuracy.\n  \\item Labelled 1,500 support tickets with two teammates to build the classifier's training set.\n  \\item Presented the routing results to 25 support agents and collected feedback in 4 user studies.\n\\end{itemize}\n\\entry{Acme Robotics, Software Engineering Intern}{May 2023 -- Aug 2023}\n\\begin{itemize}\n  \\item Ported a sensor-logging pipeline from cron scripts to Airflow, reducing failed nightly runs by 40\\%.\n  \\item Added a React dashboard showing robot battery health across 18 test units.\n  \\item Wrote 35 unit tests for the logging pipeline and documented its on-call runbook.\n\\end{itemize}\n\n\\resumesection{PROJECTS}\n\\entry{\\href{https://github.com/alex-example/agent-sandbox}{Agent Sandbox}}{}\n\\begin{itemize}\n  \\item Built a LangGraph agent that plans and runs 5 kinds of shell tasks inside Docker sandboxes.\n  \\item Logged every tool call to PostgreSQL and replayed 300 runs to compare 3 prompt versions.\n  \\item Wrote 120 pytest cases covering tool errors, timeouts and retries.\n\\end{itemize}\n\\entry{\\href{https://github.com/alex-example/etl-toy}{ETL Toy}}{}\n\\begin{itemize}\n  \\item Wrote an Airflow DAG that loads 2 million rows of public transit data into PostgreSQL every night.\n  \\item Added data-quality checks that flag missing stops and duplicate trips before each load.\n  \\item Published the DAG with a setup guide that 3 classmates used to run it on their own laptops.\n\\end{itemize}\n\n\\resumesection{SKILLS}\nPython, TypeScript, FastAPI, React, PostgreSQL, Airflow, PyTorch, LangGraph, Docker\\par\n\\end{document}\n",
+  "claims": [
+    {
+      "resumeText": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceQuote": "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "sourceQuote": "Cut p95 API latency from 840 ms to 310 ms by adding a Redis cache in front of the search service.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.",
+      "sourceQuote": "Wrote an evaluation harness with 250 labelled questions that caught 3 regressions before release.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Moved 14 batch jobs onto a shared task queue, lowering monthly compute spend by 22%.",
+      "sourceQuote": "Moved 14 batch jobs onto a shared task queue, lowering monthly compute spend by 22%.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Reviewed 60 pull requests a quarter and wrote the team's API style guide.",
+      "sourceQuote": "Reviewed 60 pull requests a quarter and wrote the team's API style guide.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Fine-tuned a small text classifier in PyTorch that routed 9 ticket categories at 91% accuracy.",
+      "sourceQuote": "Fine-tuned a small text classifier in PyTorch that routed 9 ticket categories at 91% accuracy.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Labelled 1,500 support tickets with two teammates to build the classifier's training set.",
+      "sourceQuote": "Labelled 1,500 support tickets with two teammates to build the classifier's training set.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Presented the routing results to 25 support agents and collected feedback in 4 user studies.",
+      "sourceQuote": "Presented the routing results to 25 support agents and collected feedback in 4 user studies.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Ported a sensor-logging pipeline from cron scripts to Airflow, reducing failed nightly runs by 40%.",
+      "sourceQuote": "Ported a sensor-logging pipeline from cron scripts to Airflow, reducing failed nightly runs by 40%.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Added a React dashboard showing robot battery health across 18 test units.",
+      "sourceQuote": "Added a React dashboard showing robot battery health across 18 test units.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Wrote 35 unit tests for the logging pipeline and documented its on-call runbook.",
+      "sourceQuote": "Wrote 35 unit tests for the logging pipeline and documented its on-call runbook.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Built a LangGraph agent that plans and runs 5 kinds of shell tasks inside Docker sandboxes.",
+      "sourceQuote": "Built a LangGraph agent that plans and runs 5 kinds of shell tasks inside Docker sandboxes.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Logged every tool call to PostgreSQL and replayed 300 runs to compare 3 prompt versions.",
+      "sourceQuote": "Logged every tool call to PostgreSQL and replayed 300 runs to compare 3 prompt versions.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Wrote 120 pytest cases covering tool errors, timeouts and retries.",
+      "sourceQuote": "Wrote 120 pytest cases covering tool errors, timeouts and retries.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Wrote an Airflow DAG that loads 2 million rows of public transit data into PostgreSQL every night.",
+      "sourceQuote": "Wrote an Airflow DAG that loads 2 million rows of public transit data into PostgreSQL every night.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Added data-quality checks that flag missing stops and duplicate trips before each load.",
+      "sourceQuote": "Added data-quality checks that flag missing stops and duplicate trips before each load.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Published the DAG with a setup guide that 3 classmates used to run it on their own laptops.",
+      "sourceQuote": "Published the DAG with a setup guide that 3 classmates used to run it on their own laptops.",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    },
+    {
+      "resumeText": "Python, TypeScript, FastAPI, React, PostgreSQL, Airflow, PyTorch, LangGraph, Docker",
+      "sourceQuote": "Python, TypeScript, FastAPI, React, PostgreSQL, Airflow, PyTorch, LangGraph, Docker",
+      "sourceFile": "ground_truth/Master_Resume.md"
+    }
+  ]
+}

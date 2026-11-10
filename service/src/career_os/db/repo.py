@@ -1,6 +1,7 @@
 """The only module that writes SQL (plan §19). Every method opens its own short connection (§8)."""
 
 import json
+import os
 import sqlite3
 from collections import Counter
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from career_os.domain.models import (
     StageEvent,
 )
 from career_os.domain.routing import describe_review
+from career_os.domain.steps import StepFacts, steps
 from career_os.rules import Rules
 
 
@@ -30,6 +32,16 @@ class ConcurrentChange(Exception):
 
 
 # API field → jobs column, for the fields a draft or a patch can set.
+# Fresh-install model and effort per group (TP ADR-0023, §3.6); existing values are never overwritten.
+GROUP_DEFAULTS = {
+    "screening": ("claude-haiku-5-5", "low"),
+    "research": ("claude-haiku-5-5", "medium"),
+    "kit": ("claude-haiku-5-5", "medium"),
+    "resume": ("claude-opus-5-5", "high"),
+    "audit": ("claude-opus-5-5", "high"),
+    "outreach": ("claude-haiku-5-5", "low"),
+}
+
 _JOB_FIELDS = {
     "title": "title",
     "company": "company",
@@ -93,10 +105,23 @@ class Repo:
             if row is None:
                 return None
             same = self._same_company_counts(conn)
-        return Job.model_validate(_job_dict(row, same, self.lane_labels))
+            threshold = _threshold(conn)
+        return Job.model_validate(_job_dict(row, same, self.lane_labels, threshold))
 
-    def list_jobs(self, column: str | None = None, q: str | None = None) -> list[JobSummary]:
-        where, args = [], []
+    def list_jobs(
+        self,
+        column: str | None = None,
+        q: str | None = None,
+        view: str = "all",
+        import_status: str | None = None,
+    ) -> list[JobSummary]:
+        where: list[str] = []
+        args: list[Any] = []
+        if view in _VIEWS:
+            where.append(_VIEWS[view])
+        if import_status:
+            where.append("j.import_status = ?")
+            args.append(import_status)
         if column:
             where.append("j.column_key = ?")
             args.append(column)
@@ -111,7 +136,8 @@ class Repo:
         with connect(self.db_path) as conn:
             rows = conn.execute(sql, args).fetchall()
             same = self._same_company_counts(conn)
-        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels)) for r in rows]
+            threshold = _threshold(conn)
+        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels, threshold)) for r in rows]
 
     def find_duplicates(self, url_norm: str, key: str) -> list[JobSummary]:
         with connect(self.db_path) as conn:
@@ -121,7 +147,8 @@ class Repo:
                 (url_norm, key),
             ).fetchall()
             same = self._same_company_counts(conn)
-        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels)) for r in rows]
+            threshold = _threshold(conn)
+        return [JobSummary.model_validate(_job_dict(r, same, self.lane_labels, threshold)) for r in rows]
 
     @staticmethod
     def _same_company_counts(conn: sqlite3.Connection) -> Counter[str]:
@@ -282,6 +309,7 @@ class Repo:
         note: str | None,
         at: str,
         reason: str | None = None,
+        offer_outcome: str | None = None,
     ) -> None:
         with connect(self.db_path) as conn, transaction(conn):
             cur = conn.execute("SELECT column_key FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -292,6 +320,12 @@ class Repo:
                 sets |= {"rejection_outcome": rejection_outcome, "rejected_from": src}
             elif src == "rejected":  # reopen: history keeps the event
                 sets |= {"rejection_outcome": None, "rejected_from": None}
+            if dst == "offer":
+                sets |= {"offer_outcome": offer_outcome or "pending", "offer_decided_at": None}
+                if offer_outcome in ("accepted", "declined"):
+                    sets["offer_decided_at"] = at
+            elif dst == "interview" and src == "offer":  # reopened: the offer no longer stands
+                sets |= {"offer_outcome": None, "offer_decided_at": None}
             if dst != "queue":
                 sets["processing_status"] = "none" if dst != "to_apply" else "ready"
             else:  # re-screen / re-run (§7.8, FR-18)
@@ -319,17 +353,124 @@ class Repo:
             ).fetchone()
             if cur is None or cur["column_key"] != src or cur["closed_outcome"] is not None:
                 raise ConcurrentChange(f"job {job_id} is no longer open in {src}")
+            self._close(conn, job_id, src, outcome, note, at)
+
+    def set_offer(self, job_id: int, outcome: str, note: str | None, at: str) -> None:
+        """TP 3.4 (007): accepted also closes the card (same transaction); declined stays open."""
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute(
+                "SELECT column_key, closed_outcome FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if cur is None or cur["column_key"] != "offer" or cur["closed_outcome"] is not None:
+                raise ConcurrentChange(f"job {job_id} is no longer an open offer")
             conn.execute(
-                "UPDATE jobs SET closed_outcome = ?, closed_at = ?, processing_status = 'none',"
-                " updated_at = ? WHERE id = ?",
-                (outcome, at, at, job_id),
+                "UPDATE jobs SET offer_outcome = ?, offer_decided_at = ?, updated_at = ? WHERE id = ?",
+                (outcome, None if outcome == "pending" else at, at, job_id),
             )
+            if outcome == "accepted":
+                self._close(conn, job_id, "offer", "accepted", note, at)
+
+    @staticmethod
+    def _close(
+        conn: sqlite3.Connection, job_id: int, src: str, outcome: str, note: str | None, at: str
+    ) -> None:
+        conn.execute(
+            "UPDATE jobs SET closed_outcome = ?, closed_at = ?, processing_status = 'none', updated_at = ?"
+            " WHERE id = ?",
+            (outcome, at, at, job_id),
+        )
+        conn.execute(
+            "INSERT INTO stage_events"
+            " (job_id, from_column, to_column, at, actor, closed_outcome, reason, note)"
+            " VALUES (?, ?, ?, ?, 'user', ?, 'closed', ?)",
+            (job_id, src, src, at, outcome, note),
+        )
+
+    def apply_import_status(self, job_id: int, status: str, at: str) -> None:
+        """TP 4.3 mapping: write the stage events in order (reason import_status), clear the flag."""
+        final, rejection, closed, offer = _IMPORT_MAP[status]
+        with connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute(
+                "SELECT column_key, import_status, closed_outcome FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if cur is None or cur["import_status"] is None or cur["closed_outcome"] is not None:
+                raise ConcurrentChange(f"job {job_id} is not an imported application with unknown status")
+            col = cur["column_key"]
+            if final == "removed":
+                path = ["removed"]
+            elif final == "rejected":
+                path = [*_REJECT_PATH[rejection or "rejected_direct"], "rejected"]
+            else:
+                path = list(_LADDER[1 : _LADDER.index(final) + 1])
+            if col in _LADDER:  # skip stages the card is already at or past
+                path = [
+                    t for t in path if t in ("rejected", "removed") or _LADDER.index(t) > _LADDER.index(col)
+                ]
+            sets: dict[str, Any] = {"import_status": None, "updated_at": at}
+            src = col
+            for dst in path:
+                conn.execute(
+                    "INSERT INTO stage_events"
+                    " (job_id, from_column, to_column, at, actor, rejection_outcome, reason)"
+                    " VALUES (?, ?, ?, ?, 'user', ?, 'import_status')",
+                    (job_id, src, dst, at, rejection if dst == "rejected" else None),
+                )
+                src = dst
+            if path:
+                sets["column_key"] = src
+            if src == "rejected":
+                sets |= {"rejection_outcome": rejection, "rejected_from": path[-2] if len(path) > 1 else col}
+            if src == "removed":
+                sets |= {"removal_reason": "manual"}
+            if offer:
+                sets |= {"offer_outcome": offer, "offer_decided_at": at if offer != "pending" else None}
+            cols = ", ".join(f"{k} = ?" for k in sets)
+            conn.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*sets.values(), job_id))
+            if closed:
+                self._close(conn, job_id, src, closed, None, at)
+
+    def insert_imported_job(
+        self, draft: JobDraft, import_key: str, captured_at: str, resume_score: int | None
+    ) -> int | None:
+        """A past application from the Twin tracker (PL-D7). Returns None when `import_key` exists."""
+        with connect(self.db_path) as conn, transaction(conn):
+            if conn.execute("SELECT 1 FROM jobs WHERE import_key = ?", (import_key,)).fetchone():
+                return None
+            job_id = conn.execute(
+                "INSERT INTO jobs (title, company, location, url, url_norm, dup_key, source, captured_at,"
+                " column_key, processing_status, import_key, import_status, resume_score, updated_at)"
+                " VALUES (?, ?, ?, '', '', ?, 'twin_import', ?, 'applied', 'none', ?, 'unknown', ?, ?)",
+                (
+                    draft.title,
+                    draft.company,
+                    draft.location,
+                    dup_key(draft.company, draft.title, draft.location),
+                    captured_at,
+                    import_key,
+                    resume_score,
+                    captured_at,
+                ),
+            ).lastrowid
             conn.execute(
-                "INSERT INTO stage_events"
-                " (job_id, from_column, to_column, at, actor, closed_outcome, reason, note)"
-                " VALUES (?, ?, ?, ?, 'user', ?, 'closed', ?)",
-                (job_id, src, src, at, outcome, note),
+                "INSERT INTO stage_events (job_id, from_column, to_column, at, actor, reason)"
+                " VALUES (?, NULL, 'applied', ?, 'user', 'import')",
+                (job_id, captured_at),
             )
+        assert job_id is not None
+        return job_id
+
+    def import_keys(self) -> set[str]:
+        with connect(self.db_path) as conn:
+            return {r[0] for r in conn.execute("SELECT import_key FROM jobs WHERE import_key IS NOT NULL")}
+
+    def latest_generation_run_uid(self, job_id: int) -> str | None:
+        with connect(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT run_uid FROM pipeline_runs WHERE job_id = ? AND kind = 'generation'"
+                " AND status = 'succeeded' ORDER BY id DESC LIMIT 1",
+                (job_id,),
+            ).fetchone()
+        return row["run_uid"] if row else None
 
     def claim(self, job_id: int, from_status: str, to_status: str) -> bool:
         """Move a job from one status to the next only if it is still there: one worker per job."""
@@ -462,6 +603,10 @@ class Repo:
             ).lastrowid
         assert run_id is not None
         return run_id
+
+    def set_run_uid(self, run_id: int, uid: str) -> None:
+        with connect(self.db_path) as conn:
+            conn.execute("UPDATE pipeline_runs SET run_uid = ? WHERE id = ?", (uid, run_id))
 
     def set_run_step(self, run_id: int, step: str) -> None:
         with connect(self.db_path) as conn:
@@ -786,36 +931,13 @@ class Repo:
 
     # ---------- spend (§10.1a) ----------
 
-    def insert_llm_call(
-        self, run_id, provider: str, model: str, purpose: str, usage, cost: float, stop_reason, at: str
-    ) -> None:
-        with connect(self.db_path) as conn:
-            conn.execute(
-                "INSERT INTO llm_calls (run_id, provider, model, purpose, input_tokens, output_tokens,"
-                " cache_read_tokens, cache_write_tokens, web_searches, cost_usd, stop_reason, at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    run_id,
-                    provider,
-                    model,
-                    purpose,
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.cache_read_tokens,
-                    usage.cache_write_tokens,
-                    usage.web_searches,
-                    cost,
-                    stop_reason,
-                    at,
-                ),
-            )
-
     def month_spend(self, now: datetime | None = None) -> tuple[float, int]:
         """(USD, calls) since the first of the current month, UTC."""
         start = (now or datetime.now(UTC)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         with connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS n FROM llm_calls WHERE at >= ?",
+                "SELECT COALESCE(SUM(cost_usd), 0) AS usd, COUNT(*) AS n FROM llm_calls"
+                " WHERE at >= ? AND status != 'cap_blocked'",
                 (start.isoformat(),),
             ).fetchone()
         return float(row["usd"]), int(row["n"])
@@ -829,7 +951,8 @@ class Repo:
         with connect(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT purpose, provider, model, COUNT(*) AS calls, SUM(cost_usd) AS usd FROM llm_calls"
-                " WHERE at >= ? GROUP BY purpose, provider, model ORDER BY usd DESC, purpose, model",
+                " WHERE at >= ? AND status != 'cap_blocked'"
+                " GROUP BY purpose, provider, model ORDER BY usd DESC, purpose, model",
                 (start.isoformat(),),
             ).fetchall()
         return [dict(r) for r in rows]
@@ -876,6 +999,7 @@ class Repo:
             "company": company or None,
         }
         jobs_filter = (
+            " AND j.import_status IS NULL"  # imported rows with unknown status are not counted
             " AND (:source IS NULL OR j.source = :source)"
             " AND (:lane IS NULL OR j.lane_primary = :lane)"
             " AND (:company IS NULL OR j.company = :company)"
@@ -914,6 +1038,14 @@ class Repo:
                     p,
                 ).fetchall()
             )
+            offers = dict(
+                conn.execute(
+                    "SELECT j.offer_outcome, COUNT(DISTINCT j.id)"
+                    + events
+                    + " AND se.to_column = 'offer' AND j.offer_outcome IS NOT NULL GROUP BY j.offer_outcome",
+                    p,
+                ).fetchall()
+            )
             borderline = conn.execute(
                 "SELECT COUNT(*) FROM jobs j WHERE j.processing_status = 'needs_review'"
                 " AND j.closed_outcome IS NULL" + jobs_filter,
@@ -938,6 +1070,7 @@ class Repo:
             "rejected": rejected,
             "removed": removed,
             "closed": closed,
+            "offers": offers,
             "borderlineAwaiting": borderline,
             "options": options | {"laneLabels": {k: self.lane_labels.get(k, k) for k in options["lanes"]}},
         }
@@ -976,19 +1109,25 @@ class Repo:
 
     def ensure_default_settings(self, rules: Rules) -> None:
         s = rules.scoring
-        defaults = {
+        defaults: dict[str, Any] = {
             "fit.passCutoff": s.routing.passCutoff,
             "fit.reviewBandFloor": s.routing.reviewBandFloor,
             "resume.sendThreshold": s.resume.sendThreshold,
-            "spend.monthlyCapUsd": 40,
-            "provider.screening": "anthropic",
-            "provider.generation": "anthropic",
-            "model.screening": "claude-haiku-5-5",
-            "model.generation": "claude-opus-5-5",
-            "effort.screening": "low",
-            "effort.generation": "high",
             "verdict.freshPostingHours": s.verdict.freshPostingHours,
+            "spend.monthlyCapUsd": 15,
+            "twin.root": os.environ.get("TWIN_ROOT", ""),
+            "twin.gitCommit": "true",
+            "ui.underTheHood": "false",
+            "dev.enabled": "false",
+            "obs.payloadRetentionDays": 90,
+            "obs.logRetentionDays": 30,
+            "obs.eventsRetentionDays": 180,
+            "obs.logMaxMb": 20,
+            "obs.maxDiskMb": 500,
+            "insights.minGroupSize": 20,
         }
+        for group, (model, effort) in GROUP_DEFAULTS.items():
+            defaults |= {f"provider.{group}": "anthropic", f"model.{group}": model, f"effort.{group}": effort}
         with connect(self.db_path) as conn, transaction(conn):
             conn.executemany(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
@@ -1135,12 +1274,74 @@ def _card_view(raw: str | None) -> dict[str, Any] | None:
 
 
 _SUMMARY_SELECT = (
-    "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count FROM jobs j"
+    "SELECT j.*, (SELECT COUNT(*) FROM job_contacts jc WHERE jc.job_id = j.id) AS contact_count,"
+    " (SELECT MIN(se.at) FROM stage_events se WHERE se.job_id = j.id AND se.to_column = 'applied')"
+    " AS applied_at FROM jobs j"
 )
 
+_VIEWS = {
+    "in_progress": "j.column_key IN ('queue','to_apply') AND j.closed_outcome IS NULL",
+    "applied": "j.column_key IN ('applied','screening','interview','offer') AND j.closed_outcome IS NULL",
+    "board": "(j.closed_outcome IS NULL OR j.column_key IN ('rejected','offer'))",
+}
+DEFAULT_SEND_THRESHOLD = 85
 
-def _job_dict(r: sqlite3.Row, same_company: Counter[str], lane_labels: dict[str, str]) -> dict[str, Any]:
+# ImportedStatus → (ladder stage to walk to, final column, rejection outcome, closed outcome, offer outcome)
+_LADDER = ("applied", "screening", "interview", "offer")
+_IMPORT_MAP: dict[str, tuple[str, str | None, str | None, str | None]] = {
+    # status: (final column, rejection_outcome, closed_outcome, offer_outcome)
+    "Not applied": ("removed", None, None, None),
+    "Applied": ("applied", None, None, None),
+    "Screen": ("screening", None, None, None),
+    "Interview": ("interview", None, None, None),
+    "Offer": ("offer", None, None, "pending"),
+    "Accepted": ("offer", None, "accepted", "accepted"),
+    "Rejected - no response": ("rejected", "rejected_direct", None, None),
+    "Rejected after screen": ("rejected", "rejected_after_screen", None, None),
+    "Rejected after interview": ("rejected", "rejected_after_interview", None, None),
+    "Closed - business needs": ("applied", None, "closed_business_needs", None),
+    "Withdrew": ("applied", None, "withdrew", None),
+    "Skipped": ("removed", None, None, None),
+}
+_REJECT_PATH = {
+    "rejected_direct": (),
+    "rejected_after_screen": ("screening",),
+    "rejected_after_interview": ("screening", "interview"),
+}
+
+
+def _threshold(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT value FROM settings WHERE key = 'resume.sendThreshold'").fetchone()
+    try:
+        return int(row["value"]) if row else DEFAULT_SEND_THRESHOLD
+    except (TypeError, ValueError):
+        return DEFAULT_SEND_THRESHOLD
+
+
+def _job_dict(
+    r: sqlite3.Row,
+    same_company: Counter[str],
+    lane_labels: dict[str, str],
+    threshold: int = DEFAULT_SEND_THRESHOLD,
+) -> dict[str, Any]:
+    step_states, next_step = steps(
+        StepFacts(
+            column=r["column_key"],
+            processing_status=r["processing_status"],
+            resume_score=r["resume_score"],
+            threshold=threshold,
+            tier=None,  # Phase E fills
+            base_resume_path=None,
+            applied_at=r["applied_at"],
+        )
+    )
     return {
+        "offerOutcome": r["offer_outcome"],
+        "importStatus": r["import_status"],
+        "appliedAt": r["applied_at"],
+        "steps": step_states,
+        "nextStep": next_step,
+        "tier": None,
         "id": r["id"],
         "title": r["title"],
         "company": r["company"],

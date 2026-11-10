@@ -8,6 +8,8 @@ from pydantic import ValidationError
 
 from career_os.latex.fit import LatexUnavailable
 from career_os.llm.client import LlmError, SpendCapReached
+from career_os.obs import events
+from career_os.obs.trace import new_run_uid
 
 log = logging.getLogger("career_os.worker")
 
@@ -17,8 +19,11 @@ class StepFailed(Exception):
 
 
 class RunContext:
-    def __init__(self, repo, run_id: int, job_id: int, failed_status: str):
+    def __init__(self, repo, run_id: int, job_id: int, failed_status: str, kind: str = "generation"):
         self.repo, self.run_id, self.job_id, self.failed_status = repo, run_id, job_id, failed_status
+        self.kind = kind  # the span kind: screening | generation | regenerate_section
+        self.run_uid = new_run_uid()  # groups every llm_calls row of this run (TP ADR-0029)
+        repo.set_run_uid(run_id, self.run_uid)
         self.outputs: dict[str, Any] = repo.get_run_outputs(run_id)  # earlier steps, for Retry
         self.current: str | None = None
 
@@ -39,21 +44,34 @@ class RunContext:
 
 
 def run_guarded(ctx: RunContext, body: Callable[[], None]) -> None:
-    try:
-        body()
-        ctx.repo.finish_run(ctx.run_id, "succeeded")
-    except SpendCapReached as e:
-        _fail(ctx, "paused", "spend_cap_reached", str(e))
-    except StepFailed as e:
-        _fail(ctx, "failed", ctx.failed_status, str(e))
-    except LatexUnavailable as e:  # already a plain sentence: "pdflatex not found — set LATEX_BIN"
-        _fail(ctx, "failed", ctx.failed_status, str(e))
-    except LlmError as e:  # refusal, missing key, provider error, bad output: already a plain sentence (§20)
-        _fail(ctx, "failed", ctx.failed_status, str(e))
-    except ValidationError as e:  # its message echoes the data (profile values, model output): count only
-        _fail(ctx, "failed", ctx.failed_status, f"{e.title} is invalid ({e.error_count()} errors)")
-    except Exception as e:  # noqa: BLE001 — every failure must be visible
-        _fail(ctx, "failed", ctx.failed_status, f"{type(e).__name__}: {e}")
+    with events.span(ctx.repo, "worker", ctx.kind, subject_type="job", subject_id=ctx.job_id) as span:
+        span.detail["runUid"] = ctx.run_uid
+        try:
+            body()
+            ctx.repo.finish_run(ctx.run_id, "succeeded")
+        except SpendCapReached as e:
+            _fail(ctx, "paused", "spend_cap_reached", str(e))
+            span.status, span.detail["reason"] = "partial", "spend_cap"
+        except StepFailed as e:
+            _fail(ctx, "failed", ctx.failed_status, str(e))
+            _failed_span(span, ctx, e)
+        except LatexUnavailable as e:  # already a plain sentence: "pdflatex not found — set LATEX_BIN"
+            _fail(ctx, "failed", ctx.failed_status, str(e))
+            _failed_span(span, ctx, e)
+        except LlmError as e:  # refusal, missing key, provider error, bad output: a plain sentence (§20)
+            _fail(ctx, "failed", ctx.failed_status, str(e))
+            _failed_span(span, ctx, e)
+        except ValidationError as e:  # its message echoes the data (profile values, model output): count only
+            _fail(ctx, "failed", ctx.failed_status, f"{e.title} is invalid ({e.error_count()} errors)")
+            _failed_span(span, ctx, e)
+        except Exception as e:  # noqa: BLE001 — every failure must be visible
+            _fail(ctx, "failed", ctx.failed_status, f"{type(e).__name__}: {e}")
+            _failed_span(span, ctx, e)
+
+
+def _failed_span(span, ctx: RunContext, e: Exception) -> None:
+    span.status = "failed"
+    span.detail.update(error=type(e).__name__, step=ctx.current)
 
 
 def _fail(ctx: RunContext, run_status: str, job_status: str, message: str) -> None:

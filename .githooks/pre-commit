@@ -1,11 +1,26 @@
 #!/bin/sh
-# Block personal data: nothing under profile/ may be committed except profile/README.md.
-# Enable once per clone:  git config core.hooksPath .githooks
-bad=$(git diff --cached --name-only --diff-filter=ACMRT -- profile/ | grep -vx 'profile/README.md')
-if [ -n "$bad" ]; then
-  echo "pre-commit: refusing to commit personal files under profile/:" >&2
-  echo "$bad" | sed 's/^/  /' >&2
+# Block personal data and secrets from commits (implementation_plan_v2.md section 5.0.9).
+# Enable once per clone and per worktree:  git config core.hooksPath .githooks
+staged=$(git diff --cached --name-only --diff-filter=ACMRT)
+[ -z "$staged" ] && exit 0
+
+bad_paths=$(printf '%s\n' "$staged" \
+  | grep -E '^(profile/|data/|eval/|vendor/career-ops-tests/)|(^|/)\.env($|\.)|\.sqlite($|-)|(^|/)token\.txt$|\.jsonl$|\.json\.gz$' \
+  | grep -vxE 'profile/README\.md|\.env\.example')
+if [ -n "$bad_paths" ]; then
+  echo "pre-commit: refusing to commit personal data or secrets files:" >&2
+  printf '%s\n' "$bad_paths" | sed 's/^/  /' >&2
   echo "Unstage them with: git restore --staged <path>" >&2
+  exit 1
+fi
+
+SECRET='sk-ant-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|(api[_-]?key|secret|token|password)["'"'"' ]*[:=] *["'"'"'][A-Za-z0-9_\-]{24,}'
+hits=$(git diff --cached -U0 --diff-filter=ACMRT | grep -E '^\+\+\+ b/|^\+' \
+  | awk '/^\+\+\+ b\//{f=substr($0,7);next} {print f": "$0}' \
+  | grep -E "$SECRET" | grep -vE 'TESTKEY|SMOKETEST|EXAMPLE' | cut -d: -f1 | sort -u)
+if [ -n "$hits" ]; then
+  echo "pre-commit: a staged change looks like it contains a secret (values not shown):" >&2
+  printf '%s\n' "$hits" | sed 's/^/  /' >&2
   exit 1
 fi
 exit 0

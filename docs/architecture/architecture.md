@@ -1,5 +1,7 @@
 # Architecture — career-OS Job Application Tracker
 
+> **v1 architecture. For v2 see `docs/plans/product_technical_plan.md` §2 and ADRs 0017–0036.**
+
 > Status: **v4, decisions confirmed 2026-10-29** (Python + FastAPI backend; gates reviewed; OpenAI as an optional provider) · Written 2026-10-28
 > Audience: an engineer joining the project. Read this first, then `docs/plans/implementation.md` (the build contract with literal code). Section references like "plan §10.7" point there.
 > Product scope: `docs/product_brief.md`. Resume process the code must reproduce: `docs/reference/resume-build-process.md`.

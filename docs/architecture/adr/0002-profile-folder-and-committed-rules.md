@@ -1,6 +1,6 @@
 # 0002 — Profile folder for personal data, rules/*.json for policy
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0022
 **Date:** 2026-10-29
 
 ## Context

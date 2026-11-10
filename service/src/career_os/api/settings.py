@@ -55,11 +55,16 @@ def spend(request: Request) -> Spend:
     return Spend(monthUsd=round(usd, 4), capUsd=cap, calls=calls, byStep=rows)
 
 
+def allow_fake() -> bool:
+    """The fake provider is for tests and e2e only; the API layer reads the flag, never `domain/`."""
+    return os.environ.get("CAREER_OS_ALLOW_FAKE") == "1"
+
+
 def _out(request: Request) -> SettingsOut:
     s = request.app.state.repo.settings()
     return SettingsOut(
         values={k: s[k] for k in EDITABLE},
-        models=models_by_provider(list(request.app.state.rules.pricing.models)),
+        models=models_by_provider(list(request.app.state.rules.pricing.models), allow_fake()),
         keys={
             "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "openai": bool(os.environ.get("OPENAI_API_KEY")),
@@ -80,7 +85,9 @@ def patch_settings(body: dict[str, str | int | float], request: Request) -> Sett
     if unknown:
         raise HTTPException(422, f"unknown setting: {', '.join(unknown)}.")
     changes = {k: str(v).strip() for k, v in body.items()}
-    errors = validate_settings(repo.settings() | changes, list(request.app.state.rules.pricing.models))
+    errors = validate_settings(
+        repo.settings() | changes, list(request.app.state.rules.pricing.models), allow_fake()
+    )
     if errors:
         raise HTTPException(422, " ".join(errors))
     repo.update_settings(changes)

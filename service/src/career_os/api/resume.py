@@ -3,6 +3,7 @@
 The route runs pdflatex and two model calls before it answers (`def`, so FastAPI runs it in its thread pool).
 """
 
+import dataclasses
 import logging
 from datetime import UTC, datetime
 from typing import Literal
@@ -14,6 +15,8 @@ from pydantic import BaseModel
 from career_os.domain.models import Job
 from career_os.latex.fit import LatexUnavailable
 from career_os.llm.client import Llm, LlmError, SpendCapReached
+from career_os.obs import feedback
+from career_os.twin_paths import effective_twin_root
 from career_os.worker.resume_edit import BUSY, EditError, apply_manual_edit, job_lock
 
 router = APIRouter(prefix="/jobs", tags=["resume"])
@@ -74,6 +77,12 @@ def llm_for(request: Request) -> Llm:
     return st.llm or Llm(st.repo, st.rules.pricing, st.repo.settings)
 
 
+def effective_cfg(request: Request):
+    """The app config with the Twin folder the user set in Settings (ADR-0022), for profile loading."""
+    st = request.app.state
+    return dataclasses.replace(st.cfg, twin_root=effective_twin_root(st.cfg, st.repo.settings()))
+
+
 def refusal(e: EditError) -> JSONResponse:
     return JSONResponse(status_code=e.status, content={"detail": e.detail, **e.extra})
 
@@ -91,10 +100,13 @@ def refusal(e: EditError) -> JSONResponse:
 )
 def edit_resume(job_id: int, body: ResumeEdit, request: Request) -> ResumeEditOut | JSONResponse:
     st = request.app.state
+    cfg = effective_cfg(request)
     try:
         with job_lock(job_id):
+            previous = st.repo.current_artifacts(job_id).get("tex")
+            before = (cfg.data_dir / previous["path"]).read_text(encoding="utf-8") if previous else None
             out = apply_manual_edit(
-                st.cfg,
+                cfg,
                 st.rules,
                 st.repo,
                 job_id,
@@ -110,6 +122,16 @@ def edit_resume(job_id: int, body: ResumeEdit, request: Request) -> ResumeEditOu
         return JSONResponse(status_code=503, content={"detail": str(e)})
     except LlmError as e:
         return JSONResponse(status_code=502, content={"detail": str(e)})
+    if before is not None:
+        feedback.record(
+            st.repo,
+            "edited",
+            subject_type="job",
+            subject_id=job_id,
+            before=before,
+            after=body.tex,
+            detail={"via": "put_resume", "version": out["version"]},
+        )
     log.info("job %s resume edited: version %s", job_id, out["version"])
     return ResumeEditOut.model_validate(out)
 
@@ -172,6 +194,17 @@ def regenerate(job_id: int, body: RegenerateBody, request: Request) -> Regenerat
             req = body.section if body.scope == "section" else "all"
             if not repo.request_regeneration(job_id, req, datetime.now(UTC).isoformat()):
                 raise EditError(409, "the job changed meanwhile; reload")
+            feedback.record(
+                repo,
+                "regenerated",
+                subject_type="job",
+                subject_id=job_id,
+                detail={
+                    "scope": body.scope,
+                    "section": body.section,
+                    "confirmedOverwrite": body.confirmOverwrite,
+                },
+            )
     except EditError as e:
         return refusal(e)
     log.info("job %s regenerate requested: %s", job_id, body.scope)

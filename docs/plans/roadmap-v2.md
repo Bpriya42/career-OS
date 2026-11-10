@@ -1,5 +1,7 @@
 # Roadmap v2 — from tracker to job-search operating system
 
+> **Superseded where it differs by `product_brief_v2.md` and the v2 plans.**
+
 > Status: DRAFT · Written 2026-11-04 · Extends `implementation.md` §14 (Phases 0–5) and amends `product_brief.md` §5 (non-goals) and §13 (phasing).
 > Goal it serves: a full-time offer by early February 2027. Every phase below is judged by one question: **does it raise applied→screen or screen→offer?**
 

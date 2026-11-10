@@ -1,0 +1,54 @@
+{
+  "audit": {
+    "version": "1",
+    "hash": "4c5945fd88d4a3d3"
+  },
+  "autofix": {
+    "version": "1",
+    "hash": "fc97fc277adc448f"
+  },
+  "contest_match": {
+    "version": "1",
+    "hash": "e484c3c9da5e99ba"
+  },
+  "contest_rewrite": {
+    "version": "1",
+    "hash": "02fb7ecd990b3091"
+  },
+  "fit_edit": {
+    "version": "1",
+    "hash": "f1c9eb99f0b9ee59"
+  },
+  "kit": {
+    "version": "1",
+    "hash": "b26f1673e4133b49"
+  },
+  "preamble": {
+    "version": "1",
+    "hash": "d0d476b31e5134dd"
+  },
+  "regenerate_section": {
+    "version": "1",
+    "hash": "d793f86c49a0fa7f"
+  },
+  "research": {
+    "version": "1",
+    "hash": "bb367680635b0809"
+  },
+  "resume": {
+    "version": "1",
+    "hash": "c925dd63ac189e67"
+  },
+  "score": {
+    "version": "1",
+    "hash": "762a9975881b37aa"
+  },
+  "screening": {
+    "version": "1",
+    "hash": "5f6059afa04faaeb"
+  },
+  "truth_fix": {
+    "version": "1",
+    "hash": "fc97fc277adc448f"
+  }
+}

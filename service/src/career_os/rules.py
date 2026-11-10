@@ -196,6 +196,7 @@ class ModelPrice(BaseModel):
 class Pricing(BaseModel):
     models: dict[str, ModelPrice]
     webSearchPer1000: dict[str, float]
+    typicalTokens: dict[str, dict[str, int]] = {}
 
 
 class Rules(BaseModel):
@@ -205,6 +206,7 @@ class Rules(BaseModel):
     pricing: Pricing
     networking: NetworkingRules
     rulesVersion: str = ""  # short hash of scoring.json + gates.json, stored with every score
+    fileVersions: dict[str, str] = {}  # rules/*.json file name -> 12-hex content hash
 
 
 def load_rules(rules_dir: Path) -> Rules:
@@ -218,6 +220,9 @@ def load_rules(rules_dir: Path) -> Rules:
         pricing=Pricing.model_validate_json(read("pricing.json")),
         networking=NetworkingRules.model_validate_json(read("networking.json")),
         rulesVersion=rules_version(rules_dir),
+        fileVersions={
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()[:12] for p in sorted(rules_dir.glob("*.json"))
+        },
     )
 
 
@@ -226,3 +231,7 @@ def rules_version(rules_dir: Path) -> str:
     for name in ("scoring.json", "gates.json"):
         h.update((rules_dir / name).read_bytes())
     return h.hexdigest()[:12]
+
+
+def rule_ref(rules: Rules, file: str) -> str:
+    return f"{file}@{rules.fileVersions[file]}"

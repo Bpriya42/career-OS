@@ -23,7 +23,7 @@ def test_switch_screening_to_openai_and_back(client) -> None:
         "openai",
         "gpt-6-luna",
     )
-    assert body["values"]["provider.generation"] == "anthropic"  # the other step is untouched
+    assert body["values"]["provider.resume"] == "anthropic"  # the other groups are untouched
     body = client.patch(
         "/settings", json={"provider.screening": "anthropic", "model.screening": "claude-haiku-5-5"}
     )
@@ -36,7 +36,7 @@ def test_switch_screening_to_openai_and_back(client) -> None:
         ({"provider.screening": "openai"}, "is not a openai model"),  # model still a Claude ID
         ({"model.screening": "gpt-6-luna"}, "is not a anthropic model"),
         ({"provider.screening": "openai", "model.screening": "gpt-unpriced"}, "has no price"),
-        ({"provider.screening": "gemini"}, "must be one of anthropic, openai"),
+        ({"provider.screening": "gemini"}, "must be one of anthropic, openai."),
         ({"effort.screening": "extreme"}, "effort.screening must be one of"),
         ({"fit.reviewBandFloor": 80}, "must be below fit.passCutoff"),
         ({"spend.monthlyCapUsd": -1}, "must be 0 or more"),
@@ -45,6 +45,14 @@ def test_switch_screening_to_openai_and_back(client) -> None:
         ({"fit.passCutoff": "high"}, "fit.passCutoff must be a whole number."),
         ({"resume.sendThreshold": 101}, "resume.sendThreshold must be 0–100."),
         ({"verdict.freshPostingHours": 0}, "verdict.freshPostingHours must be positive."),
+        ({"provider.kit": "fake", "model.kit": "fake"}, "must be one of anthropic, openai."),  # needs env
+        ({"obs.payloadRetentionDays": 0}, "obs.payloadRetentionDays must be 1–3650."),
+        ({"obs.logMaxMb": 1001}, "obs.logMaxMb must be 1–1000."),
+        ({"obs.maxDiskMb": 49}, "obs.maxDiskMb must be 50–100000."),
+        ({"insights.minGroupSize": 0}, "insights.minGroupSize must be 1–1000."),
+        ({"dev.enabled": "yes"}, "dev.enabled must be true or false."),
+        ({"twin.root": "C:/definitely/not/here"}, "twin.root must be your Twin folder"),
+        ({"model.audit": "claude-unpriced-1"}, "has no price"),
         ({"nope": "x"}, "unknown setting: nope"),
     ],
 )
@@ -95,3 +103,58 @@ def test_two_errors_are_reported_together_as_sentences(client) -> None:
         "resume.sendThreshold must be 0–100."
         " spend.monthlyCapUsd must be 0 or more (0 pauses every new model call)."
     )
+
+
+def test_six_groups_with_fresh_install_defaults(client) -> None:
+    v = client.get("/settings").json()["values"]
+    for group in ("screening", "research", "kit", "resume", "audit", "outreach"):
+        assert v[f"provider.{group}"] == "anthropic"
+    assert [v[f"model.{g}"] for g in ("screening", "research", "kit", "outreach")] == ["claude-haiku-5-5"] * 4
+    assert [v[f"model.{g}"] for g in ("resume", "audit")] == ["claude-opus-5-5"] * 2
+    assert [v[f"effort.{g}"] for g in ("screening", "research", "kit", "resume", "audit", "outreach")] == [
+        "low", "medium", "medium", "high", "high", "low"
+    ]  # fmt: skip
+    assert v["spend.monthlyCapUsd"] == "15"
+    assert not [k for k in v if k.endswith(".generation")]
+    assert v["twin.gitCommit"] == "true" and v["dev.enabled"] == "false" and v["obs.maxDiskMb"] == "500"
+
+
+def test_fake_provider_needs_the_env_flag(client, monkeypatch) -> None:
+    monkeypatch.delenv("CAREER_OS_ALLOW_FAKE", raising=False)
+    assert "fake" not in client.get("/settings").json()["models"]
+    patch = {"provider.kit": "fake", "model.kit": "fake"}
+    assert client.patch("/settings", json=patch).status_code == 422
+    monkeypatch.setenv("CAREER_OS_ALLOW_FAKE", "1")
+    assert client.get("/settings").json()["models"]["fake"] == ["fake"]
+    body = client.patch("/settings", json=patch).json()
+    assert (body["values"]["provider.kit"], body["values"]["model.kit"]) == ("fake", "fake")
+
+
+def test_twin_root_must_hold_the_master_resume(client, tmp_path) -> None:
+    assert client.patch("/settings", json={"twin.root": ""}).status_code == 200  # empty is allowed
+    assert client.patch("/settings", json={"twin.root": str(tmp_path)}).status_code == 422
+    (tmp_path / "02_Resume_System").mkdir()
+    (tmp_path / "02_Resume_System" / "Master_Resume.md").write_text("x", encoding="utf-8")
+    assert client.patch("/settings", json={"twin.root": str(tmp_path)}).status_code == 200
+
+
+def test_spend_leaves_cap_blocked_calls_out(client) -> None:
+    from dataclasses import replace
+    from datetime import UTC, datetime
+
+    from career_os.db.repos.obs import ObsRepo
+    from career_os.obs.trace import LlmCallRow
+
+    repo = ObsRepo(client.app.state.repo)
+    at = datetime.now(UTC).isoformat()
+    row = LlmCallRow(
+        "u1", None, None, "anthropic", "m", None, None, "sent_step", "1", "h", 1, 1, 0, 0, 0, 0.01, 1,
+        "ok", None, 0, None, None, None, None, "t.json.gz", at,
+    )  # fmt: skip
+    repo.insert_llm_call(row)
+    repo.insert_llm_call(
+        replace(row, call_uid="u2", prompt_id="blocked_step", status="cap_blocked", cost_usd=0.0)
+    )
+    spend = client.get("/spend").json()
+    assert spend["calls"] == 1
+    assert [r["step"] for r in spend["byStep"]] == ["sent_step"]

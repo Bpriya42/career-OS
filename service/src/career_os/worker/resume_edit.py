@@ -21,14 +21,17 @@ from career_os.domain.page_metrics import FillReport, parse_page_metrics
 from career_os.domain.truth import manual_stage0
 from career_os.latex.checks import entry_texts, item_texts, static_checks
 from career_os.latex.fit import Compiler, run_compile
-from career_os.llm.client import Llm
+from career_os.llm.client import Llm, Subject
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import AuditResult, ScoreResult
+from career_os.obs.trace import new_run_uid
 from career_os.profile import load_profile
+from career_os.prompts.audit import PROMPT as AUDIT_PROMPT
 from career_os.prompts.audit import audit_prompt
+from career_os.prompts.scoring import PROMPT as SCORING_PROMPT
 from career_os.prompts.scoring import scoring_prompt
 from career_os.render.scorecard import format_points, render_manual_edit, render_scorecard
-from career_os.worker.generate import clamp_scores
+from career_os.worker.generate import clamp_scores, store_provenance
 from career_os.worker.versions import RESUME_KINDS, archive_current, record
 
 PREAMBLE_PROBLEM = "preamble differs from the template"
@@ -93,7 +96,7 @@ def apply_manual_edit(
     if base_version != current["tex"]["version"]:
         raise EditError(409, f"resume changed since version {base_version}; reload")
     # 2. static checks: warnings, and a preamble difference needs the user's confirmation
-    profile = load_profile(cfg.profile_dir, rules.lanes)
+    profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
     pf = rules.scoring.pageFit
     warnings = static_checks(tex, profile.template.text, pf.minBulletsPerEntry, pf.maxBulletsPerEntry)
     if PREAMBLE_PROBLEM in warnings and not confirm_preamble:
@@ -136,16 +139,22 @@ def apply_manual_edit(
         }
         failures = manual_stage0(item_texts(tex) + entry_texts(tex), fact_files)
         run_id = repo.start_run(job_id, "rescore")
+        run_uid = new_run_uid()  # a manual edit is its own run
+        repo.set_run_uid(run_id, run_uid)
         repo.save_profile_hashes(run_id, opened)
+        subject = Subject("job", job_id)
         try:
             audit = llm.structured(
-                step="generation",
-                run_id=run_id,
-                purpose="audit",
+                group="audit",
+                prompt=AUDIT_PROMPT,
+                subject=subject,
+                run_uid=run_uid,
+                pipeline_run_id=None,
+                twin_hashes=opened,
                 system_text=system_text,
                 user=audit_prompt(tex, manual=True),
                 schema=AuditResult,
-            )
+            ).value
             model_fails = [f"{f.resumeText} ({f.reason})" for f in audit.failures]
             if audit.verdict == "FAIL" and not model_fails:
                 model_fails = ["model audit returned FAIL with no detail"]  # fail closed
@@ -158,13 +167,16 @@ def apply_manual_edit(
                 else "Stage 0 failed; the system reports that. Score the other criteria as written."
             )
             raw = llm.structured(
-                step="generation",
-                run_id=run_id,
-                purpose="score",
+                group="audit",
+                prompt=SCORING_PROMPT,
+                subject=subject,
+                run_uid=run_uid,
+                pipeline_run_id=None,
+                twin_hashes=opened,
                 system_text=system_text,
                 user=scoring_prompt(tex, row["jd_text"], int(row["keyword_coverage"] or 0), note),
                 schema=ScoreResult,
-            )
+            ).value
         except BaseException as e:
             repo.finish_run(run_id, "failed", str(e))
             raise
@@ -190,6 +202,11 @@ def apply_manual_edit(
             versions[kind] = record(cfg, repo, job_id, kind, folder / names[kind], "manual_edit")
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # build junk and anything left from a failure
+
+    # per-line provenance of the new resume: no claims list, each line is matched to the fact files (PRE-2)
+    kit_out = repo.last_outputs_with(job_id, "generation", "kit")
+    keywords = [k["keyword"] for k in (kit_out or {}).get("kit", {}).get("kit", {}).get("keywords", [])]
+    store_provenance(repo, job_id, versions["tex"], tex, None, fact_files, keywords, run_uid)
 
     # 7. never demoted: a banner when the score is below the threshold or Stage 0 failed
     total = s["total"]

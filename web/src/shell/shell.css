@@ -1,0 +1,12 @@
+/* Shell and Settings styling; colours come from theme.css tokens. */
+.logo{text-decoration:none;color:inherit}
+.btn.settings-btn{display:inline-flex;align-items:center;text-decoration:none}
+.more .more-item{border:0;background:none;min-height:48px;padding:0 14px;font-weight:700;display:flex;align-items:center;gap:10px;color:var(--fg);text-decoration:none}
+.more .more-item+.more-item{border-top:1.5px solid var(--rule)}
+.hood{font-family:var(--mono);font-size:11px;background:var(--hl-purple);color:#111111;border:1.5px dashed var(--line);padding:2px 6px;margin-top:6px;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+.field-errors{margin:0;padding-left:18px;color:var(--bad);font-weight:700;font-size:14px}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+.settings-panel{display:flex;flex-direction:column;gap:10px}
+.model-row{display:grid;grid-template-columns:minmax(120px,1fr) repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.dev-panel summary{cursor:pointer;min-height:28px}
+@media (max-width:720px){.btn.settings-btn{display:none}.model-row{grid-template-columns:1fr 1fr}.model-row>:first-child{grid-column:1/-1}.settings-grid{grid-template-columns:1fr}}

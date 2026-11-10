@@ -22,12 +22,15 @@ class Config:
     latex_bin: str | None
     api_key_set: bool
     openai_key_set: bool = False
+    twin_root: Path | None = (
+        None  # TWIN_ROOT env; twin_paths.effective_twin_root prefers the twin.root setting
+    )
 
 
 def load_config() -> Config:
     load_dotenv(REPO / ".env")
-    data = REPO / "data"
-    data.mkdir(exist_ok=True)
+    data = Path(os.environ["CAREER_OS_DATA_DIR"]) if os.environ.get("CAREER_OS_DATA_DIR") else REPO / "data"
+    data.mkdir(parents=True, exist_ok=True)
     token = os.environ.get("SERVICE_TOKEN", "").strip()
     if not token:
         tf = data / "token.txt"
@@ -48,4 +51,5 @@ def load_config() -> Config:
         latex_bin=latex,
         api_key_set=bool(os.environ.get("ANTHROPIC_API_KEY")),
         openai_key_set=bool(os.environ.get("OPENAI_API_KEY")),
+        twin_root=Path(t) if (t := os.environ.get("TWIN_ROOT", "").strip()) else None,
     )

@@ -37,3 +37,8 @@ Never drop the font below 9pt or margins below 0.3in, and never change the pream
 {tex}
 </resume_tex>
 """  # noqa: E501
+
+
+from career_os.obs.prompts import PromptSpec  # noqa: E402
+
+PROMPT = PromptSpec(id="fit_edit", version="1", module=__name__, includes=("career_os.prompts.preamble",))

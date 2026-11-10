@@ -11,6 +11,7 @@ from career_os.domain.capability import (
     assess_requirements,
     compute_capability,
 )
+from career_os.domain.decision import Decision
 from career_os.domain.gates import (
     GateReport,
     GateResult,
@@ -32,11 +33,14 @@ from career_os.domain.preferences import (
     salary_bucket,
 )
 from career_os.domain.routing import route_after_screening, route_title_gate
-from career_os.llm.client import Llm
+from career_os.llm.client import Llm, Subject
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import ExperienceReading, LocationReading, ScreeningResult, WorkAuthReading
+from career_os.obs import decisions
 from career_os.profile import ProfileSettings, load_profile
+from career_os.prompts.screening import PROMPT as SCREENING_PROMPT
 from career_os.prompts.screening import screening_prompt
+from career_os.rules import rule_ref
 from career_os.worker.steps import RunContext, run_guarded
 
 ENTRY_TITLE = ("new grad", "entry", "junior", "associate", "early career", "university grad", " i ", " 1 ")
@@ -50,7 +54,7 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
     if not repo.claim(job_id, "awaiting_screening", "screening"):
         return  # another worker took it, or the user moved it meanwhile
     run_id = repo.start_run(job_id, "screening")
-    ctx = RunContext(repo, run_id, job_id, failed_status="screening_failed")
+    ctx = RunContext(repo, run_id, job_id, failed_status="screening_failed", kind="screening")
 
     def body() -> None:
         now = datetime.now(UTC)
@@ -68,9 +72,10 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
             report = GateReport([title_gate], title_flags)
             route = route_title_gate(title_gate)
             repo.apply_screening(job_id, lane=lane, report=report, score=None, route=route, at=now)
+            _record_routing(repo, rules, job_id, report, None, route, pass_cutoff, review_floor)
             return
 
-        profile = load_profile(cfg.profile_dir, rules.lanes)
+        profile = load_profile(cfg.profile_dir, rules.lanes, twin_root=cfg.twin_root)
         lanes = [lane.primary] + ([lane.secondary] if lane.secondary else [])
         system_text, opened = ground_truth_system(profile, lanes)
         repo.save_profile_hashes(run_id, opened)
@@ -79,15 +84,18 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
         res = ctx.step(
             "screen",
             lambda: model.structured(
-                step="screening",
-                run_id=run_id,
-                purpose="screening",
+                group="screening",
+                prompt=SCREENING_PROMPT,
+                subject=Subject("job", job_id),
+                run_uid=ctx.run_uid,
+                pipeline_run_id=run_id,
+                twin_hashes=opened,
                 system_text=system_text,
                 user=screening_prompt(
                     job, lane, profile.settings, labels.__getitem__, rules.scoring, senior_title=senior
                 ),
                 schema=ScreeningResult,
-            ).model_dump(mode="json"),
+            ).value.model_dump(mode="json"),
         )
         res = ScreeningResult.model_validate(res)
         no_jd = not job.jdText.strip()
@@ -129,8 +137,33 @@ def run_screening(cfg, rules, repo, job_id: int, llm: Llm | None = None) -> None
             report, score.capability, holds(rules.gates, flags), pass_cutoff, review_floor
         )
         repo.apply_screening(job_id, lane=lane, report=report, score=score, route=route, at=now)
+        _record_routing(repo, rules, job_id, report, score, route, pass_cutoff, review_floor)
 
     run_guarded(ctx, body)
+
+
+def _record_routing(
+    repo, rules, job_id: int, report, score, route, pass_cutoff: int, review_floor: int
+) -> None:
+    """D:routing (TP ADR-0031): the inputs and rule version behind the route."""
+    decisions.record(
+        repo,
+        Decision(
+            kind="routing",
+            subject_type="job",
+            subject_id=job_id,
+            inputs={
+                "fitTotal": score.capability.low if score is not None else None,
+                "fitHigh": score.capability.high if score is not None else None,
+                "gates": {g.gate: g.outcome for g in report.gates},
+                "passCutoff": pass_cutoff,
+                "reviewBandFloor": review_floor,
+            },
+            rule_ref=rule_ref(rules, "scoring.json"),
+            result={"to": route.to, "reason": route.reason},
+            result_key=route.to,
+        ),
+    )
 
 
 def model_gates(rules, title: str, location, experience, wa) -> list[GateResult]:

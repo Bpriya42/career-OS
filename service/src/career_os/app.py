@@ -5,11 +5,29 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from career_os.api import artifacts, contacts, funnel, health, jobs, meta, resume, settings
+from career_os.api import (
+    artifacts,
+    contacts,
+    contests,
+    errors,
+    estimate,
+    funnel,
+    health,
+    jobs,
+    meta,
+    resume,
+    settings,
+    signals,
+    status,
+    tasks,
+    truth,
+    webapp,
+)
 from career_os.api.auth import require_token
 from career_os.config import Config, load_config
 from career_os.db.migrate import migrate
 from career_os.db.repo import Repo
+from career_os.obs import logging as obs_logging
 from career_os.rules import load_rules
 from career_os.worker.loop import Worker
 
@@ -26,6 +44,7 @@ class _DropQueryString(logging.Filter):
 
 def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     cfg = cfg or load_config()
+    obs_logging.configure(cfg.data_dir, cfg.token)  # JSONL logs under data/logs, once per process
     rules = load_rules(cfg.rules_dir)  # invalid rules → exception → process exits
     migrate(cfg.db_path)
     repo = Repo(cfg.db_path, {k: v.label for k, v in rules.lanes.lanes.items()})
@@ -55,7 +74,9 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
         allow_headers=["authorization", "content-type"],
     )
+    errors.install(app)
     app.include_router(health.router)  # no auth
+    app.include_router(webapp.router)  # no token: it issues the session cookie
     protected = [Depends(require_token)]
     for r in (
         jobs.router,
@@ -65,6 +86,12 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         funnel.router,
         settings.router,
         meta.router,
+        status.router,
+        estimate.router,
+        signals.router,
+        tasks.router,
+        truth.router,
+        contests.router,
     ):
         app.include_router(r, dependencies=protected)
     return app

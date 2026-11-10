@@ -6,13 +6,13 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { alias: { "@shared": r("../shared") } },
   build: {
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {
       input: {
         popup: r("./src/popup/index.html"),
-        board: r("./src/board/index.html"),
         options: r("./src/options/index.html"),
         background: r("./src/background.ts"),
       },
