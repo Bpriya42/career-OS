@@ -6,8 +6,8 @@ def test_health_twin_block(client, cfg) -> None:
     assert body["twin"]["ok"] is True
     assert body["twin"]["root"] == str(cfg.twin_root)
     assert body["twin"]["gitRepo"] is False  # the temp copy is not a repo
-    assert body["node"] == {"ok": False, "version": None}
-    assert body["careerOps"]["ok"] is False
+    assert set(body["node"]) == {"ok", "version"}  # filled by the bridge (WP B3); depends on this machine
+    assert set(body["careerOps"]) == {"ok", "commit", "nodeModules", "playwright"}
     assert isinstance(body["web"]["built"], bool)
 
 
