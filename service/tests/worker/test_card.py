@@ -62,11 +62,24 @@ def calls(client) -> int:
     return client.get("/spend").json()["calls"]
 
 
-NOW = datetime.now(UTC)
+def now() -> datetime:
+    """The reference instant, read at test time (never at import: a run can cross midnight UTC)."""
+    return datetime.now(UTC)
+
+
+def pin_card_clock(monkeypatch, instant: datetime) -> None:
+    """Makes the card worker's datetime.now(UTC) return `instant`, so test and code share one clock."""
+
+    class Pinned(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant if tz is None else instant.astimezone(tz)
+
+    monkeypatch.setattr("career_os.worker.card.datetime", Pinned)
 
 
 def test_golden_13_big_tech_fresh_no_contacts(client, gen_job) -> None:
-    job = card(client, gen_job(NOW - timedelta(hours=5), company_type="big_tech"))
+    job = card(client, gen_job(now() - timedelta(hours=5), company_type="big_tech"))
     assert (job["verdict"], job["column"]) == ("Apply now", "to_apply")
     assert job["firstMove"]["move"] == BIG_TECH_FRESH and job["firstMove"]["frame"] == "Hiring manager"
     assert job["referralFirst"] is False
@@ -74,7 +87,7 @@ def test_golden_13_big_tech_fresh_no_contacts(client, gen_job) -> None:
 
 
 def test_golden_14_big_tech_old_no_contacts_is_not_blocked(client, gen_job) -> None:
-    job = card(client, gen_job(NOW - timedelta(days=3), company_type="big_tech"))
+    job = card(client, gen_job(now() - timedelta(days=3), company_type="big_tech"))
     assert job["verdict"] == "Apply now"  # no referral rule: capability decides
     assert (job["column"], job["processingStatus"]) == ("to_apply", "ready")  # resume generated
     assert job["referralFirst"] is True  # the "Referral helpful" badge
@@ -83,7 +96,7 @@ def test_golden_14_big_tech_old_no_contacts_is_not_blocked(client, gen_job) -> N
 
 
 def test_golden_15_committed_referral_clears_the_badge_without_a_model_call(client, gen_job) -> None:
-    job_id = gen_job(NOW - timedelta(days=3), company_type="big_tech")
+    job_id = gen_job(now() - timedelta(days=3), company_type="big_tech")
     before = calls(client)
     client.post(
         f"/jobs/{job_id}/contacts",
@@ -98,7 +111,7 @@ def test_golden_15_committed_referral_clears_the_badge_without_a_model_call(clie
 
 
 def test_golden_16_growth_old_contact_replied(client, gen_job) -> None:
-    job_id = gen_job(NOW - timedelta(days=3), company_type="growth")
+    job_id = gen_job(now() - timedelta(days=3), company_type="growth")
     # a contact at the same company counts even when it is not linked to the job (§9.5)
     contact = client.post(
         "/contacts", json={"name": "Sam Example", "company": "acme robotics", "status": "messaged"}
@@ -113,8 +126,16 @@ def test_golden_16_growth_old_contact_replied(client, gen_job) -> None:
     assert card(client, job_id)["card"]["access"] == "cold"
 
 
-def test_golden_17_date_only_yesterday_is_fresh_two_days_is_not(client, gen_job) -> None:
-    yesterday = (NOW - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+@pytest.mark.parametrize(
+    "instant",
+    [datetime(2026, 3, 10, 23, 59, 30, tzinfo=UTC), datetime(2026, 3, 11, 0, 0, 30, tzinfo=UTC)],
+    ids=["just_before_midnight_utc", "just_after_midnight_utc"],
+)
+def test_golden_17_date_only_yesterday_is_fresh_two_days_is_not(
+    client, gen_job, monkeypatch, instant
+) -> None:
+    pin_card_clock(monkeypatch, instant)
+    yesterday = (instant - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     job_id = gen_job(yesterday, date_only=True, company_type="big_tech")
     job = card(client, job_id)
     assert job["card"]["fresh"] is True and job["firstMove"]["move"] == BIG_TECH_FRESH
@@ -126,14 +147,14 @@ def test_golden_17_date_only_yesterday_is_fresh_two_days_is_not(client, gen_job)
 
 
 def test_golden_18_fresh_posting_with_unsupported_central_work_is_skip(client, gen_job) -> None:
-    job = card(client, gen_job(NOW - timedelta(hours=2), central="unsupported"))
+    job = card(client, gen_job(now() - timedelta(hours=2), central="unsupported"))
     assert job["verdict"] == "Skip"  # freshness never rescues a mismatch
     assert job["card"]["verdictReason"] == "The central work of the role is not supported by the fact files."
     assert job["card"]["fresh"] is True
 
 
 def test_editing_a_contact_of_another_company_changes_nothing(client, gen_job) -> None:
-    job_id = gen_job(NOW - timedelta(days=3), company_type="big_tech")
+    job_id = gen_job(now() - timedelta(days=3), company_type="big_tech")
     client.post("/contacts", json={"name": "Lee Example", "company": "Globex Labs", "status": "replied"})
     assert card(client, job_id)["card"]["access"] == "cold"
 
@@ -141,13 +162,13 @@ def test_editing_a_contact_of_another_company_changes_nothing(client, gen_job) -
 def test_job_without_a_kit_has_no_card(client) -> None:
     job = client.post("/jobs", json={"title": "ML Engineer", "company": "Acme Robotics", "source": "manual"})
     job_id = job.json()["job"]["id"]
-    client.patch(f"/jobs/{job_id}", json={"postedAt": NOW.isoformat()})
+    client.patch(f"/jobs/{job_id}", json={"postedAt": now().isoformat()})
     j = card(client, job_id)
     assert j["card"] is None and j["verdict"] is None
 
 
 def test_artifacts_are_served_read_only(client, gen_job) -> None:
-    job_id = gen_job(NOW - timedelta(days=3))
+    job_id = gen_job(now() - timedelta(days=3))
     kit = client.get(f"/jobs/{job_id}/artifacts/kit")
     assert kit.status_code == 200 and kit.text.rstrip().endswith("Verdict: Apply now")
     pdf = client.get(f"/jobs/{job_id}/artifacts/pdf")
