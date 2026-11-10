@@ -7,7 +7,8 @@ import { expect, test } from "@playwright/test";
 const row = (page: import("@playwright/test").Page, title: string) =>
   page.locator("[data-testid^=discover-row-]", { hasText: title });
 
-test("Discover shows the scan strip, three groups with counts, and Skip collapsed", async ({ page }) => {
+test("Discover shows the scan strip, three groups with counts, and Skip collapsed", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "desktop runs first; later tests change the seeded rows");
   await page.goto("jobs/discover");
   await expect(page.getByTestId("discover-strip")).toContainText("companies ·");
   await expect(page.getByTestId("discover-strip")).toContainText("seen →");
@@ -25,7 +26,8 @@ test("Discover shows the scan strip, three groups with counts, and Skip collapse
   await expect(page.getByTestId("jobs-tab-discover")).toContainText("5");
 });
 
-test("Why didn't I see…? shows reasons and Board health shows the failing board", async ({ page }) => {
+test("Why didn't I see…? shows reasons and Board health shows the failing board", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "desktop runs first; later tests change the seeded rows");
   await page.goto("jobs/discover");
   await expect(page.getByTestId("discover-why-count")).toHaveText("4 filtered out this scan");
   await expect(page.getByTestId("discover-why-reasons")).toContainText("Senior / off-target title");
