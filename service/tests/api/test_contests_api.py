@@ -14,6 +14,7 @@ from career_os.db.repos.contests import ContestRepo
 from career_os.db.repos.truth import TruthRepo
 from career_os.db.repos.twin import TwinRepo
 from career_os.llm.schemas import ContestMatch, ContestRewrite
+from career_os.worker.resume_edit import EditError
 
 INVENTED = r"  \item Invented 99\% metric across 40 teams." + "\n"
 REVIEW = "Reviewed 60 pull requests a quarter and wrote the team's API style guide."
@@ -275,3 +276,85 @@ def test_a_rewrite_that_changes_a_number_is_a_422_and_the_twin_stays_untouched(c
     assert res.status_code == 422 and "number changed: 30" in res.json()["detail"]
     assert (cfg.twin_root / MASTER_REL).read_text(encoding="utf-8") == before
     assert TwinRepo(repo).recent(5) == [] and ContestRepo(repo).get(out["id"])["resolved_at"] is None
+
+
+def _missing_requirement_gap(client, job_id: int) -> str:
+    """Give the job one core requirement labelled Missing; returns its gapKey from GET /gaps."""
+    requirement = {
+        "requirement": "Kubernetes in production",
+        "importance": "core",
+        "label": "Missing",
+        "jdQuote": None,
+        "provingQuote": None,
+        "proofFile": None,
+        "gapNote": "",
+        "note": "",
+    }
+    breakdown = {"version": "v2", "total": 70, "criteria": [], "requirements": [requirement]}
+    with connect(client.app.state.repo.db_path) as c:
+        c.execute("UPDATE jobs SET fit_breakdown = ? WHERE id = ?", (json.dumps(breakdown), job_id))
+    (gap,) = client.get(f"/jobs/{job_id}/gaps").json()["gaps"]
+    assert gap["key"].startswith("req:")
+    return gap["key"]
+
+
+def _req_contest(client, job_id: int, key: str) -> dict:
+    res = client.post(
+        f"/jobs/{job_id}/contests", json={"gapKey": key, "whatYouDid": NEW_FACT, "where": "new"}
+    )
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def test_a_requirement_gap_adds_the_fact_with_no_resume_rewrite(client, ready_job) -> None:
+    repo, cfg = client.app.state.repo, client.app.state.cfg
+    key = _missing_requirement_gap(client, ready_job)
+    stub = use_stub(client, GenStub())  # nothing queued: any model call fails the test
+    out = _req_contest(client, ready_job, key)
+    assert out["result"] == "new_fact" and out["llmCallIds"] == [] and stub.calls == []
+    res = client.post(f"/contests/{out['id']}/confirm", json={})
+    assert res.status_code == 200, res.text
+    ch = res.json()["twinChange"]
+    assert ch is not None and ch["source"] == "contest"
+    assert NEW_SENTENCE in (cfg.twin_root / MASTER_REL).read_text(encoding="utf-8")
+    assert _rows(repo, "SELECT * FROM llm_calls WHERE purpose = 'contest_rewrite'") == []
+    assert stub.calls == []
+    assert ContestRepo(repo).get(out["id"])["twin_change_id"] == ch["id"]
+    (gap,) = client.get(f"/jobs/{ready_job}/gaps").json()["gaps"]
+    assert gap["key"] == key and gap["status"] == "closed"
+
+
+def test_a_confirm_retried_after_a_failed_recompile_links_the_twin_change(
+    client, ready_job, monkeypatch
+) -> None:
+    repo, cfg = client.app.state.repo, client.app.state.cfg
+    line_no = _red_job(client, ready_job)
+    out = _contest(client, ready_job, line_no, NEW_FACT, "new").json()
+    bullet = f"- {NEW_SENTENCE} _(added by you {date.today().isoformat()})_"
+    _confirm_stub(client, NEW_SENTENCE, bullet[2:])
+
+    import career_os.api.contests as contests_api
+
+    real, calls = contests_api.apply_manual_edit, []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise EditError(422, "x")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(contests_api, "apply_manual_edit", flaky)
+    first = client.post(f"/contests/{out['id']}/confirm", json={})
+    assert first.status_code == 422, first.text
+    twin_path = cfg.twin_root / MASTER_REL
+    assert bullet in twin_path.read_text(encoding="utf-8")
+    assert ContestRepo(repo).get(out["id"])["resolved_at"] is None
+
+    _confirm_stub(client, NEW_SENTENCE, bullet[2:])
+    second = client.post(f"/contests/{out['id']}/confirm", json={})
+    assert second.status_code == 200, second.text
+    assert twin_path.read_text(encoding="utf-8").count(bullet) == 1
+    (row,) = TwinRepo(repo).recent(5)
+    assert second.json()["twinChange"]["id"] == row["id"]
+    assert ContestRepo(repo).get(out["id"])["twin_change_id"] == row["id"]
+    assert _feedback(repo)[-1]["detail"]["twinChange"] == row["id"]

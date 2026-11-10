@@ -77,3 +77,13 @@ class ContestRepo(AreaRepo):
         with self.ro() as conn:
             row = conn.execute("SELECT * FROM twin_changes WHERE id = ?", (change_id,)).fetchone()
         return dict(row) if row else None
+
+    def latest_contest_change(self, job_id: int, summary: str) -> int | None:
+        """Id of the newest contest-sourced twin_changes row for a job with this summary, if any."""
+        with self.ro() as conn:
+            row = conn.execute(
+                "SELECT id FROM twin_changes WHERE job_id = ? AND source = 'contest' AND summary = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (job_id, summary),
+            ).fetchone()
+        return row["id"] if row else None
