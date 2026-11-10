@@ -1,0 +1,27 @@
+/* Truth view, contest panel, honest gaps (WP A13). Colours come from theme.css tokens only. */
+.truth-legend{display:flex;flex-wrap:wrap;gap:6px 14px}
+.truth-legend .lg-traced{color:var(--ok);font-weight:700}
+.truth-legend .lg-reworded{color:var(--accent);font-weight:700}
+.truth-legend .lg-red{color:var(--bad);font-weight:700}
+.truth-section{display:flex;flex-direction:column;gap:8px}
+.truth-section h3{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:6px 0 0}
+.truth-line{border:2px solid var(--line);padding:8px 12px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.line-traced{background:var(--ok-bg);color:#111111}
+.line-traced .muted{color:#111111}
+.line-reworded{background:var(--accent-bg);color:#111111}
+.line-reworded .muted{color:#111111}
+.line-red{background:var(--bad-bg);color:#111111;border-color:var(--bad);border-width:3px}
+.line-red .truth-block{font-weight:700;color:#111111}
+.truth-src{border:2px solid var(--line);background:var(--panel);color:var(--fg);padding:6px 10px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.truth-src .muted{color:var(--muted)}
+.truth-actions{display:flex;flex-wrap:wrap;gap:8px}
+.contest-panel{border:2px solid var(--accent);display:flex;flex-direction:column;gap:10px}
+.contest-panel.is-match{border-color:var(--ok)}
+.contest-panel.is-new_fact{border-color:var(--warn)}
+.contest-panel.is-rejected{border-color:var(--bad)}
+.contest-title-match{color:var(--ok)}.contest-title-new_fact{color:var(--warn)}.contest-title-rejected{color:var(--bad)}
+.contest-notice{border:2px solid var(--line);background:var(--sunk);padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.cand-list{display:flex;flex-direction:column;gap:8px;padding:0;margin:0;list-style:none}
+.cand{border:2px solid var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
+.gaps-panel{display:flex;flex-direction:column;gap:8px}
+.gap{border-top:1.5px solid var(--rule);padding-top:8px;display:flex;flex-direction:column;gap:6px}
