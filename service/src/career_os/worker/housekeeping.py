@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+
 from career_os.obs import events, retention
+from career_os.worker.task_handlers import liveness
+
+log = logging.getLogger("career_os.worker")
 
 
 def run_daily(cfg, repo) -> dict[str, int]:
     with events.span(repo, "housekeeping", "daily") as h:
         counts = retention.purge(cfg.data_dir, repo, repo.settings())
         h.detail.update(counts)
+    try:
+        liveness.run(cfg, repo)  # records its own E:housekeeping.liveness; never blocks the purge
+    except Exception:
+        log.warning("liveness re-check failed", exc_info=True)
     return counts
 
 

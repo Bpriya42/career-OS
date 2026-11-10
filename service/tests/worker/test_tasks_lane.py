@@ -26,11 +26,11 @@ def test_nothing_queued_returns_false(cfg, repo, rules) -> None:
 
 
 def test_unknown_kind_fails_with_plain_sentence(cfg, repo, rules) -> None:
-    tid = TasksRepo(repo).enqueue("scan", {}, "user")
+    tid = TasksRepo(repo).enqueue("bogus_kind", {}, "user")
     assert lane.run_one(cfg, rules, repo) is True
     row = TasksRepo(repo).get(tid)
-    assert (row["status"], row["error"], row["attempts"]) == ("failed", "no handler for scan", 1)
-    assert _events(cfg.db_path, "task.scan") == [("started", tid), ("failed", tid)]
+    assert (row["status"], row["error"], row["attempts"]) == ("failed", "no handler for bogus_kind", 1)
+    assert _events(cfg.db_path, "task.bogus_kind") == [("started", tid), ("failed", tid)]
 
 
 def test_handler_result_is_stored_and_span_is_ok(cfg, repo, rules, monkeypatch) -> None:
