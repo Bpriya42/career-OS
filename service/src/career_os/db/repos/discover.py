@@ -84,23 +84,6 @@ class DiscoverRepo(AreaRepo):
             out[k] = out.get(k, 0) + 1
         return out
 
-    def scan_summary(self) -> dict:
-        with self.ro() as conn:
-            run = conn.execute("SELECT * FROM scan_runs ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
-            comp = conn.execute(
-                "SELECT COUNT(*) AS n, COUNT(DISTINCT provider) AS p FROM companies WHERE enabled = 1"
-            ).fetchone()
-            task = conn.execute(
-                "SELECT id FROM worker_tasks WHERE kind = 'scan' AND status IN ('running', 'queued')"
-                " ORDER BY id LIMIT 1"
-            ).fetchone()
-        return {
-            "run": run,
-            "companies": comp["n"],
-            "boards": comp["p"],
-            "task_id": task["id"] if task else None,
-        }
-
     def set_group(self, result_id: int, group: str, *, dismissed: bool) -> None:
         now = _now()
         with self.tx() as conn:
