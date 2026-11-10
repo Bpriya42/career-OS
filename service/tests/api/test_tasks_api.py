@@ -1,7 +1,6 @@
-"""GET /tasks and /tasks/{id} read worker_tasks (TP §4.2); every other Phase B endpoint is a 501 stub."""
+"""GET /tasks and /tasks/{id} read worker_tasks (TP §4.2)."""
 
 import factories
-import pytest
 
 
 def test_lists_and_gets_tasks(client, cfg, repo) -> None:
@@ -14,22 +13,3 @@ def test_lists_and_gets_tasks(client, cfg, repo) -> None:
     one = client.get(f"/tasks/{a}").json()
     assert one["kind"] == "scan" and one["status"] == "queued" and one["result"] is None
     assert client.get("/tasks/999").status_code == 404
-
-
-STUBS = [
-    ("get", "/discover", None),
-    ("get", "/discover/filtered", None),
-    ("post", "/discover/1/evaluate", None),
-    ("post", "/discover/evaluate-all", {"ids": [1]}),
-    ("post", "/discover/1/skip", {"reason": None}),
-    ("post", "/discover/1/restore", None),
-    ("post", "/discover/linkedin-alert", {"text": "x"}),
-]
-
-
-@pytest.mark.parametrize(("method", "path", "body"), STUBS)
-def test_phase_b_endpoints_are_501_stubs(client, method, path, body) -> None:
-    kwargs = {"json": body} if body is not None else {}
-    r = client.request(method.upper(), path, headers={"X-Twin": "1"}, **kwargs)
-    assert r.status_code == 501, r.text
-    assert r.json()["code"] == "not_implemented"
