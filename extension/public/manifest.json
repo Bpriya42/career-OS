@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "career-OS Job Tracker",
-  "version": "0.1.0",
-  "description": "Capture job postings into a local board. Data stays on this machine.",
+  "name": "twin",
+  "version": "0.2.0",
+  "description": "Capture job postings into your local twin. Data stays on this machine.",
   "action": { "default_popup": "src/popup/index.html", "default_title": "Save job" },
   "background": { "service_worker": "background.js", "type": "module" },
   "options_page": "src/options/index.html",

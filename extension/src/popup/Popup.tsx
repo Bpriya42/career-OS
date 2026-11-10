@@ -14,7 +14,11 @@ import {
 
 const STORE_KEY = "popupDraft"; // chrome.storage.session: survives a closed popup, not a browser restart
 
-const boardUrl = (jobId?: number) => chrome.runtime.getURL("src/board/index.html") + (jobId ? `#job=${jobId}` : "");
+// The board lives in the web UI (ADR-0017); the popup only opens it in a new tab on the configured port.
+async function openTwin(path = "today") {
+  const { port = 4317 } = await chrome.storage.local.get(["port"]);
+  await chrome.tabs.create({ url: `http://127.0.0.1:${Number(port) || 4317}/app/${path}` });
+}
 
 async function extractFromTab(tab: chrome.tabs.Tab): Promise<JobDraft | null> {
   if (!tab.id || !/^https?:/.test(tab.url ?? "")) return null;
@@ -84,8 +88,8 @@ export function Popup() {
       <main className="page popup">
         <div className="notice ok">Saved. Screening will start automatically.</div>
         <div className="row">
-          <button className="primary" onClick={() => chrome.tabs.create({ url: boardUrl(result.job.id) })}>
-            Open board
+          <button className="primary" onClick={() => openTwin(`jobs/${result.job.id}`)}>
+            Open twin
           </button>
           <button onClick={manualAdd}>Add another by hand</button>
         </div>
@@ -185,8 +189,8 @@ export function Popup() {
         <button onClick={manualAdd} title="Start an empty draft with no page (FR-4)">
           Manual add
         </button>
-        <button className="link" onClick={() => chrome.tabs.create({ url: boardUrl() })}>
-          Board
+        <button className="link" onClick={() => openTwin("today")}>
+          Open twin
         </button>
       </div>
     </main>
@@ -199,7 +203,7 @@ function DuplicateNotice(props: { dups: JobSummary[]; labels?: Meta["labels"]; o
       {props.dups.map((d) => (
         <div key={d.id} className="row spread">
           <span>{duplicateMessage(d, props.labels)}</span>
-          <button className="link" onClick={() => chrome.tabs.create({ url: boardUrl(d.id) })}>
+          <button className="link" onClick={() => openTwin(`jobs/${d.id}`)}>
             Open card
           </button>
         </div>

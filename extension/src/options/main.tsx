@@ -4,20 +4,17 @@ import { createRoot } from "react-dom/client";
 import { callService } from "../messages";
 import type { Health, Meta } from "../types";
 import "../ui.css";
-import { Models } from "./Models";
 
 function Options() {
   const [port, setPort] = useState("4317");
   const [token, setToken] = useState("");
   const [saved, setSaved] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; lines: string[] } | null>(null);
-  const [connected, setConnected] = useState(false);
 
   useEffect(() => {
     chrome.storage.local.get(["port", "token"]).then((s) => {
       if (s.port) setPort(String(s.port));
       if (s.token) setToken(String(s.token));
-      if (s.token) callService({ path: "/meta" }).then((r) => setConnected(r.ok));
     });
   }, []);
 
@@ -42,7 +39,6 @@ function Options() {
     const auth = await callService<Meta>({ path: "/meta" });
     lines.unshift(auth.ok ? "Connected. Token accepted." : `Service is running, but: ${auth.error}`);
     setResult({ ok: auth.ok, lines });
-    setConnected(auth.ok);
   };
 
   return (
@@ -69,7 +65,6 @@ function Options() {
           ))}
         </div>
       )}
-      {connected && <Models />}
     </main>
   );
 }
