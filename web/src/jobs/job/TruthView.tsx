@@ -151,7 +151,7 @@ export function TruthView({ job, onChanged }: { job: Job; onChanged?: () => void
           onCancel={() => setOpen(null)}
         />
       )}
-      <GapsPanel gaps={gaps.data} onContest={(gapKey) => { setError(null); setOpen({ kind: "contest", target: { gapKey } }); }} />
+      <GapsPanel gaps={gaps.data} error={gaps.error} onRetry={() => void gaps.reload()} onContest={(gapKey) => { setError(null); setOpen({ kind: "contest", target: { gapKey } }); }} />
     </>
   );
 }

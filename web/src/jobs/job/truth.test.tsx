@@ -89,16 +89,25 @@ describe("SourceBox", () => {
 describe("GapsPanel", () => {
   it("shows None open when nothing is open", () => {
     const g: GapList = { gaps: [{ key: "req:1", requirement: "HL7", suggestion: "x", status: "contested", contestId: 1 }] };
-    mount(<GapsPanel gaps={g} onContest={() => {}} />);
+    mount(<GapsPanel gaps={g} error={null} onRetry={() => {}} onContest={() => {}} />);
     expect(text("gaps-none")).toBe("None open");
   });
   it("lists an open gap with its suggestion and a Contest this gap button", () => {
     const onContest = vi.fn();
     const g: GapList = { gaps: [{ key: "req:ab12", requirement: "HL7/FHIR", suggestion: "Mention it as something you are learning.", status: "open", contestId: null }] };
-    mount(<GapsPanel gaps={g} onContest={onContest} />);
+    mount(<GapsPanel gaps={g} error={null} onRetry={() => {}} onContest={onContest} />);
     expect(text("gap-req:ab12")).toContain("Mention it as something you are learning.");
     act(() => (q("gap-contest-req:ab12") as HTMLElement).click());
     expect(onContest).toHaveBeenCalledWith("req:ab12");
+  });
+  it("gaps load failure shows the error and Retry calls onRetry", () => {
+    const onRetry = vi.fn();
+    mount(<GapsPanel gaps={null} error="boom" onRetry={onRetry} onContest={() => {}} />);
+    expect(text("gaps-error")).toContain("boom");
+    expect(q("gaps-none")).toBeNull();
+    const btn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent === "Retry");
+    act(() => (btn as HTMLElement).click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
