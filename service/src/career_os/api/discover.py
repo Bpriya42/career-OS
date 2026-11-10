@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Request
 from career_os.api.errors import ApiError
 from career_os.api.estimate import estimate
 from career_os.api.jobs import JobOut
+from career_os.api.scans import scan_status
 from career_os.api.tasks import to_out
 from career_os.bridge import ingest, scripts
 from career_os.bridge.env import BridgeUnavailable
@@ -26,8 +27,6 @@ from career_os.domain.contracts.discover import (
     LinkedinAlertIn,
     ResultSignals,
     ScanResultRow,
-    ScanRunOut,
-    ScanStatus,
     SkipIn,
 )
 from career_os.domain.contracts.tasks import TaskOut
@@ -111,35 +110,6 @@ def _row_out(r, warm: dict[str, int], now: datetime) -> ScanResultRow:
     )
 
 
-def _scan_status(disc: DiscoverRepo) -> ScanStatus:
-    s = disc.scan_summary()
-    run = s["run"]
-    last = None
-    if run is not None:
-        last = ScanRunOut(
-            id=run["id"],
-            trigger=run["trigger"],
-            status=run["status"],
-            startedAt=run["started_at"],
-            finishedAt=run["finished_at"],
-            scanned=run["scanned"],
-            found=run["found"],
-            filtered=run["filtered"],
-            duplicates=run["duplicates"],
-            added=run["added"],
-            closedDropped=run["closed_dropped"],
-            boardErrors=run["board_errors"],
-        )
-    return ScanStatus(
-        lastRun=last,
-        nextAt=None,
-        running=s["task_id"] is not None,
-        taskId=s["task_id"],
-        companies=s["companies"],
-        boards=s["boards"],
-    )
-
-
 @router.get("/discover", response_model=DiscoverOut)
 def get_discover(request: Request, days: int = Query(default=7, ge=1)) -> DiscoverOut:
     disc = DiscoverRepo(request.app.state.repo)
@@ -152,7 +122,7 @@ def get_discover(request: Request, days: int = Query(default=7, ge=1)) -> Discov
     n = len(groups["worth"])
     usd = estimate(request, action="screen", count=n).usd if n else 0.0
     return DiscoverOut(
-        scan=_scan_status(disc),
+        scan=scan_status(request.app.state.repo),
         groups=DiscoverGroups(**groups),
         filteredCount=disc.filtered_count(days),
         evaluateAll=EvaluateAllEstimate(count=n, estimateUsd=usd),

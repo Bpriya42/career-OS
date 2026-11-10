@@ -257,3 +257,10 @@ def test_linkedin_alert_import(client, cfg, repo, fake_node):
     e = client.post("/discover/linkedin-alert", json={"text": "junk"})
     assert e.status_code == 422 and e.json()["detail"] == "No alert found."
     assert client.post("/discover/linkedin-alert", json={"text": "x" * 200_001}).status_code == 422
+
+
+def test_discover_scan_block_equals_scans_latest(client, cfg, repo):
+    repo.update_settings({"scan.times": "07:00,13:00"})
+    scan = client.get("/discover").json()["scan"]
+    assert scan == client.get("/scans/latest").json()
+    assert scan["nextAt"] is not None
