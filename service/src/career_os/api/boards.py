@@ -13,6 +13,7 @@ from career_os.domain.contracts.companies import BoardHealthOut, BoardHealthRow
 from career_os.domain.contracts.tasks import TaskOut
 from career_os.obs import events
 from career_os.worker.task_handlers.boards import board_status
+from career_os.worker.task_handlers.scan import HEALTHY
 
 router = APIRouter(tags=["boards"])
 BUSY = "A scan is already running. Try again when it finishes."
@@ -30,14 +31,14 @@ def _retry_task_for(tasks: TasksRepo, company_id: int):
 
 
 def _ever_ok(request: Request) -> set[str]:
-    """Company names that answered ok at some scan (portal-health.tsv keeps every row)."""
+    """Company names that answered (reachable/empty) at some scan (portal-health.tsv keeps every row)."""
     path = RootPaths.for_cfg(request.app.state.cfg).portal_health
     if not path.exists():
         return set()
     out = set()
     for ln in path.read_text(encoding="utf-8").replace("\r\n", "\n").split("\n"):
         cells = ln.split("\t")
-        if len(cells) >= 3 and cells[2] == "ok":
+        if len(cells) >= 3 and cells[2] in HEALTHY:
             out.add(cells[1])
     return out
 

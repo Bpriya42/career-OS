@@ -12,13 +12,15 @@ from career_os.db.repos.scans import ScansRepo
 from career_os.obs import events
 from career_os.worker.task_handlers import Handler, TaskContext
 
-FAILING_STATUSES = {"slug_gone", "network", "auth", "server", "unknown"}
+HEALTHY = {"reachable", "empty"}
+FAILING_STATUSES = {"slug_gone", "network", "auth", "server", "unknown", "unverified_zero"}
 STATUS_TEXT = {
     "slug_gone": "The job board link no longer works.",
     "network": "The job board did not respond.",
     "auth": "The job board refused the request.",
     "server": "The job board had a server error.",
     "unknown": "The job board returned an error.",
+    "unverified_zero": "The job board returned no jobs and could not be checked.",
 }
 
 
