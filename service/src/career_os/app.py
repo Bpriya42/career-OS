@@ -7,8 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from career_os.api import (
     artifacts,
+    boards,
+    companies,
     contacts,
     contests,
+    discover,
     errors,
     estimate,
     funnel,
@@ -16,9 +19,11 @@ from career_os.api import (
     jobs,
     meta,
     resume,
+    scans,
     settings,
     signals,
     status,
+    suggestions,
     tasks,
     truth,
     webapp,
@@ -92,6 +97,11 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
         tasks.router,
         truth.router,
         contests.router,
+        discover.router,
+        scans.router,
+        companies.router,
+        boards.router,
+        suggestions.router,
     ):
         app.include_router(r, dependencies=protected)
     return app
