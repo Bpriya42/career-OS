@@ -26,19 +26,6 @@ STUBS = [
     ("post", "/discover/linkedin-alert", {"text": "x"}),
     ("post", "/scans", {}),
     ("get", "/scans/latest", None),
-    ("get", "/companies", None),
-    ("post", "/companies", {"name": "Acme Example"}),
-    ("patch", "/companies/1", {"tier": "A"}),
-    ("delete", "/companies/1", None),
-    ("post", "/companies/discover", {"names": ["Acme Example"]}),
-    ("post", "/companies/bulk", {"entries": []}),
-    ("get", "/boards/health", None),
-    ("post", "/boards/1/retry", None),
-    ("post", "/boards/retry-all", None),
-    ("get", "/company-suggestions", None),
-    ("post", "/company-suggestions/refresh", None),
-    ("post", "/company-suggestions/1/add", {}),
-    ("post", "/company-suggestions/1/dismiss", None),
 ]
 
 
