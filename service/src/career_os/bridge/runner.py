@@ -110,6 +110,5 @@ def run(
             duration_ms=duration_ms,
         )
         h.detail.update(exitCode=code, durationMs=duration_ms, stderrTail=result.stderr_tail)
-        if code == -1:
-            h.status = "failed"
+        h.status = "ok" if code == 0 else "partial" if code == 2 else "failed"
         return result
