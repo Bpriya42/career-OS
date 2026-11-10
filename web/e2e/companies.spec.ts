@@ -17,10 +17,14 @@ test("changing a tier saves and survives a reload", async ({ page }) => {
   const select = page.getByRole("combobox", { name: "Tier for Delta Example" });
   const before = await select.inputValue();
   const target = before === "C" ? "A" : "C";
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/companies/"));
   await select.selectOption(target);
+  await saved;
   await page.reload();
   await expect(page.getByRole("combobox", { name: "Tier for Delta Example" })).toHaveValue(target);
+  const restored = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/companies/"));
   await page.getByRole("combobox", { name: "Tier for Delta Example" }).selectOption(before); // restore
+  await restored;
   await expect(page.getByRole("combobox", { name: "Tier for Delta Example" })).toHaveValue(before);
 });
 
