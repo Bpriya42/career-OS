@@ -17,13 +17,6 @@ def test_lists_and_gets_tasks(client, cfg, repo) -> None:
 
 
 STUBS = [
-    ("get", "/discover", None),
-    ("get", "/discover/filtered", None),
-    ("post", "/discover/1/evaluate", None),
-    ("post", "/discover/evaluate-all", {"ids": [1]}),
-    ("post", "/discover/1/skip", {"reason": None}),
-    ("post", "/discover/1/restore", None),
-    ("post", "/discover/linkedin-alert", {"text": "x"}),
     ("post", "/scans", {}),
     ("get", "/scans/latest", None),
     ("get", "/companies", None),
