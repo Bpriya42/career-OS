@@ -1,0 +1,17 @@
+/* Jobs › Discover (WP B7). Colours come from theme.css variables only. */
+.disc{display:flex;flex-direction:column;gap:14px}
+.disc-strip{gap:8px 22px}
+.disc-cost{color:var(--ok)}
+.disc-actions{gap:10px}
+.disc-summary{cursor:pointer;min-height:28px}
+.disc-list{margin-top:8px}
+.disc-none{padding:8px 0}
+.disc-alert{display:flex;flex-direction:column;gap:10px}
+.disc-alert-text{min-height:120px;font-family:var(--mono);font-size:12.5px;width:100%}
+.disc-why,.disc-boards{display:flex;flex-direction:column;gap:8px}
+.disc-reasons{display:grid;gap:2px 8px}
+.disc-reason{display:grid;grid-template-columns:1fr auto;gap:8px}
+.disc-filtered{padding:8px 0}
+.disc-board{border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:4px}
+.disc-board input{min-height:32px;flex:1 1 160px;min-width:0}
+.disc-boards .btn,.disc-why .btn{min-height:32px}
