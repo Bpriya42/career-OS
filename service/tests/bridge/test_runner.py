@@ -37,8 +37,10 @@ def test_ok_runs_in_data_root(bcfg):
 
 def test_partial_and_fatal_exit_codes(bcfg):
     assert runner.run(bcfg, bcfg.db_path, "partial", [], timeout_s=20).exit_code == 2
+    assert events(bcfg)[-1]["status"] == "partial"
     r = runner.run(bcfg, bcfg.db_path, "fatal", [], timeout_s=20)
     assert r.exit_code == 1 and not r.ok
+    assert events(bcfg)[-1]["status"] == "failed"
 
 
 def test_stderr_tail_is_redacted_and_span_recorded(bcfg):

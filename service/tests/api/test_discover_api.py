@@ -7,7 +7,7 @@ import factories
 import pytest
 
 from career_os.bridge import env as benv
-from career_os.bridge import ingest, runner
+from career_os.bridge import runner
 from career_os.db.connection import connect
 from career_os.domain.decision import Decision
 from career_os.obs import decisions
@@ -207,17 +207,48 @@ def test_filtered_reasons_and_restore(client, cfg, repo):
     assert len(client.get("/discover/filtered", params={"runId": run}).json()["rows"]) == 3
 
 
-def test_linkedin_alert_import(client, cfg, repo, fake_node, monkeypatch):
+def test_linkedin_alert_import(client, cfg, repo, fake_node):
+    """Real ingest_new_history_rows: the fake linkedin-import run appends a row to scan-history.tsv."""
+    from career_os.bridge.paths import RootPaths
+
     factories.job(cfg.db_path, title="Existing Role", company="Globex Labs")
-    seen = {}
-    monkeypatch.setattr(ingest, "ingest_new_history_rows", lambda *a, **k: seen.update(k) or [1])
+    hist = RootPaths.for_cfg(cfg).scan_history
+    cols = [
+        "url",
+        "first_seen",
+        "portal",
+        "title",
+        "company",
+        "status",
+        "location",
+        "fingerprint",
+        "posted_at",
+    ]
+    row = [
+        "https://example.com/jobs/alert-1",
+        "2026-11-10",
+        "linkedin",
+        "Agentic AI Engineer",
+        "Initech Labs",
+        "added",
+        "Remote, US",
+        "fp1",
+        "2026-11-10",
+    ]
+    tab, nl = chr(9), chr(10)
+    tsv = tab.join(cols) + nl + tab.join(row) + nl
+    hist.write_text(tsv, encoding="utf-8")
     fake_node["out"]["linkedin-import.mjs"] = json.dumps(
-        {"added": 2, "already": 1, "found": 3, "message": "Added 2."}
+        {"added": 1, "already": 1, "found": 2, "message": "Added 1."}
     )
     r = client.post("/discover/linkedin-alert", json={"text": "alert text"})
     assert r.status_code == 200
-    assert r.json() == {"added": 2, "already": 1, "found": 3, "message": "Added 2."}
-    assert seen == {"scan_run_id": None, "source_label": "LinkedIn alert"}
+    assert r.json() == {"added": 1, "already": 1, "found": 2, "message": "Added 1."}
+    with connect(cfg.db_path) as c:
+        rows = c.execute("SELECT portal, scan_run_id, url FROM scan_results").fetchall()
+    assert [(x["portal"], x["scan_run_id"]) for x in rows] == [("linkedin", None)]
+    got = client.get("/discover").json()["groups"]
+    assert [x["sourceLabel"] for g in got.values() for x in g] == ["LinkedIn alert"]
     tracker = (cfg.data_dir / "career-ops-root" / "data" / "applications.md").read_text(encoding="utf-8")
     assert "Existing Role" in tracker
     assert [e["status"] for e in events(cfg, "linkedin_import")] == ["started", "ok"]
