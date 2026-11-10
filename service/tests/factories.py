@@ -76,3 +76,44 @@ def artifact(
         **extra,
     }
     return _insert(db_path, "artifacts", cols)
+
+
+def company(db_path, *, name="Initech Labs", tier="B", **extra) -> int:
+    cols = {
+        "name": name,
+        "name_norm": name.lower(),
+        "tier": tier,
+        "careers_url": "https://example.com/careers",
+        "created_at": NOW,
+        "updated_at": NOW,
+        **extra,
+    }
+    return _insert(db_path, "companies", cols)
+
+
+def scan_run(db_path, *, trigger="manual", status="ok", **extra) -> int:
+    cols = {"trigger": trigger, "status": status, "started_at": NOW, **extra}
+    return _insert(db_path, "scan_runs", cols)
+
+
+def scan_result(
+    db_path, *, title="AI Engineer", company="Initech Labs", group="worth", co_status="added", **extra
+) -> int:
+    url = extra.pop("url", f"https://example.com/jobs/{title.lower().replace(' ', '-')}")
+    cols = {
+        "url": url,
+        "url_norm": url,
+        "title": title,
+        "company": company,
+        "first_seen": NOW[:10],
+        "co_status": co_status,
+        "triage_group": group,
+        "created_at": NOW,
+        **extra,
+    }
+    return _insert(db_path, "scan_results", cols)
+
+
+def task(db_path, *, kind="scan", status="queued", args="{}", **extra) -> int:
+    cols = {"kind": kind, "status": status, "args": args, "requested_at": NOW, **extra}
+    return _insert(db_path, "worker_tasks", cols)
