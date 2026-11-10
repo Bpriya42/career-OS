@@ -95,10 +95,31 @@ def test_whole_word_exclusion() -> None:
         ("New York, United States", True),
         ("Berlin, Germany", False),
         ("Remote, Europe", False),
+        ("San Francisco, CA", True),
+        ("San Francisco, CA | New York City, NY", True),
+        ("London, UK | Austin, TX", True),
+        ("Austin, Texas", True),
+        ("Remote - US", True),
+        ("Washington, DC", True),
+        ("London, UK", False),
+        ("Toronto, ON", False),
+        ("Berlin", False),
     ],
 )
 def test_location_ok(text, expected) -> None:
     assert location_ok(text, ("United States", "US remote")) is expected
+
+
+def test_us_city_state_needs_us_configured() -> None:
+    assert location_ok("San Francisco, CA", ("Germany",)) is False
+
+
+def test_triage_us_city_state_is_worth() -> None:  # was skip: "Outside your locations"
+    got, why, _ = triage(
+        "Machine Learning Engineer", "San Francisco, CA | New York City, NY", None, NOW, S,
+        RULES.lanes, RULES.gates, "r",
+    )  # fmt: skip
+    assert got == "worth" and why.endswith("location matches")
 
 
 def test_lane_points_matches_classify_lane() -> None:

@@ -15,6 +15,25 @@ WORTH_POINTS = 3
 SENIOR_REASON = "Senior / Staff title"
 _US = re.compile(r"\b(us|usa|united states)\b", re.IGNORECASE)
 _REMOTE = re.compile(r"\bremote\b", re.IGNORECASE)
+_US_ALIASES = ("us", "usa", "united states")
+_SPLIT = re.compile(r"\s*(?:\||;|\s/\s)\s*")
+_US_STATE_CODES = frozenset(
+    ("AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY")
+    + ("LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND")
+    + ("OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "DC")
+)
+_US_STATE_NAMES = (
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
+    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
+    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri",
+    "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York",
+    "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island",
+    "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington",
+    "West Virginia", "Wisconsin", "Wyoming", "District of Columbia",
+)  # fmt: skip
+_US_STATE_NAME = re.compile(r"\b(?:" + "|".join(_US_STATE_NAMES) + r")\b", re.IGNORECASE)
+_US_WORD = re.compile(r"\b(?:us|usa|u\.s\.(?:a\.)?|united states)(?!\w)", re.IGNORECASE)
+_CITY_STATE = re.compile(r",\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$")
 
 
 @dataclass(frozen=True)
@@ -32,9 +51,15 @@ def title_excluded(title: str, exclude: tuple[str, ...]) -> bool:
     )
 
 
+def _us_segment(seg: str) -> bool:
+    """A US place: "<City>, <STATE>" (upper-case code; "ON" is not a state), a state name, or a US word."""
+    m = _CITY_STATE.search(seg)
+    return bool((m and m.group(1) in _US_STATE_CODES) or _US_STATE_NAME.search(seg) or _US_WORD.search(seg))
+
+
 def location_ok(location: str, locations: tuple[str, ...]) -> bool | None:
-    """True: a configured location appears, or "remote" with a US marker. None: empty, or bare "Remote".
-    False: anything else."""
+    """True: a configured location appears, "remote" with a US marker, or (when "United States"/"US"/"USA" is
+    configured) any "|" ";" " / " segment is a US city/state. None: empty, or bare "Remote". False: else."""
     text = (location or "").strip()
     if not text:
         return None
@@ -42,6 +67,10 @@ def location_ok(location: str, locations: tuple[str, ...]) -> bool | None:
     if any(loc.strip() and loc.strip().lower() in low for loc in locations):
         return True
     if _REMOTE.search(text) and _US.search(text):
+        return True
+    if any(loc.strip().lower() in _US_ALIASES for loc in locations) and any(
+        _us_segment(seg) for seg in _SPLIT.split(text)
+    ):
         return True
     if re.sub(r"[^a-z]+", " ", low).strip() in ("remote", "remote anywhere", "anywhere"):
         return None
