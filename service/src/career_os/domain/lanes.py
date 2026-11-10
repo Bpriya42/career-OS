@@ -11,7 +11,8 @@ class LaneResult:
     defaulted: bool
 
 
-def classify_lane(rules: LanesRules, title: str, signals: str) -> LaneResult:
+def lane_points(rules: LanesRules, title: str, signals: str = "") -> dict[LaneKey, int]:
+    """Points per lane for a title (plus optional signal text), in rules.order."""
     text = f"{title} {signals}".lower()
 
     def has(term: str) -> bool:
@@ -24,7 +25,11 @@ def classify_lane(rules: LanesRules, title: str, signals: str) -> LaneResult:
         any2_ok = any(has(t) for t in r.anyOf2) if r.anyOf2 else True
         if any_ok and all_ok and any2_ok:
             scores[r.lane] += r.points
+    return scores
 
+
+def classify_lane(rules: LanesRules, title: str, signals: str) -> LaneResult:
+    scores = lane_points(rules, title, signals)
     ranked = sorted(rules.order, key=lambda k: -scores[k])  # stable: ties keep declared order
     top = ranked[0]
     defaulted = scores[top] == 0

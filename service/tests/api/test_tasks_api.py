@@ -24,8 +24,6 @@ STUBS = [
     ("post", "/discover/1/skip", {"reason": None}),
     ("post", "/discover/1/restore", None),
     ("post", "/discover/linkedin-alert", {"text": "x"}),
-    ("post", "/scans", {}),
-    ("get", "/scans/latest", None),
     ("get", "/companies", None),
     ("post", "/companies", {"name": "Acme Example"}),
     ("patch", "/companies/1", {"tier": "A"}),
