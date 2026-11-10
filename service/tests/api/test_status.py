@@ -7,7 +7,8 @@ def test_idle(client):
     body = client.get("/status").json()
     assert body["agent"] == {"state": "idle", "detail": None}
     assert body["spend"] == {"monthUsd": 0.0, "capUsd": 15.0}
-    assert body["scan"] == {"lastAt": None, "nextAt": None, "running": False}
+    assert body["scan"]["lastAt"] is None and body["scan"]["running"] is False
+    assert body["scan"]["nextAt"]  # the next of the 07:00 / 13:00 slots
     assert body["nothingSent"] is True
 
 

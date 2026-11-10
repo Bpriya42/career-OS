@@ -100,6 +100,12 @@ class Worker:
         except Exception:
             log.exception("could not check the schedule")
             return
+        for t in due:  # scan slots go to the tasks lane; never stack a second scan
+            if t.kind == "housekeeping":
+                continue
+            queue = TasksRepo(self.repo)
+            if queue.running_or_queued(t.kind) is None:
+                queue.enqueue(t.kind, t.args, t.requested_by)
         if not any(t.kind == "housekeeping" for t in due):
             return
         self._busy["housekeeping"] = True
