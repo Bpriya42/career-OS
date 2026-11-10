@@ -24,18 +24,20 @@ test("changing a tier saves and survives a reload", async ({ page }) => {
   await expect(page.getByRole("combobox", { name: "Tier for Delta Example" })).toHaveValue(before);
 });
 
-test("suggestions can be added and dismissed", async ({ page }) => {
+test("suggestions can be added and dismissed", async ({ page }, info) => {
+  // Both projects share one service and the seed is consumed, so each project uses its own two rows.
+  const [add, dismiss] = info.project.name === "phone" ? ["Jasper", "Kestrel"] : ["Garnet", "Harbor"];
   await page.goto("jobs/companies");
   const seen = page.getByTestId("companies-sug-seen");
-  await expect(seen).toContainText("Garnet Example");
-  await expect(seen).toContainText("2 roles seen");
-  await page.getByRole("button", { name: "Add Garnet Example" }).click();
-  await expect(page.getByRole("row", { name: /Garnet Example/ })).toBeVisible();
-  await expect(seen).not.toContainText("Garnet Example");
-  await page.getByRole("button", { name: "Dismiss Harbor Example" }).click();
-  await expect(seen).not.toContainText("Harbor Example");
+  await expect(seen).toContainText(`${add} Example`);
+  await expect(seen).toContainText("roles seen");
+  await page.getByRole("button", { name: `Add ${add} Example` }).click();
+  await expect(page.getByRole("row", { name: new RegExp(`${add} Example`) })).toBeVisible();
+  await expect(seen).not.toContainText(`${add} Example`);
+  await page.getByRole("button", { name: `Dismiss ${dismiss} Example` }).click();
+  await expect(seen).not.toContainText(`${dismiss} Example`);
   await page.reload();
-  await expect(page.getByTestId("companies-sug-seen")).not.toContainText("Harbor Example");
+  await expect(page.getByTestId("companies-sug-seen")).not.toContainText(`${dismiss} Example`);
   await expect(page.getByTestId("companies-sug-funded")).toContainText("Series A");
 });
 

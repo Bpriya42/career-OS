@@ -20,6 +20,8 @@ COMPANIES = [
 SUGGESTIONS = [
     ("Garnet Example", "seen", {"roles": 2, "where": "greenhouse"}),
     ("Harbor Example", "seen", {"roles": 1, "where": "lever"}),
+    ("Jasper Example", "seen", {"roles": 2, "where": "ashby"}),
+    ("Kestrel Example", "seen", {"roles": 1, "where": "lever"}),
     ("Indigo Example", "funded", {"round": "Series A", "date": "2026-10-30"}),
 ]
 

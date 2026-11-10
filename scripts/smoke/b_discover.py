@@ -19,10 +19,9 @@ def _q(db: Path, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         con.close()
 
 
-def _overrides(db: Path) -> int:
-    return _q(
-        db, "SELECT COUNT(*) AS n FROM decision_log WHERE kind = 'triage' AND overridden_to IS NOT NULL"
-    )[0]["n"]
+def _override(db: Path, decision_id: int) -> str | None:
+    """The last choice recorded on a triage decision (skip, then restore, overwrite the same row)."""
+    return _q(db, "SELECT overridden_to FROM decision_log WHERE id = ?", (decision_id,))[0]["overridden_to"]
 
 
 def check(ctx) -> list[str]:  # noqa: ANN001
@@ -67,7 +66,7 @@ def check(ctx) -> list[str]:  # noqa: ANN001
     )
 
     # 2. Every inserted row has one triage decision whose result matches its group.
-    for r in rows:
+    for r in shown:  # filtered rows are stored without a decision
         d = _q(
             ctx.db,
             "SELECT kind, subject_type, subject_id, result FROM decision_log WHERE id = ?",
@@ -102,13 +101,13 @@ def check(ctx) -> list[str]:  # noqa: ANN001
     target = next((r for r in shown if r["id"] in by_group["worth"]), shown[0] if shown else None)
     if target is None:
         return problems
-    rid, before = target["id"], _overrides(ctx.db)
+    rid, did = target["id"], target["triage_decision_id"]
     r1 = http.post(f"/discover/{rid}/skip", json={"reason": "smoke"})
     if need(r1.status_code == 200, f"POST /discover/{rid}/skip answered {r1.status_code}, expected 200"):
         need(r1.json()["group"] == "skip", "skip did not move the row to the skip group")
-        need(_overrides(ctx.db) == before + 1, "skip did not record a triage override")
+        need(_override(ctx.db, did) == "skip", "skip did not record a triage override")
     r2 = http.post(f"/discover/{rid}/restore")
     if need(r2.status_code == 200, f"POST /discover/{rid}/restore answered {r2.status_code}, expected 200"):
         need(r2.json()["group"] in ("worth", "maybe"), "restore did not bring the row back from skip")
-        need(_overrides(ctx.db) == before + 2, "restore did not record a second triage override")
+        need(_override(ctx.db, did) == "restore", "restore did not record a second triage override")
     return problems
