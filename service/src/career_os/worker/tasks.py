@@ -2,6 +2,7 @@
 
 import json
 
+from career_os.bridge.env import BridgeUnavailable
 from career_os.db.repos.tasks import TasksRepo
 from career_os.obs import events
 from career_os.obs.redact import redact
@@ -13,7 +14,7 @@ class _NoHandler(Exception):
 
 
 def _plain_error(e: Exception) -> str:
-    if type(e).__name__ == "BridgeUnavailable":
+    if isinstance(e, BridgeUnavailable):
         return str(e)  # already a plain sentence
     return f"{type(e).__name__}: {redact(str(e))}"[:500]
 

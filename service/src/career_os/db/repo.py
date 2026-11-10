@@ -23,6 +23,7 @@ from career_os.domain.models import (
     StageEvent,
 )
 from career_os.domain.routing import describe_review
+from career_os.domain.settings import SCAN_DEFAULTS
 from career_os.domain.steps import StepFacts, steps
 from career_os.rules import Rules
 
@@ -1126,6 +1127,7 @@ class Repo:
             "obs.maxDiskMb": 500,
             "insights.minGroupSize": 20,
         }
+        defaults |= SCAN_DEFAULTS
         for group, (model, effort) in GROUP_DEFAULTS.items():
             defaults |= {f"provider.{group}": "anthropic", f"model.{group}": model, f"effort.{group}": effort}
         with connect(self.db_path) as conn, transaction(conn):

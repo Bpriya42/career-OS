@@ -1,0 +1,89 @@
+{
+  "generated_at": "2026-11-10",
+  "window_months": 3,
+  "sort": "date",
+  "dry_run": false,
+  "sources": [
+    "techcrunch",
+    "prnewswire",
+    "guardian",
+    "hn"
+  ],
+  "diagnostics": [
+    {
+      "source": "techcrunch",
+      "status": "ok",
+      "fetched_items": 60,
+      "funding_like_items": 27,
+      "candidate_count": 3,
+      "blocked": false,
+      "errors": []
+    }
+  ],
+  "companies": [
+    {
+      "company": "Cox Enterprises",
+      "amount": "$3 billion",
+      "round": "Growth",
+      "funding": {
+        "status": "recent_funding",
+        "confidence": "high",
+        "sources": [
+          {
+            "source": "prnewswire",
+            "title": "Cox Enterprises Names Bill Nussey and Matt Perkins to Lead Cleantech Growth and Investment",
+            "url": "https://www.prnewswire.com/news-releases/cox-enterprises-names-bill-nussey-and-matt-perkins-to-lead-cleantech-growth-and-investment-302935173.html",
+            "observed_date": "2026-11-10",
+            "date_precision": "day"
+          }
+        ]
+      },
+      "discovery_score": 98,
+      "suggested_action": "review_company_manually"
+    },
+    {
+      "company": "Loews Corporation",
+      "amount": "$0.0625",
+      "round": "",
+      "funding": {
+        "status": "recent_funding",
+        "confidence": "high",
+        "sources": [
+          {
+            "source": "prnewswire",
+            "title": "LOEWS CORPORATION ANNOUNCES QUARTERLY DIVIDEND ON COMMON STOCK",
+            "url": "https://www.prnewswire.com/news-releases/loews-corporation-announces-quarterly-dividend-on-common-stock-302935170.html",
+            "observed_date": "2026-11-10",
+            "date_precision": "day"
+          }
+        ]
+      },
+      "discovery_score": 90,
+      "suggested_action": "review_company_manually"
+    },
+    {
+      "company": "Harbinger",
+      "amount": "$240M",
+      "round": "",
+      "funding": {
+        "status": "recent_funding",
+        "confidence": "high",
+        "sources": [
+          {
+            "source": "techcrunch",
+            "title": "Harbinger raises $240M after expanding into defense",
+            "url": "https://techcrunch.com/2026/11/05/harbinger-raises-240m-after-expanding-into-defense/",
+            "observed_date": "2026-11-05",
+            "date_precision": "day"
+          }
+        ]
+      },
+      "discovery_score": 95,
+      "suggested_action": "review_company_manually"
+    }
+  ],
+  "artifacts": {
+    "jsonPath": "C:\\Users\\bpriy\\AppData\\Local\\Temp\\claude\\72b9b7d5142effa1\\206e2ef7-98da-41b1-b6d4-5d169cb54f6e\\scratchpad\\root\\output\\funded-companies-2026-11-10.json",
+    "reportPath": "C:\\Users\\bpriy\\AppData\\Local\\Temp\\claude\\72b9b7d5142effa1\\206e2ef7-98da-41b1-b6d4-5d169cb54f6e\\scratchpad\\root\\reports\\funded-companies-2026-11-10.md"
+  }
+}
