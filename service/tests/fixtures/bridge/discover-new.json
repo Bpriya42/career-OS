@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "candidates": 1,
+    "emitted": 1,
+    "blacklistedSkipped": 0,
+    "sinceDays": 30,
+    "minRows": 2,
+    "addedOnly": false
+  },
+  "companies": [
+    {
+      "name": "Northwind Example",
+      "rows": 3,
+      "added": 3,
+      "lastSeen": "2026-11-10",
+      "hosts": [
+        "example.com"
+      ],
+      "sampleTitles": [
+        "AI Engineer 1",
+        "AI Engineer 2",
+        "AI Engineer 3"
+      ]
+    }
+  ]
+}

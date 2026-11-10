@@ -26,11 +26,11 @@ def test_nothing_queued_returns_false(cfg, repo, rules) -> None:
 
 
 def test_unknown_kind_fails_with_plain_sentence(cfg, repo, rules) -> None:
-    tid = TasksRepo(repo).enqueue("scan", {}, "user")
+    tid = TasksRepo(repo).enqueue("bogus_kind", {}, "user")
     assert lane.run_one(cfg, rules, repo) is True
     row = TasksRepo(repo).get(tid)
-    assert (row["status"], row["error"], row["attempts"]) == ("failed", "no handler for scan", 1)
-    assert _events(cfg.db_path, "task.scan") == [("started", tid), ("failed", tid)]
+    assert (row["status"], row["error"], row["attempts"]) == ("failed", "no handler for bogus_kind", 1)
+    assert _events(cfg.db_path, "task.bogus_kind") == [("started", tid), ("failed", tid)]
 
 
 def test_handler_result_is_stored_and_span_is_ok(cfg, repo, rules, monkeypatch) -> None:
@@ -50,19 +50,33 @@ def test_handler_result_is_stored_and_span_is_ok(cfg, repo, rules, monkeypatch) 
 
 
 def test_handler_exception_becomes_plain_error(cfg, repo, rules, monkeypatch) -> None:
-    class BridgeUnavailable(Exception):
+    from career_os.bridge.env import BridgeUnavailable
+
+    class SubUnavailable(BridgeUnavailable):
         pass
 
-    def boom(ctx):
-        raise BridgeUnavailable("Node.js 22 or newer is not installed or not on PATH.")
+    msg = "Node.js 22 or newer is not installed or not on PATH."
+    for exc_type in (BridgeUnavailable, SubUnavailable):
 
-    monkeypatch.setitem(scan.HANDLERS, "scan", boom)
+        def boom(ctx, exc_type=exc_type):
+            raise exc_type(msg)
+
+        monkeypatch.setitem(scan.HANDLERS, "scan", boom)
+        tid = TasksRepo(repo).enqueue("scan")
+        lane.run_one(cfg, rules, repo)
+        row = TasksRepo(repo).get(tid)
+        assert row["status"] == "failed" and row["error"] == msg
+
+    class BridgeUnavailable(Exception):  # lookalike by name only: not the real type
+        pass
+
+    def lookalike(ctx):
+        raise BridgeUnavailable("nope")
+
+    monkeypatch.setitem(scan.HANDLERS, "scan", lookalike)
     tid = TasksRepo(repo).enqueue("scan")
     lane.run_one(cfg, rules, repo)
-    row = TasksRepo(repo).get(tid)
-    assert (
-        row["status"] == "failed" and row["error"] == "Node.js 22 or newer is not installed or not on PATH."
-    )
+    assert TasksRepo(repo).get(tid)["error"] == "BridgeUnavailable: nope"
 
     def other(ctx):
         raise ValueError("bad value sk-ant-TESTKEY0123456789abcdef")
