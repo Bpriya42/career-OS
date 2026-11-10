@@ -10,8 +10,9 @@ import logging
 import time
 from datetime import datetime
 
+from career_os.db.repos.tasks import TasksRepo
 from career_os.twin_paths import effective_twin_root
-from career_os.worker import housekeeping, schedule
+from career_os.worker import housekeeping, schedule, tasks
 from career_os.worker.generate import run_generation
 from career_os.worker.screen import run_screening
 
@@ -24,16 +25,18 @@ class Worker:
         self._clock = clock
         self._hk_checked_at: float | None = None
         self._stop = asyncio.Event()
-        self._busy = {"screening": False, "generation": False, "housekeeping": False}
+        self._busy = {"screening": False, "generation": False, "tasks": False, "housekeeping": False}
         self._tasks: set[asyncio.Task] = set()  # keep references so running tasks are not collected
 
     def stop(self) -> None:
         self._stop.set()
 
     async def run_forever(self) -> None:
+        TasksRepo(self.repo).fail_orphans()  # 'running' -> failed("service restarted")
         while not self._stop.is_set():
             self._dispatch("screening", "awaiting_screening", run_screening)
             self._dispatch("generation", "awaiting_generation", run_generation)
+            self._dispatch_tasks()
             self._dispatch_housekeeping()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=2.0)
@@ -56,6 +59,28 @@ class Worker:
                 log.exception("unhandled error in %s for job %s", lane, job_id)
             finally:
                 self._busy[lane] = False
+
+        task = asyncio.create_task(go())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _dispatch_tasks(self) -> None:
+        if self._busy["tasks"]:
+            return
+        if not TasksRepo(self.repo).list(status="queued", limit=1):
+            return
+        self._busy["tasks"] = True
+
+        async def go():
+            try:
+                cfg = dataclasses.replace(
+                    self.cfg, twin_root=effective_twin_root(self.cfg, self.repo.settings())
+                )
+                await asyncio.to_thread(tasks.run_one, cfg, self.rules, self.repo)
+            except Exception:  # run_one records its own failure; this is a last resort
+                log.exception("unhandled error in the tasks lane")
+            finally:
+                self._busy["tasks"] = False
 
         task = asyncio.create_task(go())
         self._tasks.add(task)
