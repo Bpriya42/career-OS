@@ -45,3 +45,7 @@ node_modules/
 dist/
 build/
 coverage/
+
+# vendored career-ops (WP B1)
+vendor/career-ops/node_modules/
+vendor/career-ops-tests/
