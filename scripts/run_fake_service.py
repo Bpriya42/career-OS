@@ -26,6 +26,19 @@ TOKEN = "e2e-token-0000000000000000000000000000"
 GROUPS = ("screening", "research", "kit", "resume", "audit", "outreach")
 
 
+def _keep_offline() -> None:
+    """Tests may not touch the network (plan 5.0.9): the career-ops Node tools stay off unless asked for."""
+    from career_os.bridge import env as benv
+
+    def node_path() -> str:
+        if os.environ.get("CAREER_OS_FAKE_ALLOW_NODE") == "1":
+            return real_node_path()
+        raise benv.BridgeUnavailable("The career-ops tools are off in the test service.")
+
+    real_node_path = benv.node_path
+    benv.node_path = node_path
+
+
 def build(port: int, extra_env: dict[str, str] | None = None):
     """Create the temp folders, set the environment, build the app and apply the seeds.
 
@@ -52,6 +65,7 @@ def build(port: int, extra_env: dict[str, str] | None = None):
     from career_os.app import create_app
     from career_os.config import load_config
 
+    _keep_offline()
     cfg = load_config()
     cfg = dataclasses.replace(cfg, profile_dir=tmp / "profile")
     app = create_app(cfg)

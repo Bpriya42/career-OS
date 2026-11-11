@@ -45,21 +45,14 @@ test("suggestions can be added and dismissed", async ({ page }, info) => {
   await expect(page.getByTestId("companies-sug-funded")).toContainText("Series A");
 });
 
-test("Find job boards ends in a preview or a plain sentence with Retry", async ({ page }) => {
+test("Find job boards shows a plain sentence with Retry when the tools are off", async ({ page }) => {
   await page.goto("jobs/companies");
   await expect(page.getByTestId("companies-find")).toBeDisabled();
   await page.getByLabel("Company names, one per line").fill("Prairie Example\nBluebonnet Example\nTrinity Example");
   await page.getByTestId("companies-find").click();
-  const preview = page.getByTestId("companies-preview");
   const failed = page.getByTestId("companies-find-error");
-  await expect(preview.or(failed)).toBeVisible({ timeout: 25_000 });
-  if (await failed.isVisible()) {
-    await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
-  } else {
-    await expect(preview).toContainText("Prairie Example");
-    await page.getByTestId("companies-cancel").click();
-    await expect(page.getByTestId("companies-find")).toBeVisible();
-  }
+  await expect(failed).toContainText("The career-ops tools are off in the test service.");
+  await expect(failed.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
 test("Settings › Scan saves times and filters and they survive a reload", async ({ page }) => {
