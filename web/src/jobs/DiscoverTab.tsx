@@ -9,14 +9,14 @@ import { AlertPanel } from "./discover/AlertPanel";
 import { BoardHealthPanel } from "./discover/BoardHealthPanel";
 import { EvaluateAllButton } from "./discover/EvaluateAllButton";
 import { ResultGroup } from "./discover/ResultGroup";
-import { nextScanLabel, scanLabel, ScanStrip } from "./discover/ScanStrip";
+import { clock, nextScanLabel, ScanStrip } from "./discover/ScanStrip";
 import { POLL_MS, busyTaskId, errText, waitForTask } from "./discover/tasks";
 import { WhyPanel } from "./discover/WhyPanel";
 import "./discover/discover.css";
 
 export const DISCOVER_PATH = "/discover?days=7";
 
-export function DiscoverTab() {
+export function DiscoverTab({ onChanged }: { onChanged?: () => void } = {}) {
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -39,6 +39,7 @@ export function DiscoverTab() {
   const refresh = () => {
     setVersion((v) => v + 1);
     void reload();
+    onChanged?.();
   };
 
   const scanNow = async () => {
@@ -76,8 +77,10 @@ export function DiscoverTab() {
   const { groups, scan, evaluateAll } = data;
   const total = groups.worth.length + groups.maybe.length + groups.skip.length;
   const next = nextScanLabel(scan);
-  const emptyText = scan.lastRun
-    ? `No new postings since ${scanLabel(scan).replace(/^.*done /, "")}.${next ? ` ${next}.` : ""}`
+  const finished = scan.lastRun?.finishedAt ? new Date(scan.lastRun.finishedAt) : null;
+  const since = finished && !Number.isNaN(finished.getTime()) ? clock(finished) : null;
+  const emptyText = since
+    ? `No new postings since ${since}.${next ? ` ${next}.` : ""}`
     : `No scan has run yet. Click Scan now.${next ? ` ${next}.` : ""}`;
 
   return (

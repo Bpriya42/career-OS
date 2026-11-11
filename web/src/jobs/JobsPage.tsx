@@ -32,7 +32,7 @@ export function JobsPage({ tab }: { tab: JobsTab }) {
 
   const list = tab === "in-progress" ? inProgress : applied;
   let body;
-  if (tab === "discover") body = <DiscoverTab />;
+  if (tab === "discover") body = <DiscoverTab onChanged={() => { void discover.reload(); reloadAll(); }} />;
   else if (tab === "companies") body = <CompaniesTab />;
   else if (tab === "board") body = <BoardTab onChanged={reloadAll} />;
   else if (list.data === null && list.error !== null)

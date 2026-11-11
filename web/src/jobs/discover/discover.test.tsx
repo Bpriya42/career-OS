@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoverOut, TaskOut } from "@shared/types";
 import { ToastProvider } from "../../lib/toast";
 import { DiscoverTab } from "../DiscoverTab";
+import { JobsPage } from "../JobsPage";
+import { clock } from "./ScanStrip";
 import { AlertPanel, alertToast } from "./AlertPanel";
 import { BoardHealthPanel } from "./BoardHealthPanel";
 import { EvaluateAllButton } from "./EvaluateAllButton";
@@ -137,6 +139,34 @@ describe("DiscoverTab", () => {
     await mount(<DiscoverTab />);
     expect(host!.textContent).toContain("No new postings since 7:04. Next scan 13:00.");
     expect(q("discover-evaluate-all")).toBeNull();
+  });
+  it("empty text uses the last finish time, not 'just now'", async () => {
+    const at = new Date();
+    const empty: DiscoverOut = {
+      ...DISCOVER, groups: { worth: [], maybe: [], skip: [] },
+      scan: { ...SCAN, lastRun: { ...SCAN.lastRun!, finishedAt: at.toISOString() } },
+    };
+    routes["GET /discover?days=7"] = () => json(empty);
+    await mount(<DiscoverTab />);
+    expect(host!.textContent).toContain(`No new postings since ${clock(at)}.`);
+    expect(host!.textContent).not.toContain("just now.");
+  });
+  it("Skip updates the Jobs tab count", async () => {
+    let skipped = false;
+    routes["GET /discover?days=7"] = () => {
+      if (!skipped) return undefined;
+      return json({ ...DISCOVER, groups: { ...DISCOVER.groups, worth: DISCOVER.groups.worth.slice(1) } });
+    };
+    routes["POST /discover/1/skip"] = () => { skipped = true; return json(row({ id: 1, group: "skip" })); };
+    routes["GET /jobs?view=in_progress"] = () => json({ jobs: [] });
+    routes["GET /jobs?view=applied"] = () => json({ jobs: [] });
+    await mount(<JobsPage tab="discover" />);
+    const before = q("jobs-tab-discover")!.textContent;
+    expect(before).toBe("Discover5");
+    click(q("discover-row-1")!.querySelector("button[aria-label^='Skip']"));
+    await flush();
+    await flush();
+    expect(q("jobs-tab-discover")!.textContent).toBe("Discover4");
   });
   it("Skip posts and reloads; Restore (Skip group) posts restore", async () => {
     routes["POST /discover/1/skip"] = () => json(row({ id: 1, group: "skip" }));
