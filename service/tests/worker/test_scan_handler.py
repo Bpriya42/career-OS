@@ -129,6 +129,15 @@ def test_exit_0_records_an_ok_run_ingests_and_marks_boards_ok(cfg, ctx, monkeypa
     assert RootPaths.for_cfg(cfg).profile.exists()
 
 
+def test_unverified_zero_marks_the_board_failing(cfg, ctx, monkeypatch) -> None:
+    add_company(cfg, "Acme Example")
+    run(cfg, monkeypatch, FakeScan(0, health={"Acme Example": "unverified_zero"}))
+    scan.HANDLERS["scan"](ctx())
+    row = health(cfg, "Acme Example")
+    assert row["health"] == "failing"
+    assert row["health_reason"] == "The job board returned no jobs and could not be checked."
+
+
 def test_scan_span_carries_receipt_counts_and_partial_on_exit_2(cfg, ctx, monkeypatch) -> None:
     add_company(cfg, "Anthropic")
     run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "reachable"}))

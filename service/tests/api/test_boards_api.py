@@ -36,7 +36,7 @@ def test_health_statuses(client, cfg, repo) -> None:
     paths = RootPaths.for_cfg(cfg)
     paths.portal_health.write_text(
         "timestamp\tcompany\tstatus\n"
-        "2026-10-01T00:00:00Z\tBeta Example\tok\n"
+        "2026-10-01T00:00:00Z\tBeta Example\treachable\n"
         "2026-11-01T00:00:00Z\tBeta Example\tfailing\n"
         "2026-11-01T00:00:00Z\tGamma Example\tfailing\n",
         encoding="utf-8",
