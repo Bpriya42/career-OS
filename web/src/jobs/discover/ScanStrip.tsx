@@ -2,7 +2,7 @@ import type { ScanStatus } from "@shared/types";
 import { Button } from "../../ui/Button";
 import { Hood } from "../../ui/Hood";
 
-const clock = (d: Date) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+export const clock = (d: Date) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
 const clock24 = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** "Morning scan done 7:04", "Scan done just now", "Afternoon scan done 13:04". */
