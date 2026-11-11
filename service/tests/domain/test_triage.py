@@ -110,6 +110,14 @@ def test_whole_word_exclusion() -> None:
         ("Tel Aviv, Israel", False),
         ("Wilmington, DE", True),
         ("Austin, TX 78701", True),
+        ("Tbilisi, Georgia", False),
+        ("Berlin, DE", False),
+        ("Tel Aviv, IL", False),
+        ("Albuquerque, New Mexico", True),
+        ("Indianapolis, IN", True),
+        ("Milwaukee, WI", True),
+        ("Wilmington, DE", True),
+        ("Chicago, IL", True),
     ],
 )
 def test_location_ok(text, expected) -> None:
@@ -132,3 +140,9 @@ def test_lane_points_matches_classify_lane() -> None:
     pts = lane_points(RULES.lanes, "Full Stack AI Engineer")
     assert pts["fullstackai"] == 3 and pts["swe"] == 1
     assert classify_lane(RULES.lanes, "Full Stack AI Engineer", "").scores == pts
+
+
+def test_no_control_bytes_in_source() -> None:  # a literal 0x08 once stood in for  in a regex
+    src = Path(__file__).resolve().parents[2] / "src"
+    bad = [str(f) for f in src.rglob("*.py") if any(b < 32 and b not in (9, 10, 13) for b in f.read_bytes())]
+    assert not bad

@@ -33,8 +33,13 @@ _US_STATE_NAMES = (
 )  # fmt: skip
 _US_STATE_NAME = re.compile(r"\b(?:" + "|".join(_US_STATE_NAMES) + r")\b", re.IGNORECASE)
 _US_WORD = re.compile(r"\b(?:us|usa|u\.s\.(?:a\.)?|united states)(?!\w)", re.IGNORECASE)
+_FOREIGN_CITIES = (  # cities whose country code is also a US state code (DE, IL, IN, CA)
+    ("berlin", "munich", "hamburg", "frankfurt", "tel aviv", "haifa", "jerusalem")
+    + ("bengaluru", "bangalore", "hyderabad", "pune", "chennai", "mumbai", "toronto", "vancouver", "montreal")
+)
 _NON_US_WORD = re.compile(
-    r"(?:canada|india|israel|germany|tbilisi|uk|united kingdom|mexico|brazil|colombia|argentina|indonesia)",
+    r"\b(?:canada|india|israel|germany|tbilisi|uk|united kingdom|(?<!new )mexico|brazil|colombia|argentina"
+    r"|indonesia|" + "|".join(_FOREIGN_CITIES) + r")\b",
     re.IGNORECASE,
 )
 _CITY_STATE = re.compile(r",\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$")
