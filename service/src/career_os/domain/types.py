@@ -66,3 +66,20 @@ Verdict = Literal[
 ]
 ContactStatus = Literal["not_contacted", "messaged", "replied", "referral_committed"]
 GateName = Literal["location", "seniority_title", "experience_required", "work_authorization"]
+
+TaskKind = Literal[
+    "scan",
+    "retry_board",
+    "retry_all",
+    "discover_ats",
+    "discover_new",
+    "company_funded",
+    "linkedin_join",
+    "evaluate_batch",
+    "liveness",
+    "housekeeping",
+]
+TaskStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+TriageGroup = Literal["worth", "maybe", "skip", "filtered"]
+CompanyTier = Literal["A", "B", "C"]
+BoardHealth = Literal["ok", "failing", "unknown"]

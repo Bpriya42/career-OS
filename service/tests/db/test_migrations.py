@@ -124,6 +124,7 @@ def test_upgrade_from_004_keeps_rows(tmp_path: Path) -> None:
         "006_settings_groups.sql",
         "007_jobs_offer.sql",
         "008_truth_and_twin.sql",
+        "009_discover.sql",
     ]
     # the rebuilt table keeps its indexes and the unique stem
     idx = {

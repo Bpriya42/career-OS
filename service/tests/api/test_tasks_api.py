@@ -1,0 +1,15 @@
+"""GET /tasks and /tasks/{id} read worker_tasks (TP §4.2)."""
+
+import factories
+
+
+def test_lists_and_gets_tasks(client, cfg, repo) -> None:
+    a = factories.task(cfg.db_path, kind="scan")
+    b = factories.task(cfg.db_path, kind="liveness", status="succeeded", result='{"checked": 3}')
+    rows = client.get("/tasks").json()["tasks"]
+    assert [t["id"] for t in rows] == [b, a]
+    assert client.get("/tasks", params={"kind": "scan"}).json()["tasks"][0]["id"] == a
+    assert client.get("/tasks", params={"status": "succeeded"}).json()["tasks"][0]["result"] == {"checked": 3}
+    one = client.get(f"/tasks/{a}").json()
+    assert one["kind"] == "scan" and one["status"] == "queued" and one["result"] is None
+    assert client.get("/tasks/999").status_code == 404

@@ -1,0 +1,10 @@
+/* Jobs › Companies (WP B8). Colours come from theme.css variables only. */
+.co-cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:18px;align-items:start}
+.co-main,.co-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.co-table th,.co-table td{text-align:left;padding:6px 10px;white-space:nowrap}
+.co-table select{min-height:32px;padding:0 8px;border:2px solid var(--line);border-radius:0;background:var(--panel);color:var(--fg)}
+.co-sug-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 0}
+.co-sug-row .grow{flex:1 1 140px}
+.co-sug-row .btn{min-height:32px}
+.co-preview-url{margin-top:4px}
+@media (max-width:760px){.co-cols{grid-template-columns:minmax(0,1fr)}}

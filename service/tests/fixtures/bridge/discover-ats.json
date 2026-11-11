@@ -1,0 +1,68 @@
+{
+  "metadata": {
+    "resolved": 2,
+    "unresolved": 1,
+    "duplicatesSkipped": 0,
+    "blacklistedSkipped": 0,
+    "fresh": 2,
+    "freshWritten": 0,
+    "written": false,
+    "previewOnly": true,
+    "portalsPath": "portals.yml",
+    "warnings": [
+      "preview only \u00e2\u20ac\u201d 2 new entries shown in pendingEntries; re-run with --write to append them to portals.yml"
+    ]
+  },
+  "resolved": [
+    {
+      "name": "Anthropic",
+      "vendor": "greenhouse",
+      "slug": "anthropic",
+      "careers_url": "https://job-boards.greenhouse.io/anthropic",
+      "jobCount": 675,
+      "api": "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs"
+    },
+    {
+      "name": "Stripe",
+      "vendor": "greenhouse",
+      "slug": "stripe",
+      "careers_url": "https://job-boards.greenhouse.io/stripe",
+      "jobCount": 773,
+      "api": "https://boards-api.greenhouse.io/v1/boards/stripe/jobs"
+    },
+    {
+      "name": "Plaid",
+      "vendor": "ashby",
+      "slug": "plaid",
+      "careers_url": "https://jobs.ashbyhq.com/plaid",
+      "jobCount": 139
+    }
+  ],
+  "unresolved": [
+    {
+      "name": "Zzzz Nonexistent Co",
+      "triedVendors": [
+        "gh",
+        "ashby",
+        "lever"
+      ],
+      "reason": "no supported ATS board found. If this company uses Workday, add a hint \u00e2\u20ac\u201d a full careers URL (workday: https://<tenant>.wd<N>.myworkdayjobs.com/<site>) or workday: {tenant, site} \u00e2\u20ac\u201d and re-run; discover-ats will confirm and add it.",
+      "errors": [
+        {
+          "vendor": "gh",
+          "error": "HTTP 404 Not Found",
+          "httpStatus": 404,
+          "definitive": true
+        },
+        {
+          "vendor": "ashby",
+          "error": "HTTP 404 Not Found",
+          "httpStatus": 404,
+          "definitive": true
+        }
+      ]
+    }
+  ],
+  "blacklisted": [],
+  "pendingEntries": "\n  - name: Anthropic\n    careers_url: https://job-boards.greenhouse.io/anthropic\n    api: https://boards-api.greenhouse.io/v1/boards/anthropic/jobs\n    enabled: true\n\n  - name: Stripe\n    careers_url: https://job-boards.greenhouse.io/stripe\n    api: https://boards-api.greenhouse.io/v1/boards/stripe/jobs\n    enabled: true\n"
+}

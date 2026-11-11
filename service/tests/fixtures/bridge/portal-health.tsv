@@ -1,0 +1,4 @@
+timestamp	company	status
+2026-11-01T00:00:00Z	Acme Example	ok
+2026-11-02T00:00:00Z	Beta Example	ok
+2026-11-03T00:00:00Z	Acme Example	failing

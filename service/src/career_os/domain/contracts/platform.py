@@ -1,27 +1,17 @@
 """Platform contracts (TP §4.2): status, estimate, tasks, copy signal. Mirrors platform.ts."""
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel
+
+from career_os.domain.contracts.tasks import TaskList, TaskOut  # noqa: F401  (moved in WP B2)
+from career_os.domain.types import TaskKind, TaskStatus  # noqa: F401
 
 AgentState = Literal["idle", "screening", "building", "scanning", "working"]
 EstimateAction = Literal[
     "screen", "tailor", "cover_letter", "answer", "note", "followup", "contest", "resume_edit", "eval_replay"
 ]
 CopyTarget = Literal["contact_step", "followup", "job_question", "cover_letter"]
-TaskKind = Literal[
-    "scan",
-    "retry_board",
-    "retry_all",
-    "discover_ats",
-    "discover_new",
-    "company_funded",
-    "linkedin_join",
-    "evaluate_batch",
-    "liveness",
-    "housekeeping",
-]
-TaskStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 
 
 class AgentOut(BaseModel):
@@ -54,21 +44,6 @@ class EstimateOut(BaseModel):
     perItemUsd: float
     model: str
     basis: Literal["history", "typical"]
-
-
-class TaskOut(BaseModel):
-    id: int
-    kind: TaskKind
-    status: TaskStatus
-    requestedAt: str
-    startedAt: str | None
-    finishedAt: str | None
-    error: str | None
-    result: dict[str, Any] | None
-
-
-class TaskList(BaseModel):
-    tasks: list[TaskOut]
 
 
 class CopySignal(BaseModel):
