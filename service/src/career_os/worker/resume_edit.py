@@ -16,9 +16,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from career_os.db.repos.truth import TruthRepo
 from career_os.domain.lanes import classify_lane
 from career_os.domain.page_metrics import FillReport, parse_page_metrics
-from career_os.domain.truth import manual_stage0
+from career_os.domain.truth import ClaimIn, manual_stage0
+from career_os.domain.verify import normalise
 from career_os.latex.checks import entry_texts, item_texts, static_checks
 from career_os.latex.fit import Compiler, run_compile
 from career_os.llm.client import Llm, Subject
@@ -65,6 +67,26 @@ def job_lock(job_id: int) -> Iterator[None]:
 
 
 # ---------- the edit ----------
+
+
+def _carried_claims(repo, job_id: int, version: int, items: list[str]) -> list[ClaimIn]:
+    """Items identical (normalised) to a traced/reworded line of the stored lines of `version`, as claims that
+    point at the line's recorded source, so provenance of the new version keeps them as they were."""
+    truth = TruthRepo(repo)
+    art = truth.artifact(job_id, "tex", version)
+    if art is None:
+        return []
+    ok = {
+        normalise(ln["text"]): ln
+        for ln in truth.lines(art["id"])
+        if ln["class"] in ("traced", "reworded") and ln["source_text"] and ln["source_path"]
+    }
+    out: dict[str, ClaimIn] = {}
+    for t in items:
+        ln = ok.get(normalise(t))
+        if ln is not None:
+            out[normalise(t)] = ClaimIn(t, ln["source_text"], ln["source_path"])
+    return list(out.values())
 
 
 def _no_metrics(pages: int | None) -> FillReport:
@@ -137,7 +159,13 @@ def apply_manual_edit(
             profile.master.rel_path: profile.master.text,
             **{profile.lanes[k].rel_path: profile.lanes[k].text for k in lanes},
         }
-        failures = manual_stage0(item_texts(tex) + entry_texts(tex), fact_files)
+        # carry-over: a bullet identical to a line of the previous version that was traced/reworded there
+        # passes without re-judgement (it has no claims list now, and was already checked when generated)
+        carried = _carried_claims(repo, job_id, current["tex"]["version"], item_texts(tex))
+        carried_keys = {normalise(c.resume_text) for c in carried}
+        failures = manual_stage0(
+            [t for t in item_texts(tex) if normalise(t) not in carried_keys] + entry_texts(tex), fact_files
+        )
         run_id = repo.start_run(job_id, "rescore")
         run_uid = new_run_uid()  # a manual edit is its own run
         repo.set_run_uid(run_id, run_uid)
@@ -206,7 +234,7 @@ def apply_manual_edit(
     # per-line provenance of the new resume: no claims list, each line is matched to the fact files (PRE-2)
     kit_out = repo.last_outputs_with(job_id, "generation", "kit")
     keywords = [k["keyword"] for k in (kit_out or {}).get("kit", {}).get("kit", {}).get("keywords", [])]
-    store_provenance(repo, job_id, versions["tex"], tex, None, fact_files, keywords, run_uid)
+    store_provenance(repo, job_id, versions["tex"], tex, carried or None, fact_files, keywords, run_uid)
 
     # 7. never demoted: a banner when the score is below the threshold or Stage 0 failed
     total = s["total"]
