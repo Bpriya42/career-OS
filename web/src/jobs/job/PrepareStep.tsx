@@ -74,6 +74,7 @@ export function PrepareStep({ detail, onChanged }: { detail: JobDetail; onChange
   const hasResume = texVersion !== null;
   const prov = useApi<Provenance>(hasResume ? `/jobs/${job.id}/resume/provenance` : null);
   const [downloading, setDownloading] = useState(false);
+  const [kitOpened, setKitOpened] = useState(false);
   const [dlError, setDlError] = useState<string | null>(null);
   const building = isBuilding(job.processingStatus);
   const failed = ["generation_failed", "needs_attention", "spend_cap_reached"].includes(job.processingStatus);
@@ -115,15 +116,15 @@ export function PrepareStep({ detail, onChanged }: { detail: JobDetail; onChange
         <div className="cols">
           <div className="main">
             <TruthView job={job} onChanged={changed} />
-            <Panel data-testid="job-kit-panel">
-              <h2>Kit</h2>
-              <KitView jobId={job.id} version={latestVersion(detail, "kit")} />
-            </Panel>
             {!building && (
               <Panel>
                 <ResumeEditor key={job.id} jobId={job.id} version={texVersion} onSaved={changed} />
               </Panel>
             )}
+            <details className="job-kit-panel" data-testid="job-kit-panel" onToggle={(e) => e.currentTarget.open && setKitOpened(true)}>
+              <summary data-testid="job-kit-toggle">Application kit · your notes for this role, not part of the resume</summary>
+              {kitOpened && <KitView jobId={job.id} version={latestVersion(detail, "kit")} />}
+            </details>
           </div>
           <div className="side">
             {prov.data ? (
