@@ -64,6 +64,7 @@ test("Prepare shows score, page fill, keyword coverage and an enabled Download P
   await expect(page.getByTestId("job-score-line")).toHaveText("1 page · 97% full · keywords 84%");
   await expect(page.getByTestId("job-truth-status")).toContainText("Every line traced");
   await expect(page.getByTestId("job-download")).toBeEnabled();
+  await page.getByTestId("job-kit-toggle").click();
   await expect(page.getByTestId("job-kit")).toContainText("Application kit");
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("job-download").click()]);
   expect(dl.suggestedFilename()).toMatch(/\.pdf$/);

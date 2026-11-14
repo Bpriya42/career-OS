@@ -19,6 +19,9 @@
 .job-ok{color:var(--ok)}.job-bad{color:var(--bad);font-weight:700}
 .job-score{font-size:22px}
 .job-wide{width:100%;margin-top:10px}
+.job-kit-panel{border:2px solid var(--line);padding:10px 12px}
+.job-kit-panel>summary{cursor:pointer;font-weight:700}
+.job-kit-panel[open]>summary{margin-bottom:10px}
 .job-kit{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:13px;max-height:420px;overflow:auto;background:var(--sunk);border:2px solid var(--line);padding:10px 12px}
 .job-editor{display:flex;flex-direction:column;gap:10px}
 .job-tex{width:100%;font-family:var(--mono);font-size:13px;line-height:1.4;padding:8px 10px;border:2px solid var(--line);background:var(--panel);color:var(--fg);resize:vertical}
