@@ -43,3 +43,57 @@ def test_added_line_problems() -> None:
     assert added_line_problems("From 840 ms to 200 ms.", SRC, None, FILES) == (
         "From 840 ms to 200 ms. (number changed: 200)"
     )
+
+
+# ---------- manual_stage0: order-insensitive pass (FIX-B-P-1), synthetic data ----------
+
+from career_os.domain.truth import manual_stage0  # noqa: E402
+
+QA = (
+    "Built an intent-aware QA pipeline that classified queries as leading, lagging, or exploratory, "
+    "improving Bench top-1 accuracy by +8.1 points over BM25 and +11.2 over LocAgent. `#retrieval`"
+)
+QA_REORDERED = (
+    "Lifted Bench top-1 accuracy by +8.1 points over BM25 and +11.2 points over LocAgent through an "
+    "intent-aware QA pipeline classifying queries as leading, lagging, or exploratory."
+)
+OTHER = (
+    "Shipped an on-call dashboard that tracked alert noise, paging load, and mean time to recover across "
+    "twelve services at Initech. `#observability` `#code-review`"
+)
+QA_FILES = {"gt/Master.md": f"- {QA}\n- {OTHER}\n"}
+
+
+def test_reordered_true_line_passes() -> None:  # failed before: order-sensitive ratio only
+    assert manual_stage0([QA_REORDERED], QA_FILES) == []
+
+
+def test_tag_noise_does_not_dilute() -> None:  # failed before: `#tag` words counted as ground-truth tokens
+    line = (
+        "Built an on-call dashboard tracking alert noise, paging load, and mean time to recover "
+        "across twelve services at Initech."
+    )
+    assert manual_stage0([line], QA_FILES) == []
+
+
+def test_invented_tool_word_fails() -> None:
+    bad = QA_REORDERED.replace("through an", "through a Kubernetes-based Terraform Airflow")
+    assert manual_stage0([bad], QA_FILES) == [f"{bad} (no matching line in ground truth)"]
+
+
+def test_reordered_line_with_changed_number_fails() -> None:
+    bad = QA_REORDERED.replace("+8.1", "+9.1")
+    assert len(manual_stage0([bad], QA_FILES)) == 1  # fails: the number is not in the source
+
+
+def test_line_merging_two_ground_truth_lines_fails() -> None:
+    merged = (
+        "Built an intent-aware QA pipeline that classified queries as leading, lagging, or exploratory and "
+        "shipped an on-call dashboard that tracked alert noise, paging load, and mean time to recover."
+    )
+    assert manual_stage0([merged], QA_FILES) == [f"{merged} (no matching line in ground truth)"]
+
+
+def test_line_with_no_source_fails() -> None:
+    bad = "Negotiated vendor contracts worth 3 million dollars for the procurement team."
+    assert manual_stage0([bad], QA_FILES) == [f"{bad} (no matching line in ground truth)"]

@@ -216,3 +216,56 @@ def test_truthfulness_fail_in_generation_can_be_fixed_by_hand(client, cfg) -> No
     job = repo.get_job_model(job_id)
     assert (job.column, job.processingStatus, job.truthfulness) == ("to_apply", "ready", "PASS")
     assert versions(client, job_id, "pdf") == [(1, "manual_edit")]
+
+
+# ---------- carry-over of already-judged lines (FIX-B-P-1) ----------
+
+# Not a line of the ground truth, so the hand-edit rules alone would fail it.
+CARRIED = "Delivered a customer support assistant using retrieval, which processed 1,200 tickets weekly."
+
+
+def _swap_rag_bullet(client, job_id, new_text: str) -> str:
+    tex = edited(client, job_id)
+    assert "answered 1,200 tickets" in tex
+    lines = [ln for ln in tex.splitlines(keepends=True) if "answered 1,200 tickets" not in ln]
+    out = "".join(lines)
+    end = "\\end{itemize}"
+    return out.replace(end, f"  \\item {new_text}\n{end}", 1)
+
+
+def test_unchanged_traced_or_reworded_bullet_carries_over_as_passing(client, ready_job) -> None:
+    from career_os.db.repos.truth import TruthRepo
+    from career_os.domain.provenance import LineProv
+
+    repo = client.app.state.repo
+    tex = _swap_rag_bullet(client, ready_job, CARRIED)
+    # before the change: the line, judged alone, fails Stage 0
+    from career_os.domain.truth import manual_stage0
+
+    facts = {d.MASTER: f"- {d.RAG}\n"}
+    assert manual_stage0([CARRIED], facts)  # fails without a carried-over verdict
+    # the previous version stored it as reworded from the RAG line
+    truth = TruthRepo(repo)
+    art = truth.artifact(ready_job, "tex", 1)
+    truth.replace_lines(
+        art["id"],
+        [LineProv(0, "EXPERIENCE", CARRIED, "reworded", d.MASTER, d.RAG, None, True, [])],
+    )
+    use_stub(client, GenStub().queue("AuditResult", d.AUDIT_PASS).queue("ScoreResult", d.score()))
+    res = client.put(f"/jobs/{ready_job}/resume", json={"tex": tex, "baseVersion": 1})
+    assert res.status_code == 200, res.text
+    out = res.json()
+    assert out["failures"] == [] and out["scorecard"]["truthfulness"] == "PASS"
+    new_art = truth.artifact(ready_job, "tex", out["version"])
+    stored = {ln["text"]: ln["class"] for ln in truth.lines(new_art["id"])}
+    assert stored[CARRIED] == "reworded"  # the truth view agrees with the check
+
+
+def test_edited_invented_bullet_still_fails_with_banner(client, ready_job) -> None:
+    invented = "Deployed a Kubernetes Terraform platform serving 40 million users."
+    tex = _swap_rag_bullet(client, ready_job, invented)
+    use_stub(client, GenStub().queue("AuditResult", d.AUDIT_PASS).queue("ScoreResult", d.score()))
+    out = client.put(f"/jobs/{ready_job}/resume", json={"tex": tex, "baseVersion": 1}).json()
+    line = f"{invented} (no matching line in ground truth)"
+    assert out["failures"] == [line]
+    assert out["scorecard"]["banner"] == f"Truthfulness FAIL — {line}"
