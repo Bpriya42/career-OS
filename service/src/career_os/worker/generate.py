@@ -32,6 +32,7 @@ from career_os.domain.slug import stem_for
 from career_os.domain.truth import ClaimIn, code_stage0
 from career_os.latex.checks import item_texts, items_with_sections, restore_preamble, static_checks
 from career_os.latex.fit import Compiler, EditRequest, FitResult, cleanup, fit_loop
+from career_os.latex.order import reorder_sections
 from career_os.llm.client import Llm, Subject, Traced
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import (
@@ -201,7 +202,10 @@ def regenerate_section(g: Gen, section: str) -> None:
         return res.value.model_dump(mode="json")
 
     res = ResumeFix.model_validate(g.ctx.step("section", go))
-    draft = Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+    draft = Draft(
+        reorder_sections(restore_preamble(res.tex, g.profile.template.text)),
+        [c.model_dump() for c in res.claims],
+    )
     draft = truthful_draft(g, draft, "audit", "truth_fix", "reaudit")
     if draft is None:
         return
@@ -536,7 +540,10 @@ def resume_step(g: Gen, kit: KitOutcome) -> Draft:
         return res.value.model_dump(mode="json")
 
     res = ResumeResult.model_validate(g.ctx.step("resume", go))
-    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+    return Draft(
+        reorder_sections(restore_preamble(res.tex, g.profile.template.text)),
+        [c.model_dump() for c in res.claims],
+    )
 
 
 # ---------- 4. Stage 0: code checks, model audit, one fix ----------
@@ -575,7 +582,10 @@ def fix_step(g: Gen, draft: Draft, name: str, user: str, purpose: str) -> Draft:
     res = ResumeFix.model_validate(g.ctx.step(name, go))
     if res.unchanged:
         return draft
-    return Draft(restore_preamble(res.tex, g.profile.template.text), [c.model_dump() for c in res.claims])
+    return Draft(
+        reorder_sections(restore_preamble(res.tex, g.profile.template.text)),
+        [c.model_dump() for c in res.claims],
+    )
 
 
 def truthful_draft(g: Gen, draft: Draft, audit: str, fix: str, reaudit: str) -> Draft | None:
@@ -644,7 +654,8 @@ def fit_step(g: Gen, draft: Draft, prefix: str, finish: bool = True) -> Fitted |
             )
             return res.value.model_dump(mode="json")
 
-        return FitEdit.model_validate(g.ctx.step(f"{prefix}_edit_{req.n}", go))
+        edit = FitEdit.model_validate(g.ctx.step(f"{prefix}_edit_{req.n}", go))
+        return edit.model_copy(update={"tex": reorder_sections(edit.tex)})
 
     g.ctx.mark(prefix)
     result = fit_loop(

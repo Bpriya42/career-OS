@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from career_os.domain.models import JobDraft
+from career_os.latex.order import reorder_sections
 from career_os.llm.client import Llm, ModelRefused
 from career_os.worker.generate import run_generation
 
@@ -185,7 +186,9 @@ def test_golden_09_changed_number_fails_truthfulness_and_never_reaches_to_apply(
     )
     assert stub.count("AuditResult") == 0  # a code FAIL is already a FAIL: no model audit was paid for
     assert stub.count("ResumeFix") == 1  # exactly one truth fix
-    assert (folder(cfg, repo, job_id) / f"{job.stem}_Resume.tex").read_text(encoding="utf-8") == bad
+    assert (folder(cfg, repo, job_id) / f"{job.stem}_Resume.tex").read_text(
+        encoding="utf-8"
+    ) == reorder_sections(bad)
     out = outputs(repo, job_id)
     assert out["audit"]["failures"] == out["reaudit"]["failures"]
 
