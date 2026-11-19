@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { Chip } from "../ui/Chip";
 import { Empty } from "../ui/Empty";
 import { Panel } from "../ui/Panel";
+import { PostingLink } from "../ui/PostingLink";
 import { Skeleton } from "../ui/Skeleton";
 import { MoveMenu, moveTargets, type MoveTarget } from "./MoveMenu";
 import { OFFER_OUTCOMES, OutcomeDialog, REJECTED_FROM } from "./OutcomeDialog";
@@ -122,7 +123,7 @@ export function BoardTab({ onChanged }: { onChanged: () => void }) {
                 {group.map((j) => (
                   <div key={j.id} className="item" data-testid={`board-closed-${j.id}`}>
                     <div className="grow">
-                      <b>{j.title}</b> · {j.company}
+                      <b><PostingLink url={j.url}>{j.title}</PostingLink></b> · {j.company}
                       <div className="xs muted">from {meta.labels[j.column]}</div>
                     </div>
                     <Link className="btn" to={{ name: "job", id: j.id, step: j.nextStep }}>Open</Link>
@@ -147,7 +148,7 @@ export function BoardTab({ onChanged }: { onChanged: () => void }) {
                 {cards.length === 0 && <div className="xs muted">Empty</div>}
                 {cards.map((j) => (
                   <div key={j.id} className="jobs-card" data-testid={`board-card-${j.id}`}>
-                    <b className="small">{j.title}</b>
+                    <b className="small"><PostingLink url={j.url}>{j.title}</PostingLink></b>
                     <div className="xs muted">{j.company}</div>
                     {outcomeChip(j)}
                     {j.column === "offer" && j.offerOutcome === "pending" && (

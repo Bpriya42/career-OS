@@ -3,6 +3,7 @@ import type { JobStep } from "@shared/routes";
 import type { JobSummary, ProcessingStatus } from "@shared/types";
 import { Link } from "../lib/router";
 import { Chip, type ChipTone } from "../ui/Chip";
+import { PostingLink } from "../ui/PostingLink";
 
 export const STATUS_LABEL: Partial<Record<ProcessingStatus, string>> = {
   awaiting_screening: "Waiting to screen",
@@ -24,7 +25,7 @@ export function JobRow({
   return (
     <div className="item" data-testid={`job-row-${job.id}`}>
       <div className="grow">
-        <b>{job.title}</b>
+        <b><PostingLink url={job.url}>{job.title}</PostingLink></b>
         <div className="small muted">{[job.company, job.location].filter(Boolean).join(" · ")}</div>
       </div>
       {chip && <Chip tone={tone}>{chip}</Chip>}

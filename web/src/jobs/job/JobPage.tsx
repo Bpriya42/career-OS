@@ -4,6 +4,7 @@ import type { JobDetail } from "@shared/types";
 import { Link, navigate } from "../../lib/router";
 import { useApi } from "../../lib/useApi";
 import { Button } from "../../ui/Button";
+import { PostingLink } from "../../ui/PostingLink";
 import { Skeleton } from "../../ui/Skeleton";
 import { ApplyStep } from "./ApplyStep";
 import { DecideStep } from "./DecideStep";
@@ -49,7 +50,7 @@ export function JobPage({ id, step }: { id: number; step: JobStep }) {
         <Link to={{ name: "jobs", tab: backTab(job) }} className="job-back" data-testid="job-back">‹ Jobs</Link>
       </div>
       <header className="job-head">
-        <h1 data-testid="job-title">{job.title}</h1>
+        <h1 data-testid="job-title"><PostingLink url={job.url}>{job.title}</PostingLink></h1>
         <div className="muted small" data-testid="job-meta">
           {[job.company, job.location, postedAge(job), job.source].filter(Boolean).join(" · ")}
         </div>
