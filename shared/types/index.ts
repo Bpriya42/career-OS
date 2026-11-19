@@ -5,3 +5,6 @@ export * from "./jobs";
 export * from "./truth";
 export * from "./discover";
 export * from "./companies";
+export * from "./people";
+export * from "./campaigns";
+export * from "./capture";

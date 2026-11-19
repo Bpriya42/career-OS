@@ -64,7 +64,13 @@ Verdict = Literal[
     "Keep as backup",
     "Skip",
 ]
-ContactStatus = Literal["not_contacted", "messaged", "replied", "referral_committed"]
+ContactStatus = Literal[
+    "later", "ready", "note_sent", "connected", "replied", "warm", "referral_asked", "referred"
+]
+ContactSource = Literal["extension", "csv", "connections", "pasted_link", "manual", "reply"]
+StepKind = Literal["connection_note", "question", "stay_in_touch", "referral_ask", "nudge", "reply"]
+StepStatus = Literal["scheduled", "drafted", "sent", "skipped", "cancelled"]
+TriggerType = Literal["date", "job_opens", "funded", "ready"]
 GateName = Literal["location", "seniority_title", "experience_required", "work_authorization"]
 
 TaskKind = Literal[

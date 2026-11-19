@@ -116,7 +116,12 @@ def test_upgrade_from_004_keeps_rows(tmp_path: Path) -> None:
     assert [r["id"] for r in after_jobs] == [j_queue, j_removed, j_closed]
     for t, n in counts.items():
         assert len(rows(db, f"SELECT * FROM {t}")) == n, t
-    assert rows(db, "SELECT * FROM contacts ORDER BY id") == before_contacts
+    mapped = ["ready", "note_sent", "replied", "referred"]  # TP 3.5: old four statuses -> PPL-3 statuses
+    after_contacts = rows(db, "SELECT * FROM contacts ORDER BY id")
+    assert len(after_contacts) == 4
+    for old, new, status in zip(before_contacts, after_contacts, mapped, strict=True):
+        assert {k: new[k] for k in old if k != "status"} == {k: v for k, v in old.items() if k != "status"}
+        assert (new["status"], new["source"], new["in_connections"]) == (status, "manual", 0)
     assert rows(db, "SELECT job_id, contact_id FROM job_contacts") == [{"job_id": j_queue, "contact_id": 1}]
     assert rows(db, "PRAGMA foreign_key_check") == []
     assert names(db) == OLD + [
@@ -125,6 +130,8 @@ def test_upgrade_from_004_keeps_rows(tmp_path: Path) -> None:
         "007_jobs_offer.sql",
         "008_truth_and_twin.sql",
         "009_discover.sql",
+        "010_campaigns_contacts.sql",
+        "011_people.sql",
     ]
     # the rebuilt table keeps its indexes and the unique stem
     idx = {
