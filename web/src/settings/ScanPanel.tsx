@@ -101,6 +101,18 @@ export function ScanPanel({ value, set, errors }: PanelProps) {
           </select>
         </label>
       </div>
+      <label className="row small" style={{ gap: 8 }}>
+        <input
+          type="checkbox"
+          checked={(value("scan.remoteRocketship") || "true") === "true"}
+          data-testid="scan-remoteRocketship"
+          onChange={(e) => set("scan.remoteRocketship", String(e.target.checked))}
+        />
+        Also run my saved Remote Rocketship search
+      </label>
+      <div className="xs muted">
+        Uses the key and search saved by the remote-jobs-finder skill in ~/.config/remoterocketship.
+      </div>
       <div className="xs muted" data-testid="scan-companies-line">
         {cos === null ? (
           "Counting tracked companies…"

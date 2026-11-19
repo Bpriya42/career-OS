@@ -6,6 +6,7 @@ The hard rule: a manual edit is never replaced without the user's explicit confi
 
 from datetime import UTC, datetime
 
+from career_os.latex.order import reorder_sections
 from career_os.llm.client import Llm, ProviderUnavailable
 from career_os.worker.generate import MANUAL_EDIT_KEPT, run_generation
 
@@ -97,7 +98,7 @@ def test_confirmed_regenerate_replaces_the_edit_and_keeps_it_in_history(client, 
     assert versions(client, ready_job, "tex") == [(1, "generated"), (2, "manual_edit"), (3, "regenerated")]
     assert versions(client, ready_job, "kit") == [(1, "generated"), (2, "regenerated")]
     assert client.get(f"/jobs/{ready_job}/artifacts/tex?version=2").text == tex  # the edit is kept
-    assert current_tex(client, ready_job) == d.FULL_TEX
+    assert current_tex(client, ready_job) == reorder_sections(d.FULL_TEX)
     assert repo.get_job(ready_job)["regenerate_request"] is None
     events = client.get(f"/jobs/{ready_job}").json()["stageEvents"]
     assert [e["reason"] for e in events[-2:]] == ["regenerate:all", "generated"]

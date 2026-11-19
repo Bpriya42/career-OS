@@ -17,6 +17,7 @@ def test_defaults_are_valid_and_the_cursor_is_not_editable() -> None:
         ("scan.sinceDays", "0"),
         ("scan.sinceDays", "31"),
         ("scan.verify", "yes"),
+        ("scan.remoteRocketship", "yes"),
         ("scan.titlesExclude", "Senior"),
         ("scan.locations", "[1, 2]"),
         ("scan.yearsOfExperience", "41"),

@@ -11,8 +11,8 @@ from difflib import SequenceMatcher
 from typing import Literal
 
 # Shared on purpose so the two Stage 0 rules cannot drift apart. Underscore helpers imported by name:
-# _key, _tokens, _contains_run (from career_os.domain.truth), plus FUZZY_MIN.
-from career_os.domain.truth import FUZZY_MIN, ClaimIn, _contains_run, _key, _tokens
+# _key, _tokens, and `match_line` (from career_os.domain.truth).
+from career_os.domain.truth import ClaimIn, _key, _tokens, match_line, truth_lines
 from career_os.domain.verify import normalise, numbers_preserved, verify_quote
 
 LineClassName = Literal["traced", "reworded", "no_source"]
@@ -65,15 +65,6 @@ def keywords_added(text: str, source_text: str | None, jd_keywords: list[str]) -
     return out
 
 
-def _fact_lines(fact_files: dict[str, str]) -> list[tuple[str, str, list[str]]]:
-    return [
-        (path, raw, toks)
-        for path, text in fact_files.items()
-        for raw in text.splitlines()
-        if (toks := _tokens(raw))
-    ]
-
-
 def _clean(raw: str) -> str:
     return re.sub(r"^\s*[-*•◦]\s*", "", raw).strip()
 
@@ -93,7 +84,7 @@ def classify(
     jd_keywords: list[str],
 ) -> list[LineProv]:
     by_key = {_key(c.resume_text): c for c in claims or []}
-    facts = _fact_lines(fact_files)
+    facts = truth_lines(fact_files)
     out: list[LineProv] = []
 
     def done(n, section, text, cls, path, src, diff=None, numbers_ok=True) -> None:
@@ -116,26 +107,17 @@ def classify(
                 done(n, section, text, "no_source", path, src_line, None, False)
             continue
         # no usable claim (manual edit): the manual_stage0 rules, line by line
-        path = verify_quote(text, None, fact_files)
-        if path is not None:
-            done(n, section, text, "traced", path, _source_line(path, text, fact_files))
-            continue
-        toks = _tokens(text)
-        run = next((f for f in facts if _contains_run(f[2], toks)), None) if toks else None
-        if run is not None:
-            done(n, section, text, "traced", run[0], _clean(run[1]))
-            continue
-        best, best_ratio = None, 0.0
-        for f in facts:
-            r = SequenceMatcher(None, toks, f[2], autojunk=False).ratio() if toks else 0.0
-            if r > best_ratio:
-                best, best_ratio = f, r
-        if best is None or best_ratio < FUZZY_MIN:
-            done(n, section, text, "no_source", None, None)
-        elif numbers_preserved(text, best[1]):
-            done(n, section, text, "no_source", best[0], _clean(best[1]), None, False)
+        m = match_line(text, fact_files, facts)
+        if m.kind == "verbatim":
+            done(n, section, text, "traced", m.path, _source_line(m.path, text, fact_files))
+        elif m.kind == "run":
+            done(n, section, text, "traced", m.path, _clean(m.raw))
+        elif m.kind == "reworded":
+            done(n, section, text, "reworded", m.path, _clean(m.raw), word_diff(_clean(m.raw), text))
+        elif m.kind == "number_changed":
+            done(n, section, text, "no_source", m.path, _clean(m.raw), None, False)
         else:
-            done(n, section, text, "reworded", best[0], _clean(best[1]), word_diff(_clean(best[1]), text))
+            done(n, section, text, "no_source", None, None)
     return out
 
 

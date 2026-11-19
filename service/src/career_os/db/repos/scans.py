@@ -89,8 +89,8 @@ class ScansRepo(AreaRepo):
         except ValueError:
             return 0
 
-    def insert_results(self, rows: list[dict[str, Any]], new_offset: int) -> list[int]:
-        """Insert the rows and advance the history cursor in one transaction."""
+    def insert_results(self, rows: list[dict[str, Any]], new_offset: int | None) -> list[int]:
+        """Insert the rows and advance the history cursor in one transaction (`None`: leave the cursor)."""
         ids: list[int] = []
         now = _now()
         with self.tx() as conn:
@@ -108,6 +108,8 @@ class ScansRepo(AreaRepo):
                 if cur.rowcount:
                     ids.append(cur.lastrowid)
                     r["_id"] = cur.lastrowid
+            if new_offset is None:
+                return ids
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?)"
                 " ON CONFLICT(key) DO UPDATE SET value = excluded.value",

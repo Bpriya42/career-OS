@@ -17,6 +17,13 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 TOKEN = "test-token-0123456789abcdef"
 
 
+@pytest.fixture(autouse=True)
+def _no_real_remote_rocketship(tmp_path: Path, monkeypatch) -> None:
+    """Scans also run the saved Remote Rocketship search; tests never read the real key or call the API."""
+    monkeypatch.setenv("REMOTE_ROCKETSHIP_CONFIG_DIR", str(tmp_path / "remoterocketship-unset"))
+    monkeypatch.delenv("REMOTE_ROCKETSHIP_API_KEY", raising=False)
+
+
 @pytest.fixture
 def cfg(tmp_path: Path) -> Config:
     data = tmp_path / "data"

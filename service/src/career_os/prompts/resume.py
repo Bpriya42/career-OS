@@ -3,6 +3,7 @@
 import json
 
 from career_os.domain.models import Job
+from career_os.latex.order import SECTION_ORDER
 from career_os.profile import ProfileSettings
 from career_os.prompts.screening import jd_block
 
@@ -14,6 +15,7 @@ def resume_prompt(job: Job, lane_text: str, settings: ProfileSettings, kit: dict
         if settings.optionalOldestEntryLabel
         else ""
     )
+    section_order = ", ".join(SECTION_ORDER[:3]) + ", then PUBLICATION and SKILLS when present"
     soft_hint = (
         f" If Transferable proof exists, the usual surface is: {settings.defaultSoftProofHint}"
         if settings.defaultSoftProofHint
@@ -36,7 +38,7 @@ PASS B — Master Resume sweep. Pull from Master_Resume.md anything the lane fil
 PASS C — Gold calibration. Compare with the gold resumes on quantification density (a number on nearly every line), outcome chaining (a short "so what" after the metric), and whether the proof that matches the role's theme leads. Adjust. Return passC.
 ASSEMBLE.
    1. Build the .tex from Resume_Template.tex's formatting exactly: copy everything before \\begin{{document}} byte for byte (margins, fonts, section style unchanged) and keep its PAGE METRICS \\typeout line. The template is never a source of content.
-   2. Section order by lane preference (research-leaning lanes put PUBLICATION above PROJECTS; software, full-stack and shipping lanes put PROJECTS first). Return the order in sectionOrder.
+   2. Section order is fixed: {section_order}. This overrides any section-order wording in Resume_Standards.md or the Role Variant files. Return the order in sectionOrder.
    3. Order everything by relevance: the top third of the page answers the JD's single biggest must-have.
    4. Hyperlink each project and publication title to its repo, demo or article using the kit's proof links.
    5. Categorise the skills lines and lead with the categories the JD emphasises; prune terms the JD ignores.{optional}
@@ -49,7 +51,7 @@ from career_os.obs.prompts import PromptSpec  # noqa: E402
 
 PROMPT = PromptSpec(
     id="resume",
-    version="1",
+    version="2",
     module=__name__,
     includes=("career_os.prompts.preamble", "career_os.prompts.screening"),
 )

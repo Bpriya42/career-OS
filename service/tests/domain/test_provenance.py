@@ -81,3 +81,20 @@ def test_candidates_skip_lines_already_in_the_resume_and_rank_by_closeness() -> 
     ranked = rank_candidates("Cut latency with a cache in the search service", cands, ["pytest"])
     assert ranked[0][1] == LAT and ranked[0][2] > ranked[1][2]
     assert len(rank_candidates("x", cands * 5, [], limit=3)) == 3
+
+
+def test_reordered_line_is_reworded_with_the_right_source_line() -> None:  # was no_source before FIX-B-P-1
+    qa = (
+        "Built an intent-aware QA pipeline that classified queries as leading, lagging, or exploratory, "
+        "improving Bench top-1 accuracy by +8.1 points over BM25 and +11.2 over LocAgent. `#retrieval`"
+    )
+    facts = {MASTER: f"- {qa}\n- {LAT}\n"}
+    text = (
+        "Lifted Bench top-1 accuracy by +8.1 points over BM25 and +11.2 points over LocAgent through an "
+        "intent-aware QA pipeline classifying queries as leading, lagging, or exploratory."
+    )
+    line = one(text, facts=facts)
+    assert (line.cls, line.source_path, line.source_text, line.numbers_ok) == ("reworded", MASTER, qa, True)
+    assert line.diff
+    invented = text.replace("through an", "through a Kubernetes-based Terraform Airflow")
+    assert one(invented, facts=facts).cls == "no_source"

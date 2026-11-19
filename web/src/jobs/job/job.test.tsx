@@ -6,6 +6,7 @@ import type { JobDetail, Provenance } from "@shared/types";
 import fixture from "../../test/fixtures/job_detail.json";
 import { DecideStep } from "./DecideStep";
 import { decideActions } from "./logic";
+import { PrepareStep } from "./PrepareStep";
 import { ResumeEditor } from "./ResumeEditor";
 import { ScorePanel } from "./ScorePanel";
 
@@ -158,5 +159,62 @@ describe("ResumeEditor", () => {
     await flush();
     expect(text("job-conflict-preamble")).toContain("Keep my preamble and recompile");
     expect(q("job-conflict-stale")).toBeNull();
+  });
+});
+
+describe("Prepare: application kit panel", () => {
+  const prov = { lines: [], downloadBlocked: false } as unknown as Provenance;
+  const setup = (kit: () => Response) => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/artifacts/kit")) return kit();
+      if (url.includes("/resume/provenance")) return json(prov);
+      if (url.includes("/gaps")) return json({ gaps: [] });
+      return new Response("\\documentclass{article}", { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount(<PrepareStep detail={base} onChanged={() => {}} />);
+    return fetchMock;
+  };
+  const kitCalls = (m: ReturnType<typeof setup>) => m.mock.calls.filter((c) => String(c[0]).includes("/artifacts/kit"));
+  const open = async () => {
+    const d = q("job-kit-panel") as HTMLDetailsElement;
+    d.open = true;
+    await act(async () => { d.dispatchEvent(new Event("toggle")); });
+    await flush();
+  };
+
+  it("keeps the kit out of the page and unfetched until the toggle is opened", async () => {
+    const m = setup(() => new Response("# Application kit\n| a | b |\n", { status: 200 }));
+    await flush();
+    expect(q("job-kit")).toBeNull();
+    expect(kitCalls(m)).toHaveLength(0);
+    expect((q("job-kit-panel") as HTMLDetailsElement).open).toBe(false);
+    expect(text("job-kit-toggle")).toBe("Application kit · your notes for this role, not part of the resume");
+    await open();
+    expect(kitCalls(m)).toHaveLength(1);
+    expect(text("job-kit")).toContain("| a | b |");
+  });
+
+  it("puts the resume editor before the kit toggle", async () => {
+    setup(() => new Response("x", { status: 200 }));
+    await flush();
+    const edit = q("job-edit-open")!;
+    const toggle = q("job-kit-toggle")!;
+    expect(edit.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a kit fetch error shows the message and a Retry that fetches again", async () => {
+    let fail = true;
+    const m = setup(() => (fail ? json({ detail: "The kit could not be read." }, 500) : new Response("# Kit ok", { status: 200 })));
+    await flush();
+    await open();
+    expect(text("job-kit-error")).toContain("The kit could not be read.");
+    const retry = q("job-kit-retry") as HTMLButtonElement;
+    expect(retry.textContent).toBe("Retry");
+    fail = false;
+    act(() => retry.click());
+    await flush();
+    expect(kitCalls(m)).toHaveLength(2);
+    expect(text("job-kit")).toContain("Kit ok");
   });
 });

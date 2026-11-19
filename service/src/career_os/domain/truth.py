@@ -6,6 +6,7 @@ The model audit covers the rest; a failure from either is a FAIL (fail closed).
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
@@ -67,32 +68,125 @@ def _contains_run(hay: list[str], needle: list[str]) -> bool:
     return n > 0 and any(hay[i : i + n] == needle for i in range(len(hay) - n + 1))
 
 
+_TAG = re.compile(r"(?<!\w)#[\w-]+")  # `#observability`, `#code-review` tag words in ground-truth lines
+_STOP = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "of",
+        "to",
+        "for",
+        "in",
+        "on",
+        "with",
+        "by",
+        "through",
+        "using",
+        "via",
+        "as",
+        "at",
+        "from",
+        "into",
+        "over",
+    ]
+)
+
+
+@dataclass(frozen=True)
+class TruthLine:
+    path: str
+    raw: str
+    toks: list[str]  # tokens with tag words dropped
+
+
+@dataclass(frozen=True)
+class LineMatch:
+    kind: str  # "verbatim" | "run" | "reworded" | "number_changed" | "none"
+    path: str | None = None
+    raw: str | None = None  # the single ground-truth line (not set for "verbatim")
+    changed: tuple[str, ...] = ()
+
+
+def truth_lines(fact_files: dict[str, str]) -> list[TruthLine]:
+    out: list[TruthLine] = []
+    for path, text in fact_files.items():
+        for raw in text.splitlines():
+            if toks := _tokens(_TAG.sub(" ", raw)):
+                out.append(TruthLine(path, raw, toks))
+    return out
+
+
+def _content(toks: list[str]) -> Counter:
+    return Counter(t for t in toks if t not in _STOP)
+
+
+def _coverage(need: Counter, have: Counter) -> float:
+    total = sum(need.values())
+    return round(sum(min(n, have[t]) for t, n in need.items()) / total, 6) if total else 0.0
+
+
+def match_line(line: str, fact_files: dict[str, str], truth: list[TruthLine] | None = None) -> LineMatch:
+    """The one Stage 0 rule for a hand-edited line, shared by `manual_stage0` and `provenance.classify`.
+
+    Passes, in order: verbatim in a fact file; contiguous token run of ONE ground-truth line; order-sensitive
+    difflib ratio >= FUZZY_MIN; order-insensitive coverage (content words, multiset, stopwords ignored) >=
+    FUZZY_MIN. The last two need every number unchanged against that one line. No match: "none" (fail closed).
+    """
+    path = verify_quote(line, None, fact_files)
+    if path is not None:
+        return LineMatch("verbatim", path)
+    toks = _tokens(line)
+    if not toks:
+        return LineMatch("none")
+    truth = truth if truth is not None else truth_lines(fact_files)
+    for t in truth:
+        if _contains_run(t.toks, toks):
+            return LineMatch("run", t.path, t.raw)
+    ordered, best = None, 0.0
+    for t in truth:
+        r = SequenceMatcher(None, toks, t.toks, autojunk=False).ratio()
+        if r > best:
+            ordered, best = t, r
+    need = _content(toks)
+    bag, bag_best = None, 0.0
+    for t in truth:
+        c = _coverage(need, _content(t.toks))
+        if c > bag_best:
+            bag, bag_best = t, c
+    candidates = []
+    if ordered is not None and best >= FUZZY_MIN:
+        candidates.append(ordered)
+    if bag is not None and bag_best >= FUZZY_MIN and bag not in candidates:
+        candidates.append(bag)
+    first_changed: tuple[str, ...] = ()
+    first = None
+    for t in candidates:
+        changed = numbers_preserved(line, t.raw)
+        if not changed:
+            return LineMatch("reworded", t.path, t.raw)
+        if first is None:
+            first, first_changed = t, tuple(changed)
+    if first is not None:
+        return LineMatch("number_changed", first.path, first.raw, first_changed)
+    return LineMatch("none")
+
+
 def manual_stage0(lines: list[str], fact_files: dict[str, str]) -> list[str]:
     """Failure lines, each `<resume text> (<why>)`, for a resume the user edited by hand. Empty means PASS.
 
-    A line passes when it is found verbatim in a fact file (`verify_quote`), when its words are a contiguous
-    run of one ground-truth line (short entry headings such as a project name), or when it overlaps one
-    ground-truth line by at least 0.85 (difflib on token lists) with every number unchanged, `~` included.
+    Each line is matched against ONE ground-truth line with `match_line`; every number must be unchanged.
     """
-    truth = [(raw, _tokens(raw)) for text in fact_files.values() for raw in text.splitlines() if _tokens(raw)]
+    truth = truth_lines(fact_files)
     failures: list[str] = []
     for line in lines:
-        if verify_quote(line, None, fact_files) is not None:
+        if not _tokens(line):
             continue
-        toks = _tokens(line)
-        if not toks:
-            continue
-        if any(_contains_run(t, toks) for _, t in truth):
-            continue
-        best_raw, best = None, 0.0
-        for raw, t in truth:
-            r = SequenceMatcher(None, toks, t, autojunk=False).ratio()
-            if r > best:
-                best_raw, best = raw, r
-        if best_raw is None or best < FUZZY_MIN:
+        m = match_line(line, fact_files, truth)
+        if m.kind == "none":
             failures.append(f"{line} (no matching line in ground truth)")
-            continue
-        changed = numbers_preserved(line, best_raw)
-        if changed:
-            failures.append(f"{line} (number changed: {', '.join(changed)})")
+        elif m.kind == "number_changed":
+            failures.append(f"{line} (number changed: {', '.join(m.changed)})")
     return failures
