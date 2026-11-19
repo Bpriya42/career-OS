@@ -30,9 +30,11 @@ ROLE_WORDS = {
     "Engineer", "Engineering", "Developer", "Scientist", "Intern", "Analyst", "Fellowship", "Staff",
     "Member", "Software", "Machine", "AI", "ML", "Data", "Research", "Applied", "Forward", "Junior",
     "Senior", "Associate", "Quantitative", "Support", "Full", "Python", "Product", "Founding", "Backend",
-    "Frontend", "Platform", "Solutions", "Technical", "Rotational",
+    "Frontend", "Platform", "Solutions", "Technical", "Rotational", "AIML", "GenAI", "Agentic", "FDE",
 }  # fmt: skip
-KIT_HEADING = re.compile(r"^#\s*(?:Application kit:\s*)?(.+?)\s+[—–-]\s+(.+)$")
+KIT_PREFIX = re.compile(r"^#\s*(?:application kit\b\s*[:—–-]?\s*)?", re.IGNORECASE)
+KIT_SUFFIX = re.compile(r"\s*[—–-]?\s*application kit$", re.IGNORECASE)
+HEADING_SEPS = (" — ", " – ", " | ", " / ", " - ", ": ", ", ")
 LINK = re.compile(r"\[(?P<text>[^\]]+)\]\((?P<target>[^)]*)\)")
 FOLDER_DATE = re.compile(r"^(\d{4})-?(\d{2})-?(\d{2})")
 STATUS_BY_KEY: dict[str, ImportedStatus] = {
@@ -65,13 +67,43 @@ def split_by_role_words(text: str) -> tuple[str, str, str]:
     return text, text, "fallback"
 
 
-def kit_split(app_dir: Path) -> tuple[str, str] | None:
+def _key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def heading_split(heading: str, link_text: str) -> tuple[str, str] | None:
+    """(company, title) from a kit's first heading, in any of the shapes the kits use ("Application kit:
+    Company — Title", "Application Kit — Company / Title", "Title @ Company", "Company | Title",
+    "Title, Company"). A split counts only when its company matches the start of the tracker's link text
+    (folders are named Company_Title), so "Application Kit" or a job title is never taken as the company."""
+    text = KIT_PREFIX.sub("", heading.strip()).strip()
+    text = KIT_SUFFIX.sub("", text).strip()
+    link, first = _key(link_text), _key(link_text.split()[0]) if link_text.split() else ""
+    candidates: list[tuple[str, str]] = []
+    if " @ " in text:
+        title, company = text.rsplit(" @ ", 1)
+        candidates.append((company, title))
+    for sep in HEADING_SEPS:
+        if sep in text:
+            a, b = text.split(sep, 1)
+            candidates.append((a, b))
+            a, b = text.rsplit(sep, 1)
+            candidates.append((b, a))
+    matches = []
+    for company, title in candidates:
+        company, title = company.strip(" ,|—–-"), title.strip(" ,|—–-")
+        ck = _key(company)
+        if ck and title and (link.startswith(ck) or _key(company.split()[0]) == first):
+            matches.append((company, title))
+    return min(matches, key=lambda m: len(m[0])) if matches else None  # "Verizon", not "Verizon, Engineer II"
+
+
+def kit_split(app_dir: Path, link_text: str) -> tuple[str, str] | None:
     for kit in sorted(app_dir.glob("*application_kit*.md")):
         try:
             for line in kit.read_text(encoding="utf-8").splitlines():
                 if line.startswith("# "):
-                    m = KIT_HEADING.match(line.strip())
-                    return (m.group(1).strip(), m.group(2).strip()) if m else None
+                    return heading_split(line, link_text)
         except OSError:
             continue
     return None
@@ -90,7 +122,7 @@ def parse_tracker(twin: Path) -> list[Row]:
         if m is None:  # header or separator row
             continue
         folder = m.group("target").strip().rstrip("/").replace("\\", "/").split("/")[-1]
-        pair = kit_split(apps / folder) if folder else None
+        pair = kit_split(apps / folder, m.group("text").strip()) if folder else None
         if pair:
             company, title, how = pair[0], pair[1], "kit"
         else:
