@@ -9,12 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from career_os.db.connection import connect, transaction
+from career_os.domain.contracts.people import ContactSummary
 from career_os.domain.dedupe import company_key, dup_key, norm_url
 from career_os.domain.models import (
     ArtifactOut,
-    Contact,
-    ContactIn,
-    ContactPatch,
     Job,
     JobDraft,
     JobPatch,
@@ -62,15 +60,6 @@ _JOB_FIELDS = {
 _NOT_NULL = {"title", "company", "location", "workMode", "url", "jdText", "postedAtDateOnly"}
 _NOT_NULL |= {"signals", "employmentType", "notes"}
 _RESCREEN_ON = {"title", "jdText", "signals"}  # FR-3: editing these in Queue re-queues screening
-
-_CONTACT_FIELDS = {
-    "name": "name",
-    "title": "title",
-    "company": "company",
-    "profileUrl": "profile_url",
-    "notes": "notes",
-    "status": "status",
-}
 
 
 def _db_value(field: str, v: Any) -> Any:
@@ -809,14 +798,14 @@ class Repo:
 
     def jobs_for_contact(self, contact_id: int) -> list[int]:
         """Jobs whose card depends on this contact: linked to it, or at its company (§9.5)."""
-        contact = self.get_contact(contact_id)
         with connect(self.db_path) as conn:
+            row = conn.execute("SELECT company FROM contacts WHERE id = ?", (contact_id,)).fetchone()
             ids = [
                 r["job_id"]
                 for r in conn.execute("SELECT job_id FROM job_contacts WHERE contact_id = ?", (contact_id,))
             ]
-            if contact and contact.company:
-                key = company_key(contact.company)
+            if row and row["company"]:
+                key = company_key(row["company"])
                 ids += [
                     r["id"]
                     for r in conn.execute("SELECT id, company FROM jobs")
@@ -1136,74 +1125,38 @@ class Repo:
                 [(k, str(v)) for k, v in defaults.items()],
             )
 
-    # ---------- contacts (FR-7, FR-8) ----------
+    # ---------- contacts (read side used by cards; the rest lands in db/repos/contacts.py, WP C4) ----------
 
-    def list_contacts(self, company: str | None = None) -> list[Contact]:
-        with connect(self.db_path) as conn:
-            rows = conn.execute("SELECT * FROM contacts ORDER BY name, id").fetchall()
-        out = [_contact(r) for r in rows]
-        if company:
-            out = [c for c in out if company_key(c.company) == company_key(company)]
-        return out
-
-    def get_contact(self, contact_id: int) -> Contact | None:
-        with connect(self.db_path) as conn:
-            row = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
-        return _contact(row) if row else None
-
-    def insert_contact(self, c: ContactIn, at: str) -> int:
-        values = {col: getattr(c, f) for f, col in _CONTACT_FIELDS.items()} | {
-            "created_at": at,
-            "updated_at": at,
-        }
-        cols = ", ".join(values)
-        marks = ", ".join("?" for _ in values)
-        with connect(self.db_path) as conn:
-            cid = conn.execute(
-                f"INSERT INTO contacts ({cols}) VALUES ({marks})", tuple(values.values())
-            ).lastrowid
-        assert cid is not None
-        return cid
-
-    def update_contact(self, contact_id: int, patch: ContactPatch, at: str) -> None:
-        sets = {
-            _CONTACT_FIELDS[f]: v for f, v in patch.model_dump(exclude_unset=True).items() if v is not None
-        }
-        sets["updated_at"] = at
-        cols = ", ".join(f"{k} = ?" for k in sets)
-        with connect(self.db_path) as conn:
-            conn.execute(f"UPDATE contacts SET {cols} WHERE id = ?", (*sets.values(), contact_id))
-
-    def delete_contact(self, contact_id: int) -> None:
-        with connect(self.db_path) as conn:
-            conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
-
-    def link_contact(self, job_id: int, contact_id: int) -> None:
-        with connect(self.db_path) as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO job_contacts (job_id, contact_id) VALUES (?, ?)", (job_id, contact_id)
-            )
-
-    def unlink_contact(self, job_id: int, contact_id: int) -> None:
-        with connect(self.db_path) as conn:
-            conn.execute("DELETE FROM job_contacts WHERE job_id = ? AND contact_id = ?", (job_id, contact_id))
-
-    def contacts_for_job(self, job_id: int) -> list[Contact]:
+    def contacts_for_job(self, job_id: int) -> list[ContactSummary]:
         with connect(self.db_path) as conn:
             rows = conn.execute(
                 "SELECT c.* FROM contacts c JOIN job_contacts jc ON jc.contact_id = c.id"
                 " WHERE jc.job_id = ? ORDER BY c.name, c.id",
                 (job_id,),
             ).fetchall()
-        return [_contact(r) for r in rows]
+            tags = _contact_tags(conn, [r["id"] for r in rows])
+        return [_contact_summary(r, tags.get(r["id"], [])) for r in rows]
 
     def contact_statuses_for(self, job_id: int) -> list[str]:
         """Linked contacts plus contacts whose company matches the job's (§9.5)."""
         job = self.get_job(job_id)
         if job is None:
             return []
-        linked = {c.id: c.status for c in self.contacts_for_job(job_id)}
-        same = {c.id: c.status for c in self.list_contacts(job["company"])}
+        key = company_key(job["company"])
+        with connect(self.db_path) as conn:
+            linked = {
+                r["id"]: r["status"]
+                for r in conn.execute(
+                    "SELECT c.id, c.status FROM contacts c JOIN job_contacts jc ON jc.contact_id = c.id"
+                    " WHERE jc.job_id = ?",
+                    (job_id,),
+                )
+            }
+            same = {
+                r["id"]: r["status"]
+                for r in conn.execute("SELECT id, status, company FROM contacts WHERE company <> ''")
+                if company_key(r["company"]) == key
+            }
         return list((same | linked).values())
 
 
@@ -1393,15 +1346,27 @@ def _job_dict(
     }
 
 
-def _contact(r: sqlite3.Row) -> Contact:
-    return Contact(
+def _contact_tags(conn: sqlite3.Connection, ids: list[int]) -> dict[int, list[str]]:
+    out: dict[int, list[str]] = {}
+    if ids:
+        marks = ", ".join("?" for _ in ids)
+        for t in conn.execute(
+            f"SELECT contact_id, tag FROM contact_tags WHERE contact_id IN ({marks}) ORDER BY tag", ids
+        ):
+            out.setdefault(t["contact_id"], []).append(t["tag"])
+    return out
+
+
+def _contact_summary(r: sqlite3.Row, tags: list[str]) -> ContactSummary:
+    return ContactSummary(
         id=r["id"],
         name=r["name"],
         title=r["title"],
         company=r["company"],
-        profileUrl=r["profile_url"],
-        notes=r["notes"],
+        companyId=r["company_id"],
         status=r["status"],
-        createdAt=r["created_at"],
-        updatedAt=r["updated_at"],
+        inConnections=bool(r["in_connections"]),
+        lastContactedAt=r["last_contacted_at"],
+        tags=tags,
+        wokeReason=r["woke_reason"],
     )
