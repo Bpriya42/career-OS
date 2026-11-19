@@ -2466,6 +2466,7 @@
           "title",
           "company",
           "location",
+          "url",
           "workMode",
           "column",
           "processingStatus",
@@ -2496,7 +2497,6 @@
           "steps",
           "nextStep",
           "tier",
-          "url",
           "jdText",
           "salaryMin",
           "salaryMax",
@@ -3281,6 +3281,10 @@
             ],
             "title": "Truthfulness"
           },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
           "verdict": {
             "anyOf": [
               {
@@ -3316,6 +3320,7 @@
           "title",
           "company",
           "location",
+          "url",
           "workMode",
           "column",
           "processingStatus",

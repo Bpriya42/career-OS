@@ -7,6 +7,7 @@ import { useApi } from "../lib/useApi";
 import { useToast } from "../lib/toast";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
+import { PostingLink } from "../ui/PostingLink";
 
 export const IMPORTED_STATUSES: ImportedStatus[] = [
   "Not applied", "Applied", "Screen", "Interview", "Offer", "Accepted",
@@ -43,7 +44,7 @@ function Row({ job, onDone }: { job: JobSummary; onDone: (s: ImportedStatus) => 
       <span className="mono xs muted">{dayShort(job.capturedAt)}</span>
       <div className="grow">
         <b>{job.company}</b>
-        <div className="small muted">{job.title}</div>
+        <div className="small muted"><PostingLink url={job.url}>{job.title}</PostingLink></div>
         {err && <div className="small" role="alert">{err}</div>}
       </div>
       <select

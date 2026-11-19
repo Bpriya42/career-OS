@@ -123,6 +123,9 @@ describe("DiscoverTab", () => {
     expect(q("discover-group-skip")!.textContent).toContain("kept so you can overrule");
     expect(q("discover-fresh-1")!.className).toContain("c-ok");
     expect(q("discover-signal-1")!.textContent).toBe("You know 2");
+    const titleLink = q("discover-row-1")!.querySelector("a.posting-link")!;
+    expect(titleLink.getAttribute("href")).toBe("https://example.com/jobs/1");
+    expect(titleLink.getAttribute("target")).toBe("_blank");
     expect(q("discover-evaluate-all")!.textContent).toBe("Evaluate all 3 worth a look · est. $0.03");
     expect(q("discover-why-count")!.textContent).toBe("4 filtered out this scan");
     expect(q("discover-why-reasons")!.textContent).toContain("Senior / off-target title3");
