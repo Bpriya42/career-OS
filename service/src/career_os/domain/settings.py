@@ -35,6 +35,7 @@ SCAN_DEFAULTS: dict[str, str] = {
     "scan.locations": '["United States","US remote"]',
     "scan.yearsOfExperience": "",
     "scan.aboveBand": "label",
+    "scan.remoteRocketship": "true",  # also run the saved Remote Rocketship search (remote_rocketship.py)
     "bridge.scanHistoryOffset": "0",
 }
 SCAN_LIST_KEYS = ("scan.titlesInclude", "scan.titlesExclude", "scan.locations")
@@ -131,8 +132,9 @@ def _validate_scan(s: dict[str, str]) -> list[str]:
             errors.append("scan.sinceDays must be 1–30.")
     except ValueError:
         errors.append("scan.sinceDays must be a whole number.")
-    if v["scan.verify"] not in ("true", "false"):
-        errors.append("scan.verify must be true or false.")
+    for k in ("scan.verify", "scan.remoteRocketship"):
+        if v[k] not in ("true", "false"):
+            errors.append(f"{k} must be true or false.")
     for k in SCAN_LIST_KEYS:
         try:
             data = json.loads(v[k])

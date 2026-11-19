@@ -24,7 +24,7 @@ export interface ScanResultRow {
   companyTier: "A" | "B" | "C" | null;
   location: string;
   portal: string;             // provider id from career-ops, e.g. "greenhouse"
-  sourceLabel: string;        // "Company board", "LinkedIn alert", "HN Who's hiring", "Built In"
+  sourceLabel: string;        // "Company board", "LinkedIn alert", "HN Who's hiring", "Built In", "Remote Rocketship"
   url: string;
   postedAt: ISODate | null;
   firstSeen: LocalDay;

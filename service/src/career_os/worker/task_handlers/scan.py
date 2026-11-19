@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from career_os import remote_rocketship
 from career_os.bridge import ingest, readers, scripts, writers
 from career_os.bridge.paths import RootPaths
 from career_os.db.repos.scans import ScansRepo
@@ -147,7 +148,6 @@ def run_scan_task(ctx: TaskContext, kind: str) -> dict:
                 if res.exit_code == -1:
                     raise ScanFailed("The scan took too long and was stopped. Try again.")
                 raise ScanFailed("The scan could not run. Check the career-ops setup in Developer › Health.")
-            status = "partial" if res.exit_code == 2 else "ok"
             new_ids = ingest.ingest_new_history_rows(
                 ctx.repo,
                 paths,
@@ -156,18 +156,22 @@ def run_scan_task(ctx: TaskContext, kind: str) -> dict:
                 scan_run_id=run_id,
                 source_label="Company board",
             )
+            rr = run_remote_rocketship(ctx, run_id) if kind == "scan" else RR_EMPTY
+            board_errors = len(receipt.errors or []) + (1 if rr["error"] else 0)
+            status = "partial" if res.exit_code == 2 or rr["error"] else "ok"
+            added = (receipt.added or 0) + rr["added"]
             repo.finish_run(
                 run_id,
                 status,
                 exit_code=res.exit_code,
                 receipt=json.dumps(receipt.__dict__),
                 scanned=receipt.scanned or 0,
-                found=receipt.found or 0,
+                found=(receipt.found or 0) + rr["found"],
                 filtered=receipt.filtered or 0,
-                duplicates=receipt.duplicates or 0,
-                added=receipt.added or 0,
+                duplicates=(receipt.duplicates or 0) + rr["duplicates"],
+                added=added,
                 closed_dropped=repo.count_status(run_id, "skipped_expired"),
-                board_errors=len(receipt.errors or []),
+                board_errors=board_errors,
                 stderr_tail=res.stderr_tail,
                 duration_ms=res.duration_ms,
             )
@@ -178,9 +182,10 @@ def run_scan_task(ctx: TaskContext, kind: str) -> dict:
                 found=receipt.found,
                 filtered=receipt.filtered,
                 duplicates=receipt.duplicates,
-                added=receipt.added,
-                boardErrors=len(receipt.errors or []),
-                ingested=len(new_ids),
+                added=added,
+                boardErrors=board_errors,
+                ingested=len(new_ids) + rr["added"],
+                remoteRocketship=rr,
                 exitCode=res.exit_code,
             )
     except BaseException as e:  # Node missing, a bad receipt, a crash: the run row must not stay "running"
@@ -188,10 +193,45 @@ def run_scan_task(ctx: TaskContext, kind: str) -> dict:
         raise
     return {
         "scanRunId": run_id,
-        "added": receipt.added or 0,
+        "added": added,
         "filtered": receipt.filtered or 0,
-        "boardErrors": len(receipt.errors or []),
+        "boardErrors": board_errors,
     }
+
+
+RR_EMPTY = {"found": 0, "added": 0, "duplicates": 0, "error": None}
+
+
+def run_remote_rocketship(ctx: TaskContext, run_id: int) -> dict:
+    """The saved Remote Rocketship search, when it is switched on and set up. A failure is recorded and
+    counted as one board error; it never fails the scan."""
+    out = dict(RR_EMPTY)
+    if (ctx.repo.settings().get("scan.remoteRocketship") or "true") != "true":
+        return out
+    key, filters = remote_rocketship.api_key(), remote_rocketship.saved_filters()
+    if not key or filters is None:
+        events.emit(
+            ctx.repo,
+            "scan",
+            "remote_rocketship",
+            "skipped",
+            task_id=ctx.task_id,
+            detail={"reason": "no API key" if not key else "no saved search"},
+        )
+        return out
+    with events.span(ctx.repo, "scan", "remote_rocketship", task_id=ctx.task_id) as h:
+        try:
+            postings = remote_rocketship.fetch(key, filters)
+        except remote_rocketship.RemoteRocketshipError as e:
+            out["error"] = str(e)
+            h.status = "failed"
+        else:
+            ids, dupes = ingest.ingest_external_postings(
+                ctx.repo, ctx.rules, ctx.repo.settings(), postings, scan_run_id=run_id
+            )
+            out.update(found=len(postings), added=len(ids), duplicates=dupes)
+        h.detail.update(out)
+    return out
 
 
 def _handler(kind: str) -> Handler:

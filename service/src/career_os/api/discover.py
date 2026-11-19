@@ -59,6 +59,8 @@ def source_label(portal: str) -> str:
         return "HN Who's hiring"
     if p.startswith("builtin"):
         return "Built In"
+    if p == "remoterocketship":
+        return "Remote Rocketship"
     return "Company board"
 
 

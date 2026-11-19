@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 import pytest
 from conftest import FIXTURES
 
+from career_os import remote_rocketship
 from career_os.bridge import readers, scripts
+from career_os.bridge.ingest import ExternalPosting
 from career_os.bridge.paths import RootPaths
 from career_os.bridge.runner import BridgeResult
 from career_os.db.connection import connect
@@ -249,3 +251,120 @@ def test_all_three_kinds_are_registered() -> None:
     from career_os.worker.task_handlers import all_handlers
 
     assert {"scan", "retry_board", "retry_all"} <= set(all_handlers())
+
+
+# ---- Remote Rocketship as a second source (the saved remote-jobs-finder search) ----
+
+
+def rr_posting(i: int, title="AI Engineer", location="Remote (United States)") -> ExternalPosting:
+    return ExternalPosting(
+        url=f"https://jobs.ashbyhq.com/acme/{i}",
+        title=title,
+        company="Acme AI",
+        location=location,
+        portal="remoterocketship",
+        posted_at="2026-11-18T10:00:00+00:00",
+        listing_key=f"rr:{i}",
+    )
+
+
+@pytest.fixture
+def rr_setup(tmp_path, monkeypatch):
+    """A saved key and search, and a fake fetch that records its calls."""
+    d = tmp_path / "rr-config"
+    d.mkdir()
+    (d / "api-key").write_text("openclaw_test\n", encoding="utf-8")
+    (d / "preferences.json").write_text(
+        json.dumps(
+            {"lastQueryFilters": {"jobTitleFilters": ["AI Engineer"], "locationFilters": ["United States"]}}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("REMOTE_ROCKETSHIP_CONFIG_DIR", str(d))
+    state = {
+        "calls": [],
+        "postings": [rr_posting(1), rr_posting(2, title="Staff AI Engineer")],
+        "error": None,
+    }
+
+    def fake_fetch(key, filters, **kw):
+        state["calls"].append((key, filters))
+        if state["error"]:
+            raise remote_rocketship.RemoteRocketshipError(state["error"])
+        return state["postings"]
+
+    monkeypatch.setattr(remote_rocketship, "fetch", fake_fetch)
+    return state
+
+
+def rr_rows(cfg):
+    with connect(cfg.db_path) as c:
+        return c.execute(
+            "SELECT * FROM scan_results WHERE portal = 'remoterocketship' ORDER BY url"
+        ).fetchall()
+
+
+def test_scan_adds_remote_rocketship_postings_to_the_same_run(cfg, ctx, monkeypatch, rr_setup) -> None:
+    add_company(cfg, "Anthropic")
+    run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "reachable"}))
+    result = scan.HANDLERS["scan"](ctx())
+    assert rr_setup["calls"] == [
+        ("openclaw_test", {"jobTitleFilters": ["AI Engineer"], "locationFilters": ["United States"]})
+    ]
+    (r,) = runs(cfg)
+    assert (r["status"], r["found"], r["added"], r["board_errors"]) == ("ok", 762 + 2, 2 + 2, 0)
+    assert result["added"] == 4
+    rows = rr_rows(cfg)
+    assert [(x["title"], x["scan_run_id"], x["co_status"]) for x in rows] == [
+        ("AI Engineer", r["id"], "added"),
+        ("Staff AI Engineer", r["id"], "added"),
+    ]
+    assert rows[1]["triage_group"] == "skip"  # triaged like any other posting (Staff title)
+    assert all(x["triage_decision_id"] for x in rows)
+    status, detail = events(cfg, "scan", "remote_rocketship")[-1]
+    assert status == "ok" and detail == {"found": 2, "added": 2, "duplicates": 0, "error": None}
+    assert "openclaw_test" not in json.dumps(events(cfg, "scan", "run"))
+
+
+def test_remote_rocketship_rows_do_not_move_the_history_cursor(cfg, ctx, repo, monkeypatch, rr_setup) -> None:
+    run(cfg, monkeypatch, FakeScan(0))
+    scan.HANDLERS["scan"](ctx())
+    cursor = repo.settings()["bridge.scanHistoryOffset"]
+    scan.HANDLERS["scan"](ctx())  # same postings again: duplicates, cursor unchanged
+    assert repo.settings()["bridge.scanHistoryOffset"] == cursor
+    assert len(rr_rows(cfg)) == 2
+    assert events(cfg, "scan", "remote_rocketship")[-1][1]["duplicates"] == 2
+
+
+def test_remote_rocketship_failure_makes_the_scan_partial_not_failed(cfg, ctx, monkeypatch, rr_setup) -> None:
+    rr_setup["error"] = "Your Remote Rocketship membership is not active."
+    run(cfg, monkeypatch, FakeScan(0))
+    result = scan.HANDLERS["scan"](ctx())
+    (r,) = runs(cfg)
+    assert (r["status"], r["board_errors"], r["added"]) == ("partial", 1, 2)
+    assert result["boardErrors"] == 1
+    status, detail = events(cfg, "scan", "remote_rocketship")[-1]
+    assert status == "failed" and detail["error"] == "Your Remote Rocketship membership is not active."
+    assert rr_rows(cfg) == []
+
+
+def test_switched_off_or_not_set_up_skips_remote_rocketship(cfg, ctx, repo, monkeypatch, rr_setup) -> None:
+    run(cfg, monkeypatch, FakeScan(0))
+    repo.update_settings({"scan.remoteRocketship": "false"})
+    scan.HANDLERS["scan"](ctx())
+    assert rr_setup["calls"] == [] and events(cfg, "scan", "remote_rocketship") == []
+
+    repo.update_settings({"scan.remoteRocketship": "true"})
+    monkeypatch.setenv("REMOTE_ROCKETSHIP_CONFIG_DIR", str(cfg.data_dir / "nowhere"))
+    scan.HANDLERS["scan"](ctx())
+    assert rr_setup["calls"] == []
+    assert events(cfg, "scan", "remote_rocketship") == [("skipped", {"reason": "no API key"})]
+    assert runs(cfg)[-1]["status"] == "ok"
+
+
+def test_retries_do_not_run_remote_rocketship(cfg, ctx, monkeypatch, rr_setup) -> None:
+    cid = add_company(cfg, "Acme Example", health="failing", failing_since="2026-11-01T00:00:00+00:00")
+    run(cfg, monkeypatch, FakeScan(0, health={"Acme Example": "reachable"}))
+    scan.HANDLERS["retry_board"](ctx("retry_board", companyId=cid))
+    scan.HANDLERS["retry_all"](ctx("retry_all"))
+    assert rr_setup["calls"] == []
