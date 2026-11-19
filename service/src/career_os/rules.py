@@ -180,10 +180,31 @@ class FirstMove(BaseModel):
     frame: str
 
 
+StepKindRule = Literal["connection_note", "question", "stay_in_touch", "referral_ask", "nudge", "reply"]
+
+
+class SequenceStepRule(BaseModel):
+    seqNo: int
+    kind: StepKindRule
+    offsetDays: int
+    after: Literal["start", "sent", "connected", "job_opens"]
+    charLimit: int | None
+    ask: bool
+    stopIfNoReply: bool
+
+
+class NetworkingLimits(BaseModel):
+    connectionNoteChars: int
+    messageChars: int
+    referralAskChars: int
+
+
 class NetworkingRules(BaseModel):
     companyTypes: dict[CompanyType, str]
     firstMoves: list[FirstMove]
     targetOrder: list[str]
+    defaultSequence: list[SequenceStepRule]
+    limits: NetworkingLimits
 
 
 class ModelPrice(BaseModel):
