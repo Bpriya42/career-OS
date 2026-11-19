@@ -294,3 +294,8 @@ class ContestMatch(BaseModel):
 class ContestRewrite(BaseModel):
     line: str = Field(description="The one-line resume bullet, plain text")
     sourceQuote: str = Field(description="The supporting source line, copied verbatim")
+
+
+class OutreachDraft(BaseModel):
+    text: str = Field(description="The message, plain text, within the character limit")
+    factsUsed: list[str] = Field(description="Each supplied fact line the message relies on, copied verbatim")
