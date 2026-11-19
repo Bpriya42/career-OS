@@ -123,9 +123,12 @@ def test_outlook_gives_reasons() -> None:
     ("statuses", "access"),
     [
         ([], "cold"),
-        (["not_contacted"], "contact_identified"),
-        (["messaged", "replied"], "conversation_active"),
-        (["replied", "referral_committed"], "referral_committed"),
+        (["later"], "contact_identified"),
+        (["ready", "note_sent", "connected"], "contact_identified"),
+        (["note_sent", "replied"], "conversation_active"),
+        (["warm"], "conversation_active"),
+        (["referral_asked"], "conversation_active"),
+        (["replied", "referred"], "referral_committed"),
     ],
 )
 def test_access_from_contacts(statuses, access) -> None:

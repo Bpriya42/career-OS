@@ -17,9 +17,9 @@ from career_os.rules import Access, Competition, OutlookRules
 
 def access_from_contacts(statuses: Iterable[str]) -> Access:
     s = set(statuses)
-    if "referral_committed" in s:
+    if "referred" in s:
         return "referral_committed"
-    if "replied" in s:
+    if s & {"replied", "warm", "referral_asked"}:
         return "conversation_active"
     if s:
         return "contact_identified"

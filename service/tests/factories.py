@@ -117,3 +117,46 @@ def scan_result(
 def task(db_path, *, kind="scan", status="queued", args="{}", **extra) -> int:
     cols = {"kind": kind, "status": status, "args": args, "requested_at": NOW, **extra}
     return _insert(db_path, "worker_tasks", cols)
+
+
+def contact(db_path, *, name="Jordan Sample", company="Acme Robotics", status="ready", **extra) -> int:
+    cols = {"name": name, "company": company, "status": status, "created_at": NOW, "updated_at": NOW, **extra}
+    return _insert(db_path, "contacts", cols)
+
+
+def campaign(db_path, *, name="Warm intros", sequence="[]", **extra) -> int:
+    cols = {"name": name, "sequence": sequence, "created_at": NOW, "updated_at": NOW, **extra}
+    return _insert(db_path, "campaigns", cols)
+
+
+def member(db_path, campaign_id, contact_id, *, source="manual", **extra) -> int:
+    cols = {
+        "campaign_id": campaign_id,
+        "contact_id": contact_id,
+        "source": source,
+        "added_at": NOW,
+        **extra,
+    }
+    _insert(db_path, "campaign_members", cols)
+    return contact_id
+
+
+def step(db_path, contact_id, *, kind="connection_note", status="scheduled", **extra) -> int:
+    cols = {
+        "contact_id": contact_id,
+        "kind": kind,
+        "status": status,
+        "created_at": NOW,
+        "updated_at": NOW,
+        **extra,
+    }
+    return _insert(db_path, "contact_steps", cols)
+
+
+def trigger(db_path, contact_id, *, type="date", params='{"date": "2026-12-01"}', **extra) -> int:
+    cols = {"contact_id": contact_id, "type": type, "params": params, "created_at": NOW, **extra}
+    return _insert(db_path, "triggers", cols)
+
+
+def link_contact(db_path, job_id, contact_id) -> None:
+    _insert(db_path, "job_contacts", {"job_id": job_id, "contact_id": contact_id})

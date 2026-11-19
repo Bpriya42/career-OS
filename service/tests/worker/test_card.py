@@ -7,10 +7,13 @@ posted-date edits recompute them in code; the stub model fails the test on any e
 
 from datetime import UTC, datetime, timedelta
 
+import factories
 import pytest
 
+from career_os.db.connection import connect, transaction
 from career_os.domain.models import JobDraft
 from career_os.llm.client import Llm
+from career_os.worker.card import refresh_cards
 from career_os.worker.generate import run_generation
 
 from . import gen_data as d
@@ -19,6 +22,14 @@ from .gen_stub import GenStub
 BIG_TECH_FRESH = "Apply within hours and message the hiring manager"
 BIG_TECH_OLD = "Apply, and pursue a referral in parallel (it helps, it is not required)"
 GROWTH = "Message an employee first (advice only); ask for a referral on message 2 or 3"
+
+
+def set_contact(db, contact_id: int, *, status: str | None = None, delete: bool = False) -> None:
+    with connect(db) as c, transaction(c):
+        if delete:
+            c.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+        else:
+            c.execute("UPDATE contacts SET status = ? WHERE id = ?", (status, contact_id))
 
 
 @pytest.fixture
@@ -98,10 +109,9 @@ def test_golden_14_big_tech_old_no_contacts_is_not_blocked(client, gen_job) -> N
 def test_golden_15_committed_referral_clears_the_badge_without_a_model_call(client, gen_job) -> None:
     job_id = gen_job(now() - timedelta(days=3), company_type="big_tech")
     before = calls(client)
-    client.post(
-        f"/jobs/{job_id}/contacts",
-        json={"contact": {"name": "Pat Example", "company": "Acme Robotics", "status": "referral_committed"}},
-    )
+    cid = factories.contact(client.app.state.repo.db_path, name="Pat Example", status="referred")
+    factories.link_contact(client.app.state.repo.db_path, job_id, cid)
+    refresh_cards(client.app.state.repo, client.app.state.rules, [job_id])
     job = card(client, job_id)
     assert job["referralFirst"] is False
     assert job["verdict"] == "Apply now"  # unchanged: access is never a verdict input
@@ -113,16 +123,18 @@ def test_golden_15_committed_referral_clears_the_badge_without_a_model_call(clie
 def test_golden_16_growth_old_contact_replied(client, gen_job) -> None:
     job_id = gen_job(now() - timedelta(days=3), company_type="growth")
     # a contact at the same company counts even when it is not linked to the job (§9.5)
-    contact = client.post(
-        "/contacts", json={"name": "Sam Example", "company": "acme robotics", "status": "messaged"}
-    ).json()["contact"]
+    db, repo, rules = client.app.state.repo.db_path, client.app.state.repo, client.app.state.rules
+    cid = factories.contact(db, name="Sam Example", company="acme robotics", status="note_sent")
+    refresh_cards(repo, rules, [job_id])
     assert card(client, job_id)["card"]["access"] == "contact_identified"
-    client.patch(f"/contacts/{contact['id']}", json={"status": "replied"})
+    set_contact(db, cid, status="replied")
+    refresh_cards(repo, rules, [job_id])
     job = card(client, job_id)
     assert job["card"]["access"] == "conversation_active"
     assert (job["verdict"], job["firstMove"]["move"]) == ("Apply now", GROWTH)
     assert job["referralFirst"] is True  # a reply is not a committed referral
-    client.delete(f"/contacts/{contact['id']}")
+    set_contact(db, cid, delete=True)
+    refresh_cards(repo, rules, [job_id])
     assert card(client, job_id)["card"]["access"] == "cold"
 
 
@@ -155,7 +167,9 @@ def test_golden_18_fresh_posting_with_unsupported_central_work_is_skip(client, g
 
 def test_editing_a_contact_of_another_company_changes_nothing(client, gen_job) -> None:
     job_id = gen_job(now() - timedelta(days=3), company_type="big_tech")
-    client.post("/contacts", json={"name": "Lee Example", "company": "Globex Labs", "status": "replied"})
+    factories.contact(
+        client.app.state.repo.db_path, name="Lee Example", company="Globex Labs", status="replied"
+    )
     assert card(client, job_id)["card"]["access"] == "cold"
 
 

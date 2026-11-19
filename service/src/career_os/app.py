@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from career_os.api import (
     artifacts,
     boards,
+    campaigns,
+    capture,
     companies,
     contacts,
     contests,
@@ -16,15 +18,20 @@ from career_os.api import (
     estimate,
     funnel,
     health,
+    imports,
     jobs,
     meta,
+    people,
+    reach,
     resume,
     scans,
     settings,
     signals,
     status,
+    steps,
     suggestions,
     tasks,
+    triggers,
     truth,
     webapp,
 )
@@ -84,8 +91,15 @@ def create_app(cfg: Config | None = None, start_worker: bool = True) -> FastAPI:
     app.include_router(webapp.router)  # no token: it issues the session cookie
     protected = [Depends(require_token)]
     for r in (
+        capture.router,  # POST /jobs/check must match before /jobs/{id}
         jobs.router,
         contacts.router,
+        people.router,
+        steps.router,
+        campaigns.router,
+        triggers.router,
+        imports.router,
+        reach.router,
         artifacts.router,
         resume.router,
         funnel.router,
