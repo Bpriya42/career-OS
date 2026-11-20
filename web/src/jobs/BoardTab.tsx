@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { Chip } from "../ui/Chip";
 import { Empty } from "../ui/Empty";
 import { Panel } from "../ui/Panel";
+import { PostedChip } from "../ui/PostedChip";
 import { PostingLink } from "../ui/PostingLink";
 import { Skeleton } from "../ui/Skeleton";
 import { MoveMenu, moveTargets, type MoveTarget } from "./MoveMenu";
@@ -126,6 +127,7 @@ export function BoardTab({ onChanged }: { onChanged: () => void }) {
                       <b><PostingLink url={j.url}>{j.title}</PostingLink></b> · {j.company}
                       <div className="xs muted">from {meta.labels[j.column]}</div>
                     </div>
+                    <PostedChip postedAt={j.postedAt} seenAt={j.capturedAt} data-testid={`board-posted-${j.id}`} />
                     <Link className="btn" to={{ name: "job", id: j.id, step: j.nextStep }}>Open</Link>
                   </div>
                 ))}
@@ -150,6 +152,7 @@ export function BoardTab({ onChanged }: { onChanged: () => void }) {
                   <div key={j.id} className="jobs-card" data-testid={`board-card-${j.id}`}>
                     <b className="small"><PostingLink url={j.url}>{j.title}</PostingLink></b>
                     <div className="xs muted">{j.company}</div>
+                    <PostedChip postedAt={j.postedAt} seenAt={j.capturedAt} data-testid={`board-posted-${j.id}`} />
                     {outcomeChip(j)}
                     {j.column === "offer" && j.offerOutcome === "pending" && (
                       <Button className="link" onClick={() => setPending({ kind: "offer-decision", job: j })}>
