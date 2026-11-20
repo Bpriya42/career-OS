@@ -111,8 +111,8 @@ def health(cfg, name):
 
 
 def test_exit_0_records_an_ok_run_ingests_and_marks_boards_ok(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic")
-    fake = FakeScan(0, health={"Anthropic": "reachable"})
+    add_company(cfg, "Globex Labs")
+    fake = FakeScan(0, health={"Globex Labs": "reachable"})
     run(cfg, monkeypatch, fake)
     result = scan.HANDLERS["scan"](ctx("scan", trigger="schedule"))
     (r,) = runs(cfg)
@@ -125,9 +125,9 @@ def test_exit_0_records_an_ok_run_ingests_and_marks_boards_ok(cfg, ctx, monkeypa
             c.execute("SELECT COUNT(*) FROM scan_results WHERE scan_run_id = ?", (r["id"],)).fetchone()[0]
             == 10
         )
-    assert health(cfg, "Anthropic")["health"] == "ok"
+    assert health(cfg, "Globex Labs")["health"] == "ok"
     portals = json.loads(RootPaths.for_cfg(cfg).portals.read_text(encoding="utf-8").split("\n", 1)[1])
-    assert [c["name"] for c in portals["tracked_companies"]] == ["Anthropic"]
+    assert [c["name"] for c in portals["tracked_companies"]] == ["Globex Labs"]
     assert RootPaths.for_cfg(cfg).profile.exists()
 
 
@@ -141,8 +141,8 @@ def test_unverified_zero_marks_the_board_failing(cfg, ctx, monkeypatch) -> None:
 
 
 def test_scan_span_carries_receipt_counts_and_partial_on_exit_2(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic")
-    run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "reachable"}))
+    add_company(cfg, "Globex Labs")
+    run(cfg, monkeypatch, FakeScan(0, health={"Globex Labs": "reachable"}))
     scan.HANDLERS["scan"](ctx())
     (_, ok_detail) = events(cfg, "scan", "run")[-1]
     assert events(cfg, "scan", "run")[-1][0] == "ok"
@@ -151,7 +151,7 @@ def test_scan_span_carries_receipt_counts_and_partial_on_exit_2(cfg, ctx, monkey
     with connect(cfg.db_path) as c:
         c.execute("DELETE FROM scan_results")
         c.commit()
-    err = receipt(errors=[{"company": "Anthropic", "error": "HTTP 404"}])
+    err = receipt(errors=[{"company": "Globex Labs", "error": "HTTP 404"}])
     run(cfg, monkeypatch, FakeScan(2, err))
     repo_settings = {"bridge.scanHistoryOffset": "0"}
     from career_os.db.repo import Repo
@@ -164,44 +164,44 @@ def test_scan_span_carries_receipt_counts_and_partial_on_exit_2(cfg, ctx, monkey
 
 
 def test_board_health_changes_are_recorded_once(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic", health="ok")
-    err = receipt(errors=[{"company": "Anthropic", "error": "HTTP 404 from the board"}])
-    run(cfg, monkeypatch, FakeScan(2, err, {"Anthropic": "slug_gone"}))
+    add_company(cfg, "Globex Labs", health="ok")
+    err = receipt(errors=[{"company": "Globex Labs", "error": "HTTP 404 from the board"}])
+    run(cfg, monkeypatch, FakeScan(2, err, {"Globex Labs": "slug_gone"}))
     scan.HANDLERS["scan"](ctx())
-    row = health(cfg, "Anthropic")
+    row = health(cfg, "Globex Labs")
     assert (row["health"], row["health_reason"]) == ("failing", "HTTP 404 from the board")
     first_since = row["failing_since"]
     assert first_since
     assert events(cfg, "board_health", "changed") == [
-        ("ok", {"company": "Anthropic", "from": "ok", "to": "failing", "reason": "HTTP 404 from the board"})
+        ("ok", {"company": "Globex Labs", "from": "ok", "to": "failing", "reason": "HTTP 404 from the board"})
     ]
     # still failing: failing_since is kept and no new change event
     scan.HANDLERS["scan"](ctx())
-    assert health(cfg, "Anthropic")["failing_since"] == first_since
+    assert health(cfg, "Globex Labs")["failing_since"] == first_since
     assert len(events(cfg, "board_health", "changed")) == 1
     # back to normal
-    run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "reachable"}))
+    run(cfg, monkeypatch, FakeScan(0, health={"Globex Labs": "reachable"}))
     scan.HANDLERS["scan"](ctx())
-    row = health(cfg, "Anthropic")
+    row = health(cfg, "Globex Labs")
     assert (row["health"], row["failing_since"], row["health_reason"]) == ("ok", None, None)
     assert [e[1]["to"] for e in events(cfg, "board_health", "changed")] == ["failing", "ok"]
 
 
 def test_failing_status_without_a_receipt_error_is_still_failing(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic")
-    run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "network"}))
+    add_company(cfg, "Globex Labs")
+    run(cfg, monkeypatch, FakeScan(0, health={"Globex Labs": "network"}))
     scan.HANDLERS["scan"](ctx())
-    assert health(cfg, "Anthropic")["health"] == "failing"
+    assert health(cfg, "Globex Labs")["health"] == "failing"
 
 
 def test_exit_1_fails_the_run_and_the_task_and_leaves_health_alone(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic", health="ok")
+    add_company(cfg, "Globex Labs", health="ok")
     run(cfg, monkeypatch, FakeScan(1))
     with pytest.raises(scan.ScanFailed):
         scan.HANDLERS["scan"](ctx())
     (r,) = runs(cfg)
     assert (r["status"], r["exit_code"], r["stderr_tail"]) == ("failed", 1, "stderr text")
-    assert health(cfg, "Anthropic")["health"] == "ok"
+    assert health(cfg, "Globex Labs")["health"] == "ok"
     assert events(cfg, "scan", "run")[-1][0] == "failed"
 
 
@@ -218,7 +218,7 @@ def test_unavailable_node_marks_the_run_failed(cfg, ctx, monkeypatch) -> None:
 
 
 def test_retry_board_scans_one_company(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic")
+    add_company(cfg, "Globex Labs")
     cid = add_company(cfg, "Acme Example", health="failing", failing_since="2026-11-01T00:00:00+00:00")
     fake = FakeScan(0, health={"Acme Example": "reachable"})
     run(cfg, monkeypatch, fake)
@@ -226,7 +226,7 @@ def test_retry_board_scans_one_company(cfg, ctx, monkeypatch) -> None:
     assert fake.calls[0]["company"] == "Acme Example"
     assert runs(cfg)[0]["trigger"] == "retry"
     assert health(cfg, "Acme Example")["health"] == "ok"
-    assert health(cfg, "Anthropic")["health"] == "unknown"  # not part of this run
+    assert health(cfg, "Globex Labs")["health"] == "unknown"  # not part of this run
 
 
 def test_retry_board_unknown_company_fails_plainly(cfg, ctx, monkeypatch) -> None:
@@ -236,7 +236,7 @@ def test_retry_board_unknown_company_fails_plainly(cfg, ctx, monkeypatch) -> Non
 
 
 def test_retry_all_writes_only_failing_companies(cfg, ctx, monkeypatch) -> None:
-    add_company(cfg, "Anthropic", health="ok")
+    add_company(cfg, "Globex Labs", health="ok")
     add_company(cfg, "Acme Example", health="failing", failing_since="2026-11-01T00:00:00+00:00")
     fake = FakeScan(0, health={"Acme Example": "reachable"})
     run(cfg, monkeypatch, fake)
@@ -305,8 +305,8 @@ def rr_rows(cfg):
 
 
 def test_scan_adds_remote_rocketship_postings_to_the_same_run(cfg, ctx, monkeypatch, rr_setup) -> None:
-    add_company(cfg, "Anthropic")
-    run(cfg, monkeypatch, FakeScan(0, health={"Anthropic": "reachable"}))
+    add_company(cfg, "Globex Labs")
+    run(cfg, monkeypatch, FakeScan(0, health={"Globex Labs": "reachable"}))
     result = scan.HANDLERS["scan"](ctx())
     assert rr_setup["calls"] == [
         ("openclaw_test", {"jobTitleFilters": ["AI Engineer"], "locationFilters": ["United States"]})
