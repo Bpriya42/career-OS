@@ -116,7 +116,7 @@ def fire(
     cause: FireCause,
     *,
     now: datetime | None = None,
-    rule_ref: str = "domain/triggers@v1",
+    rule_ref: str,
 ) -> FireResult:
     new_status = "ready" if contact.status == "later" else contact.status
     reason = woke_reason(cause)
