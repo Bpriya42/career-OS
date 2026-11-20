@@ -3,6 +3,7 @@ import type { FilteredOut } from "@shared/types";
 import { apiSend } from "../../lib/api";
 import { useApi } from "../../lib/useApi";
 import { Button } from "../../ui/Button";
+import { PostedChip } from "../../ui/PostedChip";
 import { PostingLink } from "../../ui/PostingLink";
 import { errText } from "./tasks";
 
@@ -68,6 +69,7 @@ export function WhyPanel({
                 <div className="xs muted">{[r.company, r.location].filter(Boolean).join(" · ")}</div>
                 {r.groupReason && <div className="xs muted">{r.groupReason}</div>}
               </div>
+              <PostedChip postedAt={r.postedAt} seenAt={r.firstSeen} fresh={r.fresh} data-testid={`discover-filtered-posted-${r.id}`} />
               <Button busy={busyId === r.id} onClick={() => void restore(r.id)} aria-label={`Restore ${r.title}`}>Restore</Button>
             </div>
           ))}

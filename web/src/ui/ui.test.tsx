@@ -8,6 +8,7 @@ import { DraftBox } from "./DraftBox";
 import { Empty } from "./Empty";
 import { InlineConfirm } from "./InlineConfirm";
 import { Panel } from "./Panel";
+import { PostedChip } from "./PostedChip";
 import { PostingLink } from "./PostingLink";
 import { Progress } from "./Progress";
 import { QueueRow } from "./QueueRow";
@@ -51,6 +52,22 @@ describe("ui components", () => {
     }
     root = null;
     host = null;
+  });
+
+  it("PostedChip shows how long ago it was posted, or when it was first seen", () => {
+    const recent = new Date(Date.now() - 3 * 3600_000).toISOString();
+    const a = mount(<PostedChip postedAt={recent} data-testid="c" />);
+    expect(a.querySelector("[data-testid=c]")!.textContent).toBe("3 h ago");
+    expect(a.querySelector("[data-testid=c]")!.className).toContain("c-ok");
+    act(() => root!.unmount());
+    a.remove();
+    const old = mount(<PostedChip postedAt={new Date(Date.now() - 5 * 86400_000).toISOString()} data-testid="c" />);
+    expect(old.querySelector("[data-testid=c]")!.textContent).toBe("5 days ago");
+    expect(old.querySelector("[data-testid=c]")!.className).not.toContain("c-ok");
+    act(() => root!.unmount());
+    old.remove();
+    const none = mount(<PostedChip postedAt={null} seenAt="2026-11-04T10:00:00Z" data-testid="c" />);
+    expect(none.querySelector("[data-testid=c]")!.textContent).toMatch(/^seen \w{3} \d+ \w{3}$/);
   });
 
   it("Panel renders children with the attn class", () => {

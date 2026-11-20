@@ -7,6 +7,7 @@ import { useApi } from "../lib/useApi";
 import { useToast } from "../lib/toast";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
+import { PostedChip } from "../ui/PostedChip";
 import { PostingLink } from "../ui/PostingLink";
 
 export const IMPORTED_STATUSES: ImportedStatus[] = [
@@ -47,6 +48,7 @@ function Row({ job, onDone }: { job: JobSummary; onDone: (s: ImportedStatus) => 
         <div className="small muted"><PostingLink url={job.url}>{job.title}</PostingLink></div>
         {err && <div className="small" role="alert">{err}</div>}
       </div>
+      <PostedChip postedAt={job.postedAt} seenAt={job.capturedAt} data-testid={`setstatus-posted-${job.id}`} />
       <select
         aria-label={`Status of ${job.title} at ${job.company}`}
         value={status}
