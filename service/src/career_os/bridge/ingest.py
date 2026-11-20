@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -156,10 +157,85 @@ def ingest_new_history_rows(
             }
         )
     ids = repo.insert_results(rows, new_offset)
+    _record_decisions(src, repo, rows, decisions_by_url)
+    hooks.after_scan(src, ids)
+    return ids
+
+
+def _record_decisions(src, repo: ScansRepo, rows: list[dict[str, Any]], by_url: dict[str, Any]) -> None:
     for r in rows:
-        decision = decisions_by_url.get(r["url_norm"])
+        decision = by_url.get(r["url_norm"])
         if decision is not None and r.get("_id"):
             did = decisions.record(src, dataclasses.replace(decision, subject_id=r["_id"]), dedup_hours=0)
             repo.set_decision(r["_id"], did)
+
+
+@dataclass(frozen=True)
+class ExternalPosting:
+    """A posting from a source outside career-ops (Remote Rocketship), already filtered by that source."""
+
+    url: str
+    title: str
+    company: str
+    location: str
+    portal: str
+    posted_at: str | None = None
+    listing_key: str | None = None
+
+
+def ingest_external_postings(
+    src,
+    rules: Rules,
+    settings: dict[str, str],
+    postings: list[ExternalPosting],
+    *,
+    scan_run_id: int | None,
+) -> tuple[list[int], int]:
+    """Triage and store postings that did not come through scan-history.tsv (the history cursor is not
+    touched). Returns (new scan_results ids, postings already known)."""
+    repo = ScansRepo(src)
+    ts = triage_settings(settings)
+    ref = rule_ref(rules, "lanes.json")
+    known = repo.known_url_norms()
+    company_ids = repo.company_ids_by_norm()
+    now = datetime.now(UTC)
+    today = date.today().isoformat()
+    rows: list[dict[str, Any]] = []
+    decisions_by_url: dict[str, Any] = {}
+    duplicates = 0
+    for p in postings:
+        url_norm = norm_url(p.url)
+        if not url_norm:
+            continue
+        if url_norm in known:
+            duplicates += 1
+            continue
+        known.add(url_norm)
+        posted = _posted(p.posted_at or "")
+        group, _reason, decision = triage(p.title, p.location, posted, now, ts, rules.lanes, rules.gates, ref)
+        decisions_by_url[url_norm] = decision
+        rows.append(
+            {
+                "scan_run_id": scan_run_id,
+                "url": p.url,
+                "url_norm": url_norm,
+                "listing_key": p.listing_key,
+                "fingerprint": None,
+                "title": p.title,
+                "company": p.company,
+                "company_id": company_ids.get(company_key(p.company)),
+                "location": p.location,
+                "portal": p.portal,
+                "posted_at": p.posted_at,
+                "first_seen": today,
+                "trust_score": None,
+                "trust_flags": None,
+                "co_status": "added",
+                "triage_group": group,
+                "signals": {"warmCount": 0, "repostCount": 0, "aboveBand": False, "triggerContactIds": []},
+            }
+        )
+    ids = repo.insert_results(rows, None)
+    _record_decisions(src, repo, rows, decisions_by_url)
     hooks.after_scan(src, ids)
-    return ids
+    return ids, duplicates

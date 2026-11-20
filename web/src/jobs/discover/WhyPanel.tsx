@@ -3,6 +3,7 @@ import type { FilteredOut } from "@shared/types";
 import { apiSend } from "../../lib/api";
 import { useApi } from "../../lib/useApi";
 import { Button } from "../../ui/Button";
+import { PostingLink } from "../../ui/PostingLink";
 import { errText } from "./tasks";
 
 /** "Why didn't I see…?": how many the filters removed, why, and the rows (restorable). */
@@ -63,7 +64,7 @@ export function WhyPanel({
           {data.rows.map((r) => (
             <div key={r.id} className="item disc-filtered" data-testid={`discover-filtered-${r.id}`}>
               <div className="grow">
-                <b>{r.title}</b>
+                <b><PostingLink url={r.url}>{r.title}</PostingLink></b>
                 <div className="xs muted">{[r.company, r.location].filter(Boolean).join(" · ")}</div>
                 {r.groupReason && <div className="xs muted">{r.groupReason}</div>}
               </div>

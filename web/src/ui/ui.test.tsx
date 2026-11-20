@@ -8,6 +8,7 @@ import { DraftBox } from "./DraftBox";
 import { Empty } from "./Empty";
 import { InlineConfirm } from "./InlineConfirm";
 import { Panel } from "./Panel";
+import { PostingLink } from "./PostingLink";
 import { Progress } from "./Progress";
 import { QueueRow } from "./QueueRow";
 import { Skeleton } from "./Skeleton";
@@ -32,6 +33,26 @@ afterEach(() => {
 });
 
 describe("ui components", () => {
+  it("PostingLink opens the posting in a new tab, plain text without a link", () => {
+    const el = mount(<b><PostingLink url="https://example.com/jobs/7">Backend Engineer</PostingLink></b>);
+    const a = el.querySelector("a")!;
+    expect(a.getAttribute("href")).toBe("https://example.com/jobs/7");
+    expect(a.getAttribute("target")).toBe("_blank");
+    expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(a.textContent).toContain("Backend Engineer");
+    act(() => root!.unmount());
+    host!.remove();
+    for (const url of ["", null, "javascript:alert(1)"]) {
+      const plain = mount(<b><PostingLink url={url}>Backend Engineer</PostingLink></b>);
+      expect(plain.querySelector("a")).toBeNull();
+      expect(plain.textContent).toBe("Backend Engineer");
+      act(() => root!.unmount());
+      plain.remove();
+    }
+    root = null;
+    host = null;
+  });
+
   it("Panel renders children with the attn class", () => {
     const h = mount(<Panel attn data-testid="p">hello</Panel>);
     const el = h.querySelector("[data-testid=p]")!;

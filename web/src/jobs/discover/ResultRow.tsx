@@ -6,6 +6,7 @@ import { navigate } from "../../lib/router";
 import { useToast } from "../../lib/toast";
 import { Button } from "../../ui/Button";
 import { Chip, type ChipTone } from "../../ui/Chip";
+import { PostingLink } from "../../ui/PostingLink";
 import { errText } from "./tasks";
 
 const ORD = ["", "", "2nd", "3rd"];
@@ -62,7 +63,7 @@ export function ResultRow({
   return (
     <div className="item" data-testid={`discover-row-${row.id}`} title={row.groupReason || undefined}>
       <div className="grow">
-        <b>{row.title}</b>
+        <b><PostingLink url={row.url}>{row.title}</PostingLink></b>
         <div className="small muted">
           {[row.company, row.location, row.companyTier ? `Tier ${row.companyTier}` : null, row.sourceLabel].filter(Boolean).join(" · ")}
         </div>

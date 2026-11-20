@@ -100,6 +100,9 @@ h1,.hl-title{display:inline;width:fit-content;max-width:100%;align-self:flex-sta
 .btn.link{border:0;background:none;box-shadow:none;color:var(--fg);padding:0 6px;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
 .btn.link:hover{background:var(--sec);color:#111111}
 .btn.link:active{transform:none}
+.posting-link{color:inherit;font:inherit;text-decoration:none}
+.posting-link:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.posting-link-icon{margin-left:.3em;font-size:.8em;color:var(--soft);font-family:var(--sans)}
 .btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none;transform:none}
 
 /* ---------- tags and chips ---------- */

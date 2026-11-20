@@ -114,3 +114,28 @@ def test_apply_inserts_five_with_splits_and_statuses_then_second_run_inserts_non
 def test_main_needs_a_tracker(mod, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("TWIN_ROOT", raising=False)
     assert mod.main(["--twin", str(tmp_path / "nothing")]) == 2
+
+
+@pytest.mark.parametrize(
+    ("heading", "link", "expected"),
+    [
+        ("# Application kit: Hooli Example Group — Rotational Analyst", "Hooli Rotational Analyst",
+         ("Hooli Example Group", "Rotational Analyst")),
+        ("# Application Kit — OpenAI / Software Engineer, Plugin Developer Platform",
+         "OpenAI SoftwareEngineerPluginDeveloperPlatform",
+         ("OpenAI", "Software Engineer, Plugin Developer Platform")),
+        ("# Application Kit — Software Engineer @ Lyft", "Lyft Software Engineer",
+         ("Lyft", "Software Engineer")),
+        ("# Application Kit — Associate Software Engineer, Truist", "Truist Careers Sign In Associate",
+         ("Truist", "Associate Software Engineer")),
+        ("# Verizon, Engineer II - AI/ML Engineering", "Verizon Engineer II AI ML Engineering",
+         ("Verizon", "Engineer II - AI/ML Engineering")),
+        ("# Radicle Health | Junior Software Engineer (SQL)", "Radicle Health Junior Software Engineer SQL",
+         ("Radicle Health", "Junior Software Engineer (SQL)")),
+        ("# Twilio - Software Engineer (L2) Application kit", "Twilio Software Engineer L2",
+         ("Twilio", "Software Engineer (L2)")),
+        ("# Application Kit — Software Engineer", "Acme Software Engineer", None),  # no company in it
+    ],
+)  # fmt: skip
+def test_kit_headings_in_every_shape_split_only_on_the_folder_company(mod, heading, link, expected) -> None:
+    assert mod.heading_split(heading, link) == expected

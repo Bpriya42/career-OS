@@ -156,6 +156,7 @@ export interface JobSummary {
   title: string;
   company: string;
   location: string;
+  url: string; // the posting; the title links to it
   workMode: WorkMode;
   column: Column;
   processingStatus: ProcessingStatus;
@@ -189,7 +190,6 @@ export interface JobSummary {
 }
 
 export interface Job extends JobSummary {
-  url: string;
   jdText: string;
   salaryMin: number | null;
   salaryMax: number | null;

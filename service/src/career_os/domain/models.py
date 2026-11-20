@@ -168,6 +168,7 @@ class JobSummary(BaseModel):
     title: str
     company: str
     location: str
+    url: str  # the posting; the title links to it
     workMode: WorkMode
     column: Column
     processingStatus: ProcessingStatus
@@ -203,7 +204,6 @@ class JobSummary(BaseModel):
 class Job(JobSummary):
     """Everything the detail view shows about one job."""
 
-    url: str
     jdText: str
     salaryMin: int | None
     salaryMax: int | None
