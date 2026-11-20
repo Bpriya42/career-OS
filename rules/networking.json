@@ -13,5 +13,13 @@
     { "companyType": "other",         "freshness": "fresh", "move": "Apply now, then message the hiring manager or an engineer on the team", "frame": "Hiring manager" },
     { "companyType": "other",         "freshness": "old",   "move": "Apply, and message an engineer on the team in parallel (advice first)", "frame": "Referrer" }
   ],
-  "targetOrder": ["Hiring manager / team lead", "Engineers on the team", "Recruiter for the req", "Warm paths regardless of title"]
+  "targetOrder": ["Hiring manager / team lead", "Engineers on the team", "Recruiter for the req", "Warm paths regardless of title"],
+  "defaultSequence": [
+    { "seqNo": 0, "kind": "connection_note", "offsetDays": 0,  "after": "start",     "charLimit": 300, "ask": false, "stopIfNoReply": false },
+    { "seqNo": 1, "kind": "question",        "offsetDays": 2,  "after": "connected", "charLimit": null, "ask": false, "stopIfNoReply": false },
+    { "seqNo": 2, "kind": "stay_in_touch",   "offsetDays": 30, "after": "sent",      "charLimit": null, "ask": false, "stopIfNoReply": false },
+    { "seqNo": 3, "kind": "referral_ask",    "offsetDays": 0,  "after": "job_opens", "charLimit": null, "ask": true,  "stopIfNoReply": false },
+    { "seqNo": 4, "kind": "nudge",           "offsetDays": 14, "after": "sent",      "charLimit": null, "ask": false, "stopIfNoReply": true }
+  ],
+  "limits": { "connectionNoteChars": 300, "messageChars": 1000, "referralAskChars": 1000 }
 }
