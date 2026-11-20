@@ -1,5 +1,6 @@
 """API behaviour (plan §13): auth 401, duplicate 409, disallowed move 422, close outcomes, CORS."""
 
+import factories
 from fastapi.testclient import TestClient
 
 from career_os.app import create_app
@@ -211,31 +212,19 @@ def test_patch_fields(client) -> None:
     assert client.patch("/jobs/999", json={"notes": "x"}).status_code == 404
 
 
-def test_contacts_crud_and_link(client) -> None:
+def test_contact_endpoints_are_stubs_and_old_ones_are_gone(client) -> None:
     job = create(client)
-    c = {"name": "Jordan Sample", "title": "Recruiter", "company": "Acme Robotics", "status": "messaged"}
-    r = client.post(f"/jobs/{job['id']}/contacts", json={"contact": c})
-    assert r.status_code == 200
-    [linked] = r.json()["contacts"]
-    assert client.get("/jobs").json()["jobs"][0]["contactCount"] == 1
-
-    r = client.patch(f"/contacts/{linked['id']}", json={"status": "replied", "notes": "coffee chat"})
-    assert r.json()["contact"]["status"] == "replied"
-    assert client.patch(f"/contacts/{linked['id']}", json={"status": "friends"}).status_code == 422
-
-    other = client.post("/contacts", json={"name": "Sam Placeholder", "company": "Globex Labs"}).json()[
-        "contact"
-    ]
-    assert [
-        x["name"] for x in client.get("/contacts", params={"company": "globex labs"}).json()["contacts"]
-    ] == ["Sam Placeholder"]
-    r = client.post(f"/jobs/{job['id']}/contacts", json={"contactId": other["id"]})
-    assert len(r.json()["contacts"]) == 2
-    assert client.post(f"/jobs/{job['id']}/contacts", json={}).status_code == 422
-    r = client.delete(f"/jobs/{job['id']}/contacts/{other['id']}")
-    assert len(r.json()["contacts"]) == 1
-    assert client.delete(f"/contacts/{linked['id']}").status_code == 204
+    r = client.get("/contacts")
+    assert (r.status_code, r.json()["code"]) == (501, "not_implemented")
+    assert client.post("/contacts", json={"name": "Jordan Sample", "source": "manual"}).status_code == 501
+    assert client.post("/contacts", json={"name": "Jordan Sample", "source": "friends"}).status_code == 422
+    assert client.post(f"/jobs/{job['id']}/contacts", json={}).status_code in (404, 405)
     assert client.get(f"/jobs/{job['id']}").json()["contacts"] == []
+    cid = factories.contact(client.app.state.repo.db_path)
+    factories.link_contact(client.app.state.repo.db_path, job["id"], cid)
+    [c] = client.get(f"/jobs/{job['id']}").json()["contacts"]
+    assert (c["status"], c["tags"], c["inConnections"], c["wokeReason"]) == ("ready", [], False, None)
+    assert client.get("/jobs").json()["jobs"][0]["contactCount"] == 1
 
 
 def _force_column(client, job_id: int, column: str) -> None:

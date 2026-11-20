@@ -5,6 +5,7 @@ import type { ISODate } from "./common";
 import type { OfferOutcome } from "./platform";
 import type { JobStep } from "../routes";
 import type { JobSteps } from "./jobs";
+import type { ContactSummary } from "./people";
 
 export type Column = "queue" | "to_apply" | "applied" | "screening" | "interview" | "offer" | "rejected" | "removed";
 
@@ -34,7 +35,6 @@ export type Verdict =
   | "Verify before applying"
   | "Keep as backup"
   | "Skip";
-export type LegacyContactStatus = "not_contacted" | "messaged" | "replied" | "referral_committed";
 
 /** What capture sends (POST /jobs). Dates are ISO-8601 strings. */
 export interface JobDraft {
@@ -221,21 +221,6 @@ export interface StageEvent {
   note: string | null;
 }
 
-export interface ContactIn {
-  name: string;
-  title: string;
-  company: string;
-  profileUrl: string;
-  notes: string;
-  status: LegacyContactStatus;
-}
-
-export interface Contact extends ContactIn {
-  id: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface ArtifactOut {
   id: number;
   kind: string;
@@ -257,7 +242,7 @@ export interface RunOut {
 export interface JobDetail {
   job: Job;
   stageEvents: StageEvent[];
-  contacts: Contact[];
+  contacts: ContactSummary[];
   artifacts: ArtifactOut[];
   runs: RunOut[];
 }
@@ -335,10 +320,6 @@ export interface Duplicates {
 
 export interface NoteBody {
   note?: string;
-}
-
-export interface ContactList {
-  contacts: Contact[];
 }
 
 export type FunnelColumn = "queue" | "to_apply" | "applied" | "screening" | "interview" | "offer";
