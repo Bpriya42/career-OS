@@ -1,17 +1,15 @@
 """Outreach drafting (TP §4.9): verified facts in, checked in code, one retry, never truncated."""
 
 from dataclasses import dataclass
-from typing import Literal
 
 from career_os.domain import verify
+from career_os.domain.types import StepKind
 from career_os.llm.client import Llm, Subject
 from career_os.llm.context import ground_truth_system
 from career_os.llm.schemas import OutreachDraft
 from career_os.obs.trace import new_run_uid
 from career_os.profile import Profile
 from career_os.prompts.outreach_note import PROMPT, outreach_prompt, outreach_system
-
-StepKind = Literal["connection_note", "question", "stay_in_touch", "referral_ask", "nudge", "reply"]
 
 
 @dataclass(frozen=True)
