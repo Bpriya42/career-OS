@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .domain.types import StepKind
+
 LaneKey = Literal["agentic", "aiml", "fullstackai", "applied", "swe", "research", "data"]
 
 
@@ -180,12 +182,9 @@ class FirstMove(BaseModel):
     frame: str
 
 
-StepKindRule = Literal["connection_note", "question", "stay_in_touch", "referral_ask", "nudge", "reply"]
-
-
 class SequenceStepRule(BaseModel):
     seqNo: int
-    kind: StepKindRule
+    kind: StepKind
     offsetDays: int
     after: Literal["start", "sent", "connected", "job_opens"]
     charLimit: int | None
