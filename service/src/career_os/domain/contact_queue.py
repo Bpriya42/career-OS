@@ -73,7 +73,7 @@ def rank(
     cap_used: int,
     cap: int,
     *,
-    rule_ref: str = "domain/contact_queue@v1",
+    rule_ref: str,
 ) -> tuple[list[QueueRowOut], list[Decision]]:
     far = datetime.max.replace(tzinfo=now.tzinfo)
     scored = sorted(((score(c), c) for c in rows), key=lambda sc: (-sc[0][0], sc[1].due_at or far, sc[1].key))
