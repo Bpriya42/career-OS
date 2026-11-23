@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { ScanResultRow } from "@shared/types";
-import { ago, dayShort } from "@shared/format";
 import { ApiError, apiSend } from "../../lib/api";
 import { navigate } from "../../lib/router";
 import { useToast } from "../../lib/toast";
 import { Button } from "../../ui/Button";
 import { Chip, type ChipTone } from "../../ui/Chip";
+import { PostedChip } from "../../ui/PostedChip";
 import { PostingLink } from "../../ui/PostingLink";
 import { errText } from "./tasks";
 
@@ -28,7 +28,6 @@ export function ResultRow({
   const [busy, setBusy] = useState<"evaluate" | "skip" | "restore" | null>(null);
   const toast = useToast();
   const sig = signalChip(row);
-  const age = row.postedAt ? ago(row.postedAt) : `seen ${dayShort(row.firstSeen)}`;
 
   const evaluate = async () => {
     setBusy("evaluate");
@@ -68,7 +67,7 @@ export function ResultRow({
           {[row.company, row.location, row.companyTier ? `Tier ${row.companyTier}` : null, row.sourceLabel].filter(Boolean).join(" · ")}
         </div>
       </div>
-      <Chip tone={row.fresh ? "ok" : "neutral"} data-testid={`discover-fresh-${row.id}`}>{age}</Chip>
+      <PostedChip postedAt={row.postedAt} seenAt={row.firstSeen} fresh={row.fresh} data-testid={`discover-fresh-${row.id}`} />
       {sig && <Chip tone={sig.tone} data-testid={`discover-signal-${row.id}`}>{sig.text}</Chip>}
       {row.group !== "skip" && (
         <Button onClick={() => void evaluate()} busy={busy === "evaluate"} aria-label={`Evaluate ${row.title}`}>Evaluate</Button>
