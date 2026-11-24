@@ -69,7 +69,7 @@ export function WhyPanel({
                 <div className="xs muted">{[r.company, r.location].filter(Boolean).join(" · ")}</div>
                 {r.groupReason && <div className="xs muted">{r.groupReason}</div>}
               </div>
-              <PostedChip postedAt={r.postedAt} seenAt={r.firstSeen} fresh={r.fresh} data-testid={`discover-filtered-posted-${r.id}`} />
+              <PostedChip postedAt={r.postedAt} seenAt={r.firstSeen} fresh={r.fresh} data-testid={`posted-filtered-${r.id}`} />
               <Button busy={busyId === r.id} onClick={() => void restore(r.id)} aria-label={`Restore ${r.title}`}>Restore</Button>
             </div>
           ))}
