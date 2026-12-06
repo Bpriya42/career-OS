@@ -156,7 +156,7 @@ What counts as **private data**: everything in the real Twin folder (`C:\Users\b
 | Never copy private data out | Never copy a line of the real Twin, the real database, real logs/traces or real emails into code, tests, fixtures, seeds, docs, commit messages or reports. Fixtures use only "Alex Example", `example.com` addresses, "Globex Labs"-style employers and fake keys that contain `TESTKEY` or `SMOKETEST`. |
 | Real data only on copies, reported as counts | Acceptance checks against real data run on copies (`CAREER_OS_DATA_DIR` pointing at a temp copy; `tests/fixtures/twin` copied to a temp folder). Reports state counts and pass/fail only: no names, companies, resume lines, email text or contact details. Priya looks at real output herself. |
 | No writes to real data | Tests and sessions never write to the real Twin folder or the real `data/`. Only the running app writes there, for Priya. |
-| Network | Allowed: package registries (PyPI via uv, npm), read-only GitHub for career-ops sources when a WP says so (`gh api …?ref=35b7c53`, codeload), public ATS endpoints through the bridge in acceptance checks, and the configured model provider only through `Llm` in the product. Never upload, paste or post anything (no gists, issues, PR comments, pastebins, web forms, file-sharing). Sessions never `git push`. |
+| Network | Allowed: package registries (PyPI via uv, npm), read-only GitHub for career-ops sources when a WP says so (`gh api …?ref=35b7c53`, codeload), public ATS endpoints through the bridge in acceptance checks, the configured model provider only through `Llm` in the product, and the Remote Rocketship jobs API through `career_os.remote_rocketship` (key sent only in the `Authorization` header, never logged or returned). Never upload, paste or post anything (no gists, issues, PR comments, pastebins, web forms, file-sharing). Sessions never `git push`. |
 | No secrets in transit or at rest | No secrets or personal data in URLs, query strings, log messages, exception text, error responses, payload envelopes, snapshots or test names. All logging goes through `obs.redact`. |
 | Guards stay on | Never weaken or bypass `.githooks/pre-commit`, `service/tests/test_repo_hygiene.py` or `obs.redact`; never use `git commit --no-verify`. |
 | Report without quoting | If a session finds a secret or real personal data where it shouldn't be, it stops and reports the file and line, never the value. |
@@ -3801,7 +3801,7 @@ Do this, in order, without editing any file:
       e2e or smoke token.
    e. Commit messages (git log <previous-wave-tag>..main) and the sessions' reports: no secrets, no real personal data.
    f. New network calls in code: only the model provider via Llm, public ATS/career-ops endpoints via the bridge,
-      and 127.0.0.1. Anything else is a blocker.
+      127.0.0.1, and the Remote Rocketship jobs API through career_os.remote_rocketship (key sent only in the Authorization header, never logged or returned). Anything else is a blocker.
    In your own output, never quote a secret or personal value: cite file:line only.
 7. Non-negotiables: nothing sends or submits; Twin writes only through twin_write; career-ops never writes SQLite;
    every failure path ends in a visible state with Retry.
