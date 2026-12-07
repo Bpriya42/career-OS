@@ -21,9 +21,17 @@ Handler = Callable[[TaskContext], dict]  # returns the task's `result` JSON
 
 
 def all_handlers() -> dict[str, Handler]:
-    from career_os.worker.task_handlers import boards, companies, discover, liveness, scan, suggestions
+    from career_os.worker.task_handlers import (
+        boards,
+        companies,
+        connections,
+        discover,
+        liveness,
+        scan,
+        suggestions,
+    )
 
     merged: dict[str, Handler] = {}
-    for mod in (scan, boards, companies, suggestions, discover, liveness):
+    for mod in (scan, boards, companies, suggestions, discover, liveness, connections):
         merged.update(mod.HANDLERS)
     return merged

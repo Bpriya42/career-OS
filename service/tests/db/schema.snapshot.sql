@@ -1,3 +1,21 @@
+-- index contact_events_contact
+CREATE INDEX contact_events_contact ON contact_events(contact_id, at);
+
+-- index contact_steps_contact
+CREATE INDEX contact_steps_contact ON contact_steps(contact_id, seq_no);
+
+-- index contact_steps_due
+CREATE INDEX contact_steps_due ON contact_steps(status, due_at);
+
+-- index contacts_company
+CREATE INDEX contacts_company ON contacts(company_id);
+
+-- index contacts_linkedin
+CREATE UNIQUE INDEX contacts_linkedin ON contacts(linkedin_url_norm) WHERE linkedin_url_norm IS NOT NULL;
+
+-- index contacts_status
+CREATE INDEX contacts_status ON contacts(status);
+
 -- index decision_log_dedup
 CREATE INDEX decision_log_dedup ON decision_log(kind, inputs_hash, at);
 
@@ -76,6 +94,9 @@ CREATE INDEX scan_runs_started ON scan_runs(started_at);
 -- index stage_events_job
 CREATE INDEX stage_events_job ON stage_events(job_id, at);
 
+-- index triggers_armed
+CREATE INDEX triggers_armed ON triggers(status, type);
+
 -- index twin_changes_path
 CREATE INDEX twin_changes_path ON twin_changes(path, created_at);
 
@@ -96,6 +117,27 @@ CREATE TABLE artifacts (
   sha256      TEXT NOT NULL,
   created_at  TEXT NOT NULL, llm_call_id INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
   UNIQUE (job_id, kind, version)
+);
+
+-- table campaign_members
+CREATE TABLE campaign_members (
+  campaign_id  INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  contact_id   INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  source       TEXT NOT NULL DEFAULT 'manual',
+  added_at     TEXT NOT NULL,
+  PRIMARY KEY (campaign_id, contact_id)
+);
+
+-- table campaigns
+CREATE TABLE campaigns (
+  id          INTEGER PRIMARY KEY,
+  name        TEXT NOT NULL,
+  goal        TEXT NOT NULL DEFAULT '',
+  sequence    TEXT NOT NULL,
+  daily_cap   INTEGER,
+  status      TEXT NOT NULL DEFAULT 'active',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
 );
 
 -- table companies
@@ -131,18 +173,77 @@ CREATE TABLE company_suggestions (
   UNIQUE (kind, name_norm)
 );
 
--- table contacts
-CREATE TABLE contacts (
+-- table connections_imports
+CREATE TABLE connections_imports (
+  id             INTEGER PRIMARY KEY,
+  file_sha       TEXT NOT NULL,
+  read_count     INTEGER NOT NULL,
+  matched_count  INTEGER NOT NULL,
+  imported_at    TEXT NOT NULL
+);
+
+-- table contact_events
+CREATE TABLE contact_events (
   id          INTEGER PRIMARY KEY,
-  name        TEXT NOT NULL,
-  title       TEXT NOT NULL DEFAULT '',
-  company     TEXT NOT NULL DEFAULT '',
-  profile_url TEXT NOT NULL DEFAULT '',
-  notes       TEXT NOT NULL DEFAULT '',
-  status      TEXT NOT NULL DEFAULT 'not_contacted'
-              CHECK (status IN ('not_contacted','messaged','replied','referral_committed')),
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
+  contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  detail      TEXT NOT NULL DEFAULT '{}',
+  ref_type    TEXT,
+  ref_id      INTEGER,
+  at          TEXT NOT NULL
+);
+
+-- table contact_steps
+CREATE TABLE contact_steps (
+  id                 INTEGER PRIMARY KEY,
+  contact_id         INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  job_id             INTEGER REFERENCES jobs(id) ON DELETE CASCADE,
+  campaign_id        INTEGER REFERENCES campaigns(id) ON DELETE CASCADE,
+  kind               TEXT NOT NULL,
+  seq_no             INTEGER NOT NULL DEFAULT 0,
+  due_at             TEXT,
+  status             TEXT NOT NULL DEFAULT 'scheduled',
+  draft_text         TEXT,
+  draft_llm_call_id  INTEGER REFERENCES llm_calls(id) ON DELETE SET NULL,
+  sent_text          TEXT,
+  sent_at            TEXT,
+  char_limit         INTEGER,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+
+-- table contact_tags
+CREATE TABLE contact_tags (
+  contact_id  INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  tag         TEXT NOT NULL,
+  PRIMARY KEY (contact_id, tag)
+);
+
+-- table contacts
+CREATE TABLE "contacts" (
+  id                 INTEGER PRIMARY KEY,
+  name               TEXT NOT NULL,
+  title              TEXT NOT NULL DEFAULT '',
+  company            TEXT NOT NULL DEFAULT '',
+  profile_url        TEXT NOT NULL DEFAULT '',
+  notes              TEXT NOT NULL DEFAULT '',
+  status             TEXT NOT NULL DEFAULT 'later'
+                     CHECK (status IN ('later','ready','note_sent','connected','replied','warm','referral_asked','referred')),
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  linkedin_url_norm  TEXT,
+  company_id         INTEGER REFERENCES companies(id) ON DELETE SET NULL,
+  source             TEXT NOT NULL DEFAULT 'manual',
+  why_them           TEXT NOT NULL DEFAULT '',
+  email              TEXT NOT NULL DEFAULT '',
+  last_contacted_at  TEXT,
+  in_connections     INTEGER NOT NULL DEFAULT 0,
+  connected_on       TEXT,
+  woke_reason        TEXT,
+  woke_at            TEXT,
+  seq_campaign_id    INTEGER REFERENCES campaigns(id) ON DELETE SET NULL,
+  seq_job_id         INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  CHECK (seq_campaign_id IS NULL OR seq_job_id IS NULL)
 );
 
 -- table decision_log
@@ -200,7 +301,7 @@ CREATE TABLE gap_contests (
 -- table job_contacts
 CREATE TABLE job_contacts (
   job_id     INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'other', why TEXT NOT NULL DEFAULT '', added_at TEXT,
   PRIMARY KEY (job_id, contact_id)
 );
 
@@ -401,6 +502,19 @@ CREATE TABLE stage_events (
   closed_outcome    TEXT,
   reason            TEXT,
   note              TEXT
+);
+
+-- table triggers
+CREATE TABLE triggers (
+  id            INTEGER PRIMARY KEY,
+  contact_id    INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  type          TEXT NOT NULL,
+  params        TEXT NOT NULL DEFAULT '{}',
+  status        TEXT NOT NULL DEFAULT 'armed',
+  fired_at      TEXT,
+  fired_ref     TEXT,
+  decision_id   INTEGER REFERENCES decision_log(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL
 );
 
 -- table twin_changes

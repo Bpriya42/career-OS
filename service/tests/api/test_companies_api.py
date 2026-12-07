@@ -1,5 +1,7 @@
 """Companies CRUD, counts, discover task, bulk (TP §4.6; WP B5). The runner is faked with captured output."""
 
+from datetime import UTC, datetime
+
 import factories
 import pytest
 from conftest import FIXTURES
@@ -52,9 +54,15 @@ def test_crud_and_duplicate(client) -> None:
 
 def test_counts(client, cfg, repo) -> None:
     cid = factories.company(cfg.db_path, name="Acme Example", name_norm="acme example")
-    factories.scan_result(cfg.db_path, title="A", company="Acme Example", company_id=cid)
+    recent = datetime.now(UTC).isoformat()  # openRoles counts 30 days back from the real clock
+    factories.scan_result(cfg.db_path, title="A", company="Acme Example", company_id=cid, created_at=recent)
     factories.scan_result(
-        cfg.db_path, title="B", company="Acme Example", company_id=cid, dismissed_at="2026-11-01"
+        cfg.db_path,
+        title="B",
+        company="Acme Example",
+        company_id=cid,
+        created_at=recent,  # recent, so only the dismissal excludes it
+        dismissed_at=recent,
     )
     factories.scan_result(
         cfg.db_path, title="C", company="Acme Example", company_id=cid, created_at="2020-01-01"

@@ -95,7 +95,7 @@ def heading_split(heading: str, link_text: str) -> tuple[str, str] | None:
         ck = _key(company)
         if ck and title and (link.startswith(ck) or _key(company.split()[0]) == first):
             matches.append((company, title))
-    return min(matches, key=lambda m: len(m[0])) if matches else None  # "Verizon", not "Verizon, Engineer II"
+    return min(matches, key=lambda m: len(m[0])) if matches else None  # "Vandelay", not "Vandelay, Engineer II"
 
 
 def kit_split(app_dir: Path, link_text: str) -> tuple[str, str] | None:

@@ -1,0 +1,6 @@
+{
+  "text": "Hi Sam, I build retrieval-augmented support assistants in Python and FastAPI. How does your team evaluate answer quality?",
+  "factsUsed": [
+    "Built a retrieval-augmented support assistant in Python and FastAPI that answered 1,200 tickets per week."
+  ]
+}

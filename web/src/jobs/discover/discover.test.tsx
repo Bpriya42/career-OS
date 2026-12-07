@@ -317,6 +317,12 @@ describe("WhyPanel", () => {
     expect(calls.some((c) => c.path === "/discover/11/restore")).toBe(true);
     expect(onChanged).toHaveBeenCalled();
   });
+  it("counts only filtered rows under the discover-filtered- prefix (chips use another id)", async () => {
+    await mount(<WhyPanel filteredCount={4} version={0} onChanged={() => {}} />);
+    click(q("discover-show-filtered"));
+    const list = q("discover-filtered-list")!;
+    expect(list.querySelectorAll("[data-testid^=discover-filtered-]").length).toBe(FILTERED.rows.length);
+  });
   it("hides Show filtered when nothing was filtered", async () => {
     await mount(<WhyPanel filteredCount={0} version={0} onChanged={() => {}} />);
     expect(q("discover-show-filtered")).toBeNull();

@@ -10,10 +10,10 @@ from typing import Literal
 from pydantic import AnyHttpUrl, BaseModel, Field, field_validator
 
 from career_os.domain.contracts.jobs import JobStep, JobSteps
+from career_os.domain.contracts.people import ContactSummary
 from career_os.domain.types import (
     ClosedOutcome,
     Column,
-    ContactStatus,
     GateName,
     OfferOutcome,
     ProcessingStatus,
@@ -235,41 +235,6 @@ class StageEvent(BaseModel):
     note: str | None
 
 
-class ContactIn(BaseModel):
-    name: str = Field(min_length=1)
-    title: str = ""
-    company: str = ""
-    profileUrl: str = ""
-    notes: str = ""
-    status: ContactStatus = "not_contacted"
-
-    @field_validator("name", "title", "company", "profileUrl")
-    @classmethod
-    def strip(cls, v: str) -> str:
-        return v.strip()
-
-
-class ContactPatch(BaseModel):
-    name: str | None = Field(default=None, min_length=1)
-    title: str | None = None
-    company: str | None = None
-    profileUrl: str | None = None
-    notes: str | None = None
-    status: ContactStatus | None = None
-
-
-class Contact(BaseModel):
-    id: int
-    name: str
-    title: str
-    company: str
-    profileUrl: str
-    notes: str
-    status: ContactStatus
-    createdAt: datetime
-    updatedAt: datetime
-
-
 class ArtifactOut(BaseModel):
     id: int
     kind: str
@@ -291,6 +256,6 @@ class RunOut(BaseModel):
 class JobDetail(BaseModel):
     job: Job
     stageEvents: list[StageEvent]
-    contacts: list[Contact]
+    contacts: list[ContactSummary]
     artifacts: list[ArtifactOut]
     runs: list[RunOut]
